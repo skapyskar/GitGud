@@ -175,7 +175,7 @@ Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43
 
 
 ## Realtime integration checkpoint — 2026-12-13
-- Canonical implementation checkpoint: `repair/skar-master-repair` / `06b8faa`, with the forward migration and browser regressions described in diagnostic S02 below.
+- Canonical implementation checkpoint: `repair/skar-master-repair` / `6eb47d8` (`fix(sync): journal rewards on existing installations`), following the base Realtime slice `06b8faa`.
 - Verified locally: disposable PostgreSQL 16 upgrade path and clean-install path both applied all 30 migrations; TaskReward journal trigger is installed, and PUBLIC cannot execute the trigger-only SECURITY DEFINER helpers. Full `npm test` 321/321, lint, typecheck and Chromium/PostgreSQL sync acceptance passed. The browser invalidation event was simulated: this is not hosted Realtime acceptance.
 - Browser pull sample: 22 incremental HTTP requests, p95 response 23.4 ms, mean response 266 bytes. This measures local pull response only, not event-to-visible cross-device propagation; no sub-2-second propagation claim.
 - Current shell check (names/status only): OpenRouter/Skar eval and Supabase Realtime variables are unset; `java` is unavailable; `adb` exists but reports no devices. Production signing/release authorization is unverified. No production DB, migration, push, deploy, install or publication occurred.
