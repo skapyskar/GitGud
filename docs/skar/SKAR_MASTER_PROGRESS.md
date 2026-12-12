@@ -1,6 +1,6 @@
 # Skar master repair progress — named checkout
 
-Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `repair/skar-master-repair`, currently based at `d93143c`. It is not a completion declaration.
+Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `repair/skar-master-repair`, currently at `387283d`. It is not a completion declaration. Older dated sections below are historical evidence; the latest continuation and current handover supersede stale “next work” and checkout-status statements.
 
 ## Checkout preservation
 
@@ -19,7 +19,7 @@ Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud
 | Physical voice/device | Open | No phone is connected in ADB; native handoff, actual listening shutdown, Web Crypto availability in the installed WebView and acoustic behavior are not physically verified. |
 | Live model / hosted Realtime | Open | No live-provider or hosted Realtime request is claimed by these changes. Existing master acceptance journeys remain incomplete. |
 
-## Next work
+## Historical next work (superseded by current continuation below)
 
 1. Selectively reconcile high-value source fixes from the sibling repair clone without overwriting user files or this checkout's Realtime branch work.
 2. Continue the master requirements through actual chat routing, provider grounding, workflow/approval state, memory and sync, adding persisted-state acceptance where the isolated environment permits.
@@ -43,7 +43,7 @@ The available physical acceptance transcript records “What are their titles?�
 
 Focused evidence: context, local-language and offline execution suites passed 64/64; changed source/test lint and TypeScript no-emit passed; `git diff --check` passed before this slice's documentation update. The local test proves the follow-up returns only tasks from the prior list and queues no writes. Browser/server restart and physical speech acceptance remain open.
 
-Acceptance environment check: `.env.local` parses to loopback `gitgud_manual` for both `DATABASE_URL` and `DIRECT_URL`, but a read-only PostgreSQL probe could not connect/authenticate. No database values or personal rows were emitted. Do not retry this environment until its disposable database service/credentials are intentionally restored; browser/database-backed acceptance is blocked here. In-memory IndexedDB tests remain the only execution evidence for the latest task-reference slices.
+Historical environment note: `.env.local` pointed to loopback `gitgud_manual`, which was unavailable at that time. Subsequent browser/device and task/provider integrations used a separate disposable PostgreSQL 16 `gitgud_test` container. That does not establish availability of `gitgud_manual`, and no production data was used.
 
 ## Latest continuation — fail-closed local routing and schedule reads
 
@@ -139,7 +139,7 @@ Checkpoint `d91186f` scopes native wake delivery to the active account and a Web
 
 Verification: wake nonce and speech-text focused tests passed 6/6; TypeScript, lint and diff-check exited 0 after the final web-side sign-out handling change. The persistent voice ledger records a previous Android JVM run of 11/11 tests; it could not be repeated in the current environment because Java/JDK and an ADB device are unavailable. Wake capture, native handoff on hardware, wake success rates, latency, barge-in, locked/background behavior and speaker/headset results remain unverified. No new APK was built or installed.
 
-Uncommitted items intentionally preserved and not staged: `android/app/build.gradle`, `docs/skar/DEVICE_BROWSER_ACCEPTANCE_TRACE.json`, `tests/skar-device-provider-browser-acceptance.mjs`, `.env.local`, `.hallmark/`, `output/`, the master prompt file, and prior release/remote-test artifacts. They need separate review/configuration before any release packaging.
+At the time of this historical entry, the Android Gradle edit and browser acceptance artifacts were uncommitted. The browser runner/trace are now checkpointed in `36debe2`; the subsequent handoff records the current untouched local items and explicitly excludes them from commits.
 
 ## Latest continuation — task-name mutation contract and acceptance — 2026-12-13
 - Added the exact screenshot utterance and reported reply to `SKAR_DIAGNOSTIC_LEDGER.md`. The exact failure is source-traced only at the general routing/provider contract; the user's production account/session was not available.
