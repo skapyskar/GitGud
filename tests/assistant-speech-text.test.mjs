@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { splitSpeechText } from "../src/lib/voice/speechText.ts";
+import { reviewablePartialTranscript, MAX_REVIEWABLE_PARTIAL_TRANSCRIPT } from "../src/lib/voice/speechEndpoint.ts";
 
 test("long speech is split at sentence boundaries without dropping words", () => {
   const input = `${"First complete sentence. ".repeat(8)}${"Second complete sentence! ".repeat(7)}`;
@@ -26,4 +27,11 @@ test("speech chunking handles blank input, long tokens, and invalid limits", () 
   const token = "x".repeat(100);
   assert.deepEqual(splitSpeechText(token, 40), [token.slice(0, 40), token.slice(40, 80), token.slice(80)]);
   assert.throws(() => splitSpeechText("hello", 10), RangeError);
+});
+
+test("uncertain speech partials are bounded for review and empty values are rejected", () => {
+  assert.equal(reviewablePartialTranscript("  move the task to  "), "move the task to");
+  assert.equal(reviewablePartialTranscript(" \n "), null);
+  assert.equal(reviewablePartialTranscript(null), null);
+  assert.equal(reviewablePartialTranscript("x".repeat(500)).length, MAX_REVIEWABLE_PARTIAL_TRANSCRIPT);
 });

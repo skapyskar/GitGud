@@ -17,6 +17,7 @@ import { getOfflineSnapshot, hydrateLocalSnapshot } from "@/lib/offline/syncEngi
 import { dispatchAudioCommand, parseAudioCommand } from "@/lib/assistant/audioCommands";
 import { dispatchFocusCommand, parseFocusCommand } from "@/lib/assistant/focusCommands";
 import { runAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
+import { clearWakeSession } from "@/lib/voice/speech";
 
 const phoneQuery = "(max-width: 767px)";
 function subscribeToWidth(listener: () => void) {
@@ -144,7 +145,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
   }, [compact]);
 
   if (compact) return <FlashToastProvider>
-    <MobileDashboard key={user.id} native={false} onSignOut={() => void signOut({ callbackUrl: "/" })}
+    <MobileDashboard key={user.id} native={false} onSignOut={() => { void clearWakeSession().catch(() => {}).then(() => signOut({ callbackUrl: "/" })); }}
       user={{ ...user, xp, streakDays: accountProgress?.streakDays ?? user.streakDays }}
       dayLogs={accountProgress?.dayLogs ?? dayLogs} dailyTasks={hydratedDaily}
       weeklyTemplates={hydratedWeekly} backlogTasks={hydratedBacklog} isGitHubLinked={false} famSummary={famSummary} />

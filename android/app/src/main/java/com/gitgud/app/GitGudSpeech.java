@@ -117,16 +117,26 @@ public class GitGudSpeech extends Plugin {
 
     @PluginMethod
     public void wakeState(PluginCall call) {
+        String accountId = call.getString("accountId", "").trim();
+        String sessionNonce = call.getString("sessionNonce", "").trim();
         getActivity().runOnUiThread(() -> {
             var result = new JSObject();
             result.put("status", GitGudWakeService.status);
             result.put("enabled", GitGudWakeService.isEnabled(getContext()) && GitGudWakeService.isSelected(getContext()));
-            String wakeCommand = GitGudWakeService.consumeWakeCommand(getActivity().getIntent());
+            String wakeCommand = GitGudWakeService.consumeWakeCommand(getActivity().getIntent(), getContext(), accountId, sessionNonce);
             result.put("openedFromWake", wakeCommand != null);
             if (wakeCommand != null && !wakeCommand.isEmpty()) result.put("wakeCommand", wakeCommand);
             Float confidence = GitGudWakeService.consumeWakeConfidence(getActivity().getIntent());
             if (confidence != null && Float.isFinite(confidence)) result.put("wakeConfidence", confidence);
             call.resolve(result);
+        });
+    }
+
+    @PluginMethod
+    public void clearWakeSession(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            GitGudWakeService.clearWakeSession(getContext());
+            call.resolve();
         });
     }
 
@@ -237,10 +247,19 @@ public class GitGudSpeech extends Plugin {
                 return;
             }
             pending = call;
-            if (GitGudWakeService.pauseForCommand(getContext())) {
-                // Release the wake detector's AudioRecord before starting dictation.
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> requestCommandMic(call), 250);
-            } else requestCommandMic(call);
+            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+            Runnable handoffTimeout = () -> {
+                if (pending == call) finish(null, "The wake microphone did not release. Try the microphone again in a moment.");
+            };
+            handler.postDelayed(handoffTimeout, 3_000L);
+            boolean handoffStarted = GitGudWakeService.pauseForCommand(getContext(), () -> {
+                handler.removeCallbacks(handoffTimeout);
+                requestCommandMic(call);
+            });
+            if (!handoffStarted) {
+                handler.removeCallbacks(handoffTimeout);
+                finish(null, "The wake microphone is still releasing. Wait a moment, then try again.");
+            }
         });
     }
 

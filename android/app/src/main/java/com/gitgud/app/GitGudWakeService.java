@@ -40,12 +40,14 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     private static final int MODEL_BYTES = 41205931;
     private static final String MODEL_SHA256 = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498";
     private static final Object MODEL_LOCK = new Object();
+    private static final WakeMicHandoff MIC_HANDOFF = new WakeMicHandoff();
     static volatile String status = "off";
     private static String wakeToken;
     private static String wakeCommand;
     private static Float wakeConfidence;
     private static boolean wakeConfidenceReady;
     private static long wakeExpires;
+    private static String wakeOwnerScope;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
     private Model model;
@@ -56,9 +58,24 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     private Runnable recoveryRunnable;
     private Runnable stableListeningRunnable;
 
-    static String consumeWakeCommand(Intent intent) {
+    static String setWakeSession(Context context, String accountId, String sessionNonce) {
+        String scope = WakeSessionScope.create(accountId, sessionNonce);
+        if (scope == null) return null;
+        var preferences = context.getSharedPreferences("skar", MODE_PRIVATE);
+        String previous = preferences.getString("wakeSessionScope", "");
+        if (!scope.equals(previous)) {
+            clearWake();
+            preferences.edit().putString("wakeSessionScope", scope).apply();
+        }
+        return scope;
+    }
+
+    static String consumeWakeCommand(Intent intent, Context context, String accountId, String sessionNonce) {
+        String currentScope = setWakeSession(context, accountId, sessionNonce);
+        if (currentScope == null) { clearWake(); return null; }
         if (intent == null || wakeToken == null) return null;
         if (System.currentTimeMillis() >= wakeExpires) { clearWake(); return null; }
+        if (!WakeSessionScope.matches(wakeOwnerScope, currentScope)) { clearWake(); return null; }
         if (!wakeToken.equals(intent.getStringExtra(WAKE_TOKEN))) return null;
         String command = wakeCommand == null ? "" : wakeCommand;
         wakeToken = null;
@@ -73,6 +90,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         wakeConfidence = null;
         wakeConfidenceReady = false;
         wakeExpires = 0L;
+        wakeOwnerScope = null;
         return confidence;
     }
 
@@ -91,6 +109,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     static void resumeIfEnabled(Context context) {
         if (!isEnabled(context) || !isSelected(context) || "preparing".equals(status) ||
             "listening".equals(status) || "reconnecting".equals(status) ||
+            ("handoff".equals(status) && MIC_HANDOFF.isWaitingForRelease()) ||
             (wakeToken != null && System.currentTimeMillis() < wakeExpires)) return;
         try {
             ContextCompat.startForegroundService(context, new Intent(context, GitGudWakeService.class));
@@ -99,10 +118,20 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         }
     }
 
-    static boolean pauseForCommand(Context context) {
-        if (!"listening".equals(status) && !"preparing".equals(status)) return false;
+    static boolean pauseForCommand(Context context, Runnable onMicrophoneReleased) {
+        if ("handoff".equals(status) && MIC_HANDOFF.isWaitingForRelease()) return false;
+        if (!"listening".equals(status) && !"preparing".equals(status) &&
+            !"reconnecting".equals(status) && !"handoff".equals(status)) {
+            onMicrophoneReleased.run();
+            return true;
+        }
         status = "handoff";
-        context.stopService(new Intent(context, GitGudWakeService.class));
+        MIC_HANDOFF.awaitRelease(onMicrophoneReleased);
+        if (!context.stopService(new Intent(context, GitGudWakeService.class))) {
+            status = "unavailable";
+            Runnable callback = MIC_HANDOFF.takeReleasedCallback();
+            if (callback != null) callback.run();
+        }
         return true;
     }
 
@@ -118,6 +147,13 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         wakeCommand = null;
         wakeConfidence = null;
         wakeConfidenceReady = false;
+        wakeExpires = 0L;
+        wakeOwnerScope = null;
+    }
+
+    static void clearWakeSession(Context context) {
+        context.getSharedPreferences("skar", MODE_PRIVATE).edit().remove("wakeSessionScope").apply();
+        disable(context);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -291,9 +327,12 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             if (command == null) return;
         } catch (org.json.JSONException error) { return; }
         if (getSystemService(KeyguardManager.class).isDeviceLocked()) return;
+        String currentScope = getSharedPreferences("skar", MODE_PRIVATE).getString("wakeSessionScope", "");
+        if (currentScope.isEmpty()) { clearWake(); return; }
         wakeToken = UUID.randomUUID().toString();
         wakeCommand = command;
         wakeConfidence = confidence;
+        wakeOwnerScope = currentScope;
         wakeExpires = System.currentTimeMillis() + 120_000L;
         status = "handoff";
         if (stableListeningRunnable != null) { main.removeCallbacks(stableListeningRunnable); stableListeningRunnable = null; }
@@ -326,6 +365,8 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         releaseDetector();
         if (model != null) model.close();
         if ("listening".equals(status) || "preparing".equals(status)) status = "off";
+        Runnable microphoneReleased = MIC_HANDOFF.takeReleasedCallback();
+        if (microphoneReleased != null) microphoneReleased.run();
         super.onDestroy();
     }
 }

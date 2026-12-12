@@ -3,6 +3,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { isFillerOnlyTranscript, normalizeRecognitionTimeout, normalizeSilenceTimeout, speechEndpointDelay } from "./speechEndpoint";
 import { splitSpeechText } from "./speechText";
+import { clearWakeSessionNonce } from "./wakeSessionNonce";
 
 const speech = registerPlugin<{
   addListener(event: "speechActivity", callback: () => void): Promise<PluginListenerHandle>;
@@ -15,7 +16,8 @@ const speech = registerPlugin<{
   startWake(): Promise<void>;
   stopWake(): Promise<void>;
   resumeWake(): Promise<void>;
-  wakeState(): Promise<{ status: string; enabled: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number }>;
+  wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; enabled: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number }>;
+  clearWakeSession(): Promise<void>;
 }>("GitGudSpeech");
 
 function usableConfidence(value: unknown): value is number {
@@ -39,9 +41,15 @@ export const androidWake = {
   supported: () => Capacitor.getPlatform() === "android",
   start: () => speech.startWake(),
   stop: () => speech.stopWake(),
-  state: () => speech.wakeState(),
+  state: (accountId: string, sessionNonce: string) => speech.wakeState({ accountId, sessionNonce }),
+  clearSession: () => Capacitor.getPlatform() === "android" ? speech.clearWakeSession() : Promise.resolve(),
   resume: () => speech.resumeWake(),
 };
+
+export async function clearWakeSession(): Promise<void> {
+  clearWakeSessionNonce();
+  if (androidWake.supported()) await androidWake.clearSession();
+}
 
 export function isSpeechRecognitionSupported(): boolean {
   if (Capacitor.getPlatform() === "android") return true;
