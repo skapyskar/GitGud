@@ -123,6 +123,14 @@ Evidence: focused in-memory IndexedDB suite passed 16/16, including successful o
 
 Additional reviewed checkpoints: `d642892` for account-scoped natural-language task search, workflow/receipt classification shared with the capability action list, reminder create receipt/idempotency and reliable task-transaction fixture cleanup; `f1e5bc3` for contextual preference correction/removal. `tests/reminder-chat.integration.mjs` and `tests/memory-route.integration.mjs` both passed on disposable PostgreSQL. The earlier task transaction integration passed with the CI Fam cleanup, provider task resolution and habit occurrence receipt assertions. No live provider, hosted Realtime or production rows were used. Current complete automated suite remains 316/316 with TypeScript/lint clean for the tested snapshot.
 
+## Latest continuation — wake-session binding and microphone handoff — 2026-12-13
+
+Checkpoint `d91186f` scopes native wake delivery to the active account and a WebView-persistent cryptographic nonce; sign-out clears the nonce and asks the native service to disable wake listening. Wake-to-dictation waits for the service's microphone-release callback instead of a fixed delay and times out visibly. Uncertain partial speech is preserved in the input for review and is never auto-submitted. The phone acceptance ledger now records the user's reported foreground speech and the failed contextual follow-up after local-server downtime.
+
+Verification: wake nonce and speech-text focused tests passed 6/6; TypeScript, lint and diff-check exited 0 after the final web-side sign-out handling change. The persistent voice ledger records a previous Android JVM run of 11/11 tests; it could not be repeated in the current environment because Java/JDK and an ADB device are unavailable. Wake capture, native handoff on hardware, wake success rates, latency, barge-in, locked/background behavior and speaker/headset results remain unverified. No new APK was built or installed.
+
+Uncommitted items intentionally preserved and not staged: `android/app/build.gradle`, `docs/skar/DEVICE_BROWSER_ACCEPTANCE_TRACE.json`, `tests/skar-device-provider-browser-acceptance.mjs`, `.env.local`, `.hallmark/`, `output/`, the master prompt file, and prior release/remote-test artifacts. They need separate review/configuration before any release packaging.
+
 ## Latest continuation — task-name mutation contract and acceptance — 2026-12-13
 - Added the exact screenshot utterance and reported reply to `SKAR_DIAGNOSTIC_LEDGER.md`. The exact failure is source-traced only at the general routing/provider contract; the user's production account/session was not available.
 - Provider instructions now require a search by meaningful task-name terms before any title-referenced task mutation, a unique eligible result ID, and clarification for ambiguity. `latestTaskSearchIds` continues to reject writes when the result set is empty, ambiguous, or mismatched.
