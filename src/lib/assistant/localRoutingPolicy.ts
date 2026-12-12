@@ -4,6 +4,11 @@ import { normalizeUtterance, taskReference, type LocalCommand } from "./localCom
 
 export type LocalRouteDecision = "local" | "online" | "clarify";
 
+/** A parser result is executable only after the policy has accepted the whole utterance. */
+export function mayExecuteLocalAction(route: LocalRouteDecision, hasAction: boolean) {
+  return route === "local" && hasAction;
+}
+
 const LOCAL_COMMAND_CAPABILITIES: Partial<Record<LocalCommand["kind"], string[]>> = {
   list: ["search_tasks"], search: ["search_tasks"], next: ["search_tasks"], progress: ["get_productivity"],
   create: ["create_task"], compound: ["create_task"], complete: ["complete_task"], undo: ["uncomplete_task"],
@@ -58,12 +63,13 @@ export function localCommandRoute(input: string, command: LocalCommand | null, o
   onlineEnabled: boolean;
   history?: string[];
   hasPendingChoices?: boolean;
+  confirmedChoice?: boolean;
   hasIncompleteMoveTarget?: boolean;
 }): { route: LocalRouteDecision; reason: string } {
   const text = normalizeUtterance(input);
   if (memoryOrPreferenceRequest(text)) return { route: options.onlineEnabled ? "online" : "clarify", reason: "memory-domain" };
   if (options.hasPendingChoices) {
-    if (isChoiceAnswer(text)) return { route: "local", reason: "clarification-response" };
+    if (options.confirmedChoice || isChoiceAnswer(text)) return { route: "local", reason: "clarification-response" };
     return { route: options.onlineEnabled ? "online" : "clarify", reason: "new-request-during-clarification" };
   }
   if (!command && options.hasIncompleteMoveTarget && !/\b(?:and|also|then|but|except|unless|while)\b/i.test(text)) {
@@ -75,7 +81,10 @@ export function localCommandRoute(input: string, command: LocalCommand | null, o
   // Simple habit creation is an existing offline task operation even though
   // weekday recurrence also tags the request as schedule-related.
   const localHabit = command.kind === "create" && (command.list === "daily habit" || command.list === "weekly habit");
-  if (domains.some(domain => PROVIDER_DOMAINS.has(domain) && !(domain === "schedule" && localHabit))) {
+  // A fully parsed list query reads the cached schedule/tasks and is a supported
+  // offline path. Schedule mutations and planning still require the provider.
+  const localScheduleRead = command.kind === "list";
+  if (domains.some(domain => PROVIDER_DOMAINS.has(domain) && !(domain === "schedule" && (localHabit || localScheduleRead)))) {
     return { route: options.onlineEnabled ? "online" : "clarify", reason: "provider-only-domain" };
   }
   return { route: "local", reason: "complete-supported-command" };

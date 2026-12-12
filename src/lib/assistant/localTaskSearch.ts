@@ -53,6 +53,24 @@ export function rankOfflineTaskTitleCandidates<T extends OfflineSearchTask>(task
   }).sort((a, b) => b.similarity - a.similarity || a.task.title.localeCompare(b.task.title)).slice(0, limit).map(result => result.task);
 }
 
+/**
+ * Resolve a spoken task description to candidates for the caller to confirm.
+ * Substring matches are preferred, but a shorter natural-language description
+ * must still reach the same bounded fuzzy candidate ranker. This never grants
+ * a fuzzy match authority to mutate a task; callers must present candidates.
+ */
+export function findOfflineTaskTitleCandidates<T extends OfflineSearchTask>(tasks: readonly T[], spokenTitle: string, limit = 5) {
+  const query = spokenTitle.normalize("NFKC").toLocaleLowerCase().trim().replace(/\s+/g, " ");
+  if (!query) return [];
+  const eligible = tasks.filter(task => task.isSkipped !== true);
+  const substringMatches = eligible.filter(task =>
+    task.title.normalize("NFKC").toLocaleLowerCase().includes(query));
+  // Return one extra item so the UI can distinguish a bounded result list
+  // from an over-broad match set and ask for a narrower description.
+  if (substringMatches.length) return substringMatches.slice(0, limit + 1);
+  return rankOfflineTaskTitleCandidates(eligible, spokenTitle, limit + 1);
+}
+
 export type OfflineSearchList = "all" | "backlog" | "habits" | "today" | "tomorrow" | "overdue";
 export type OfflineSearchOptions = {
   status?: "open" | "completed" | "all";

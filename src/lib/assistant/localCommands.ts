@@ -71,17 +71,27 @@ export function interpretLocalRequest(input: string): LocalInterpretation {
   const taskCreateAndMetadataUpdates = resolved.length > 0 &&
     resolved.every(item => item.kind === "create" || item.kind === "rename" || item.kind === "prioritize") &&
     resolved.some(item => item.kind === "create") && resolved.some(item => item.kind === "rename" || item.kind === "prioritize");
-  const supported = resolved.length === pieces.length && resolved.length > 0 && pieces.length <= 4 &&
-    (allCreates || allMetadataUpdates || taskCreateAndMetadataUpdates) && !hasNegationOrException(normalized);
+  // A phrase such as “create a 25-minute reading habit” must not fall through
+  // the generic task parser as a one-off task title. The user asked for a
+  // recurring habit, which needs recurrence details and a weekly-task shape.
+  const ambiguousHabitClauses = pieces.filter(item => item.action?.kind === "create" &&
+    item.action.list !== "daily habit" && item.action.list !== "weekly habit" &&
+    /\bhabit\b/i.test(item.text) && !/\b(?:task|quest)\s+(?:called|named)\b/i.test(item.text));
+  const ambiguousHabitText = new Set(ambiguousHabitClauses.map(item => item.text));
+  const unresolvedClauses = pieces.filter(item => !item.action || ambiguousHabitText.has(item.text)).map(item => item.text);
+  const negatedOrExcepted = hasNegationOrException(normalized);
+  const completeSingle = pieces.length === 1 && resolved.length === 1 && unresolvedClauses.length === 0 && !negatedOrExcepted;
+  const supportedCompound = resolved.length === pieces.length && unresolvedClauses.length === 0 && resolved.length > 1 && pieces.length <= 4 &&
+    (allCreates || allMetadataUpdates || taskCreateAndMetadataUpdates) && !negatedOrExcepted;
+  const supported = completeSingle || supportedCompound;
   const clauseEntities = (action: LocalCommand | null) => action ? action.kind === "create" ? [action.title] : "target" in action ? [action.target] : [] : [];
   const clauseConstraints = (text: string) => text.match(/\b(?:today|tomorrow|backlog|daily|weekly|every\s+[a-z, ]+)\b/gi) ?? [];
   const clauses = pieces.map(item => ({ text: item.text, action: item.action, entities: clauseEntities(item.action),
     constraints: clauseConstraints(item.text), executable: supported }));
-  const unresolvedClauses = pieces.filter((_, index) => !pieces[index].action).map(item => item.text);
   const constraints = clauses.flatMap(item => item.constraints);
   const entities = resolved.flatMap(item => item.kind === "create" ? [item.title] : "target" in item ? [item.target] : []);
   if (supported) return { intent: resolved.length > 1 ? "compound" : "single", actions: resolved, unresolvedClauses: [], entities, constraints, clauses };
-  const unresolved = resolved.length === 0 || pieces.length > 1 || unresolvedClauses.length > 0 || hasNegationOrException(normalized);
+  const unresolved = resolved.length === 0 || pieces.length > 1 || unresolvedClauses.length > 0 || negatedOrExcepted;
   if (unresolved) return { intent: "unresolved", actions: [], unresolvedClauses: pieces.map(item => item.text), entities, constraints, clauses };
   return { intent: "single", actions: resolved, unresolvedClauses: [], entities, constraints, clauses };
 }

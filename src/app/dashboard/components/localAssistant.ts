@@ -4,7 +4,7 @@ import { COMMAND_HELP, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, task
 import { dayKey, dayStart, daysBetween } from "@/lib/dates";
 import { formatProgressSummary } from "@/lib/gamification";
 import { formatPendingSyncSummary } from "@/lib/assistant/syncStatus";
-import { formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } from "@/lib/assistant/localTaskSearch";
+import { findOfflineTaskTitleCandidates, formatOfflineTaskDetails, formatTaskScheduleDetails, recommendNextOfflineTask, searchOfflineTasks } from "@/lib/assistant/localTaskSearch";
 import { describeLocalMutation } from "@/lib/assistant/mutationOutcome";
 import { getOfflineSnapshot, getSyncStatus, synchronizeNow } from "@/lib/offline/syncEngine";
 import { getOutbox } from "@/lib/offline/db";
@@ -13,7 +13,8 @@ import { completeTask, createAndUpdateTasks, createTask, createTasks, deleteTask
 export type DeleteProposal = { taskId: string; title: string; version: number; expiresAt: number };
 export type TaskChoice = { taskId: string; title: string; label: string; version: number };
 export type FollowUpOffer = { label: string; command: LocalCommand };
-type Reply = { text: string; deleteProposal?: DeleteProposal; taskId?: string; choices?: TaskChoice[]; command?: TaskCommand;
+type Reply = { text: string; deleteProposal?: DeleteProposal; taskId?: string; taskIds?: string[]; choices?: TaskChoice[]; command?: TaskCommand;
+  needsOnlineResolution?: boolean;
   offer?: FollowUpOffer; reason?: string };
 type TaskRecord = Record<string, unknown> & { id: string; title: string; version: number; venue?: unknown; plannedStartTime?: unknown; plannedEndTime?: unknown };
 
@@ -115,7 +116,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
       `${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][command.weekday]}${command.nextWeek ? " next week" : ""}` :
       command.list === "tomorrow" ? "tomorrow" : command.list === "today" ? "today" : null;
     if (!matches.length) return { text: dayLabel ? `You’re clear for ${dayLabel}. Want to check another day or your backlog?` : "You’re clear here. Want to check another day or your backlog?" };
-    const names = matches.slice(0, 8).map(task => {
+    const visibleMatches = matches.slice(0, 8);
+    const names = visibleMatches.map(task => {
       const progress = Number(task.frequency ?? 1) > 1 ? ` (${Number(task.completedFrequency ?? 0)}/${task.frequency})` : "";
       const details = formatTaskScheduleDetails(task);
       return `• ${task.title}${progress}${details ? ` · ${details}` : ""}`;
@@ -123,7 +125,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (matches.length > names.length) names.push(`Plus ${matches.length - names.length} more in Tasks.`);
     const intro = dayLabel ? `You have ${matches.length} open ${matches.length === 1 ? "task" : "tasks"} for ${dayLabel}.` :
       matches.length === 1 ? "There’s one open task." : `You have ${matches.length} open tasks.`;
-    return { text: [intro, ...names].join("\n"), ...(matches.length === 1 && { taskId: matches[0].id }) };
+    return { text: [intro, ...names].join("\n"), taskIds: visibleMatches.map(task => task.id),
+      ...(matches.length === 1 && { taskId: matches[0].id }) };
   }
   if (command.kind === "search") {
     const result = searchOfflineTasks(tasks, command.query, command.list, {
@@ -140,7 +143,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     });
     if (result.total > rows.length) rows.push(`Plus ${result.total - rows.length} more. Narrow your search to see fewer matches.`);
     const statusLabel = command.status === "completed" ? "completed" : command.status === "all" ? "total" : "open";
-    return { text: [`Found ${result.total} ${statusLabel} ${result.total === 1 ? "task" : "tasks"}${command.sortBy ? `, sorted by ${command.sortBy}` : ""}.`, ...rows].join("\n") };
+    return { text: [`Found ${result.total} ${statusLabel} ${result.total === 1 ? "task" : "tasks"}${command.sortBy ? `, sorted by ${command.sortBy}` : ""}.`, ...rows].join("\n"),
+      taskIds: result.matches.flatMap(task => typeof task.id === "string" ? [task.id] : []) };
   }
   if (command.kind === "create") {
     const fields = command.list === "backlog" ? { type: "BACKLOG" } :
@@ -215,8 +219,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     useSelection ? tasks.filter(task => task.id === selectedId) : eligible.filter(task => normalized(task.title) === target);
   if (choice && matches.length === 0) return { text: "That task changed while we were talking. Ask me again and I’ll check the latest version." };
   if (!useSelection && !choice && matches.length !== 1) {
-    const candidates = matches.length ? matches : target.length >= 3 ?
-      eligible.filter(task => normalized(task.title).includes(target)) : rankOfflineTaskTitleCandidates(eligible, target);
+    const candidates = matches.length ? matches : findOfflineTaskTitleCandidates(eligible, target);
     if (candidates.length > 5) return { text: "I found several possible matches. Tell me a few more words from the task’s title." };
     if (candidates.length) return {
       text: candidates.length === 1 ? `Did you mean “${candidates[0].title}”?` : "Which task did you mean? Pick one below or say its number.",
@@ -229,7 +232,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   }
   if (!matches.length) {
     return { text: useSelection ? "Open the intended task and tap Ask assistant first." :
-      "I couldn't find that exact task title. Say “show tasks” for names, or open a task and tap Ask assistant." };
+      "I couldn't find that task in the current offline list.",
+      needsOnlineResolution: !useSelection };
   }
   let task = matches[0];
   if (progressCommand && task.type === "WEEKLY") {
@@ -246,7 +250,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (task.isCompleted === true) return { text: "This task is already complete." };
     if (task.plannedStartTime || task.plannedEndTime) return { text: "This task has a timed slot. Use the scheduler to move it." };
     const result = await updateTask({ taskId: task.id, expectedVersion: task.version, type: "DAILY",
-      scheduledDate: (command.day === "tomorrow" ? tomorrow : dayStart(now)).toISOString() });
+      scheduledDate: command.day === "tomorrow" ? tomorrow : dayStart(now) });
     return { text: describeLocalMutation(result, `Moved “${task.title}” to ${command.day}.`, reviewSync), taskId: task.id };
   }
   if (command.kind === "repeat") {
@@ -303,6 +307,18 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     window.confirm(`Did you spend at least ${task.allocatedDuration} minutes on “${task.title}”?`);
   const result = await completeTask({ taskId: task.id, durationMet, expectedVersion: task.version });
   return { text: describeLocalMutation(result, `Logged one completion for “${task.title}”.`, reviewSync), taskId: task.id };
+}
+
+/** Answer a referential title query only from IDs returned in the prior task result. */
+export async function runLocalTaskTitleFollowUp(userId: string, taskIds: string[]): Promise<Reply> {
+  const snapshot = await getOfflineSnapshot(userId);
+  if (getActiveOfflineUserId() !== userId || snapshot.userProfile?.id !== userId) {
+    return { text: "Open your synced GitGud account to check those tasks." };
+  }
+  const requestedIds = new Set(taskIds.filter(id => typeof id === "string").slice(0, 20));
+  const tasks = snapshot.tasks.filter(isTask).filter(task => requestedIds.has(task.id));
+  if (!tasks.length) return { text: "Those tasks aren’t in the current task list. Sync your tasks and ask again." };
+  return { text: `Their titles are:\n${tasks.map(task => `• ${task.title}`).join("\n")}`, taskIds: tasks.map(task => task.id) };
 }
 
 export async function approveLocalDelete(userId: string, proposal: DeleteProposal): Promise<string> {

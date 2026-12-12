@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 
-const { assistantContextDomains, conversationContextDomains, hasAssistantContext, relevantConversationHistory, routineDraftHistoryContent } = await import("../src/lib/assistant/contextPolicy.ts");
+const { assistantContextDomains, conversationContextDomains, hasAssistantContext, isContextualTaskTitleQuery, relevantConversationHistory, routineDraftHistoryContent } = await import("../src/lib/assistant/contextPolicy.ts");
 
 test("general conversation receives no personal GitGud context", () => {
   const domains = assistantContextDomains(["Explain binary search with a small example"]);
@@ -54,6 +54,9 @@ test("progress and Fam questions select their own data categories", () => {
 test("follow-up questions retain context from the same conversation", () => {
   const domains = assistantContextDomains(["List my tasks for tomorrow", "What about today?"]);
   assert.deepEqual(domains, ["tasks"]);
+  assert.deepEqual(conversationContextDomains([{ content: "How many open tasks do I have today?" }], "What are their titles?"), ["tasks"]);
+  assert.equal(isContextualTaskTitleQuery("What are their titles?"), true);
+  assert.equal(isContextualTaskTitleQuery("What titles should I use in my essay?"), false);
 });
 
 test("saved routine requests select only the routine domain", () => {

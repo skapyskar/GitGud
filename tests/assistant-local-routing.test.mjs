@@ -14,10 +14,16 @@ registerHooks({
   },
 });
 
-const { isPreferenceManagementMutation, localCommandRoute } = await import("../src/lib/assistant/localRoutingPolicy.ts");
-const { parseLocalCommand } = await import("../src/lib/assistant/localCommands.ts");
+const { isPreferenceManagementMutation, localCommandRoute, mayExecuteLocalAction } = await import("../src/lib/assistant/localRoutingPolicy.ts");
+const { interpretLocalRequest, parseLocalCommand } = await import("../src/lib/assistant/localCommands.ts");
 
-const route = (text, options = {}) => localCommandRoute(text, parseLocalCommand(text), { onlineEnabled: true, ...options });
+const interpretedCommand = text => {
+  const interpretation = interpretLocalRequest(text);
+  if (interpretation.intent === "unresolved" || !interpretation.actions.length) return null;
+  return interpretation.actions.length === 1 ? interpretation.actions[0] :
+    { kind: "compound", actions: interpretation.actions };
+};
+const route = (text, options = {}) => localCommandRoute(text, interpretedCommand(text), { onlineEnabled: true, ...options });
 
 test("complete single-action commands stay on the offline fast path", () => {
   assert.equal(route("show my backlog").route, "local");
@@ -27,6 +33,15 @@ test("complete single-action commands stay on the offline fast path", () => {
   }
   assert.equal(route("add a task called revise OS to my backlog").route, "local");
   assert.equal(route("create a habit called reading every Monday and Wednesday").route, "local");
+});
+
+test("explicit timetable day reads use the cached offline schedule instead of provider routing", () => {
+  for (const text of ["What classes do I have Monday?", "What is on my timetable Monday?", "Show my schedule Friday"]) {
+    const command = interpretedCommand(text);
+    assert.equal(command?.kind, "list", text);
+    assert.equal(localCommandRoute(text, command, { onlineEnabled: true }).route, "local", text);
+    assert.equal(interpretLocalRequest(text).clauses.every(clause => clause.executable), true, text);
+  }
 });
 
 test("routines, unsupported multi-action requests, and preference management do not become one local task", () => {
@@ -40,10 +55,19 @@ test("routines, unsupported multi-action requests, and preference management do 
   }
 });
 
-test("a fully understood habit plus backlog request stays on the offline path", () => {
+test("a duration-bearing habit compound is not misread as a one-off daily task", () => {
   const text = "Create a 25-minute reading habit and add buy a book to my backlog";
-  assert.equal(route(text).route, "local");
-  assert.equal(parseLocalCommand(text)?.kind, "compound");
+  assert.equal(interpretLocalRequest(text).intent, "unresolved");
+  assert.ok(interpretLocalRequest(text).unresolvedClauses.some(clause => /habit/i.test(clause)));
+  assert.equal(route(text).route, "online");
+  assert.equal(parseLocalCommand(text)?.kind, "compound"); // legacy helper is never a route fallback
+});
+
+test("a title-shaped parser fallback cannot make an unresolved compound executable offline", () => {
+  const text = "add two tasks called milk and do not delete math";
+  assert.equal(interpretLocalRequest(text).intent, "unresolved");
+  assert.equal(interpretedCommand(text), null);
+  assert.equal(route(text).route, "online");
 });
 
 test("fully resolved multi-task metadata updates stay offline while unsupported compounds route away", () => {
@@ -63,6 +87,17 @@ test("a new request is not trapped by a pending choice; a genuine answer remains
   assert.equal(route("show my backlog", { hasPendingChoices: true }).route, "online");
   assert.equal(route("the second one", { history: ["Which task did you mean?"], hasPendingChoices: true }).route, "local");
   assert.equal(route("cancel", { hasPendingChoices: true }).route, "local");
+});
+
+test("offline clarification cannot execute a partially understood mutation; tapped choices are explicit", () => {
+  const create = { kind: "create", title: "Read chapter 4", list: "today" };
+  const blocked = localCommandRoute("create a task called Read chapter 4 and start focus", create, { onlineEnabled: false });
+  assert.equal(blocked.route, "clarify");
+  assert.equal(mayExecuteLocalAction(blocked.route, true), false);
+  const selected = localCommandRoute("Software Engineering Lab", null, {
+    onlineEnabled: true, hasPendingChoices: true, confirmedChoice: true,
+  });
+  assert.deepEqual(selected, { route: "local", reason: "clarification-response" });
 });
 
 test("contextual task corrections stay local and are limited to the current selection", () => {

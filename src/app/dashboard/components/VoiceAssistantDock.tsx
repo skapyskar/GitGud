@@ -8,19 +8,21 @@ import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Star, Trash2, Copy, ClipboardPaste, Share2, Mic, MicOff, Send, Sparkles, Volume2, X, Play, Paperclip } from "lucide-react";
 import { assistantCancellationOutcome } from "@/lib/assistant/cancellation";
 import { assistantRequestNeedsTaskState, flushTaskStateBeforeOnlinePlanning, taskSyncBlocksOnlinePlanning } from "@/lib/assistant/effectiveState";
-import { conversationContextDomains, parseApprovalFollowUp, parseRoutineDraftFollowUp, routineDraftHistoryContent } from "@/lib/assistant/contextPolicy";
+import { conversationContextDomains, isContextualTaskTitleQuery, parseApprovalFollowUp, parseRoutineDraftFollowUp, routineDraftHistoryContent } from "@/lib/assistant/contextPolicy";
 import { VoiceSessionController } from "@/lib/voice/voiceSession";
 import { cleanSpokenText, spokenOutcomeSummary } from "@/lib/voice/spokenSummary";
-import { isPreferenceManagementMutation, localCommandRoute } from "@/lib/assistant/localRoutingPolicy";
+import { reviewablePartialTranscript } from "@/lib/voice/speechEndpoint";
+import { isPreferenceManagementMutation, localCommandRoute, mayExecuteLocalAction } from "@/lib/assistant/localRoutingPolicy";
 import { parseAudioCommand } from "@/lib/assistant/audioCommands";
 import { parseFocusCommand } from "@/lib/assistant/focusCommands";
 import { parseFocusAudioCommand } from "@/lib/assistant/compoundCommands";
 import { androidWake, finishCurrentListening, isSpeechRecognitionSupported, pauseSpeaking, resumeSpeaking, speakText, startListening, stopSpeaking, type VoiceState } from "@/lib/voice/speech";
+import { getWakeSessionNonce } from "@/lib/voice/wakeSessionNonce";
 import { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
 import { parseAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { parseHabitReminderWorkflow, type HabitReminderWorkflowDraft } from "@/lib/assistant/habitReminderWorkflow";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
-import { approveLocalDelete, runLocalTaskCommand, type DeleteProposal, type FollowUpOffer, type TaskChoice } from "./localAssistant";
+import { approveLocalDelete, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type TaskChoice } from "./localAssistant";
 import OpenRouterSettings from "./OpenRouterSettings";
 import { runAssistantWorkflowWithDeviceActions, runRoutineWithDeviceActions } from "@/lib/assistant/routineDeviceClient";
 import { habitWeekdayLabel, weekdayOrder } from "@/lib/dates";
@@ -29,7 +31,7 @@ import { readClipboard, shareChatMarkdown, writeClipboard } from "@/lib/deviceSh
 import { jsonObject } from "@/lib/assistant/providerReply";
 import { DEFAULT_FOLLOW_UP_TIMEOUT, FOLLOW_UP_TIMEOUTS, followUpExpiresAt, isFollowUpSessionActive, normalizeFollowUpTimeout } from "@/lib/voice/followUpSession";
 import { normalizeRecognitionTimeout, normalizeSilenceTimeout, RECOGNITION_TIMEOUTS_MS, SILENCE_TIMEOUTS_MS } from "@/lib/voice/speechEndpoint";
-import { explicitPreferenceFromUtterance, parsePreferenceCommand } from "@/lib/assistant/memoryPolicy";
+import { explicitPreferenceFromUtterance, isContextualPreferenceTarget, parsePreferenceCommand } from "@/lib/assistant/memoryPolicy";
 import { unsupportedSensitiveActionReply } from "@/lib/assistant/securityPolicy";
 import { parseReminderRequest } from "@/lib/assistant/reminderPolicy";
 import { cancelDeviceReminder, reminderDeviceId, scheduleDeviceReminder, supportsDeviceReminders } from "@/lib/assistant/reminderDevice";
@@ -227,6 +229,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   onNavigate?: (destination: NavigationDestination) => string | null; openRequest?: number;
   onWake?: () => void; settingsContainer?: HTMLElement | null;
 }) {
+  const [wakeSession, setWakeSession] = useState(() => ({ userId, nonce: getWakeSessionNonce() }));
+  useEffect(() => {
+    if (wakeSession.userId !== userId) setWakeSession({ userId, nonce: getWakeSessionNonce() });
+  }, [userId, wakeSession.userId]);
+  const wakeSessionNonce = wakeSession.userId === userId ? wakeSession.nonce : "";
   const { update: updateTheme } = useTheme();
   const router = useRouter();
   const [approving, setApproving] = useState<string | null>(null);
@@ -621,6 +628,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   useEffect(() => { if (openRequest > 0) setOpen(true); }, [openRequest]);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [liveTranscript, setLiveTranscript] = useState("");
+  const liveTranscriptRef = useRef("");
   const [speechPaused, setSpeechPaused] = useState(false);
   const [onlineAI, setOnlineAI] = useState(false);
   const [onlineAIError, setOnlineAIError] = useState("");
@@ -879,7 +887,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
     setFollowUp(enabled);
   }
-  const conversation = useRef<{ taskId?: string; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
+  const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
     moveTarget?: string; offer?: FollowUpOffer; reason?: string }>({});
   const wakeAvailable = embedded && androidWake.supported();
   const rearmWake = useEffectEvent(() => {
@@ -911,7 +919,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     let mounted = true;
     const refresh = async () => {
       if (document.hidden) return;
-      const status = await androidWake.state().catch(() => null);
+      const status = await androidWake.state(userId, wakeSessionNonce).catch(() => null);
       if (!mounted || !status) return;
       setWakeState(status.status);
       setWakeEnabled(status.enabled);
@@ -926,7 +934,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [wakeAvailable]);
+  }, [wakeAvailable, userId, wakeSessionNonce]);
 
   async function toggleWake() {
     setWakeError("");
@@ -1444,6 +1452,12 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     try {
       const phrase = normalizeUtterance(trimmed);
       const lower = phrase.toLowerCase();
+      if (conversation.current.accountId !== userId) conversation.current = { accountId: userId };
+      if (!isContextualTaskTitleQuery(phrase)) {
+        // A task list only anchors the next immediate referential follow-up.
+        // New topics must not keep old task IDs alive as implicit context.
+        conversation.current = { ...conversation.current, taskIds: undefined };
+      }
       const pendingRoutineDraft = [...messages].reverse().find(message => message.role === "assistant" &&
         message.routineDraft && !message.routineDraft.saved && !message.routineDraft.cancelled);
       const pendingRoutine = pendingRoutineDraft?.routineDraft;
@@ -1472,6 +1486,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }
       const preferenceCommand = parsePreferenceCommand(phrase);
       if (preferenceCommand) {
+        conversation.current = { accountId: userId };
         let reply = "I couldn’t load saved preferences. No preferences or tasks were changed.";
         try {
           const response = await fetch("/api/assistant/memory", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
@@ -1486,7 +1501,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
               : data.enabled ? "I couldn’t find a matching saved preference." : "Skar memory is off, so no preferences are currently available to use.";
           } else {
             const target = preferenceCommand.target.toLocaleLowerCase();
-            const refersToPriorPreference = /^(?:that|this|it|that preference|this preference|the preference)$/.test(target);
+            const refersToPriorPreference = isContextualPreferenceTarget(target);
             const priorAssistantText = [...messages].reverse().find(item => item.role === "assistant")?.text.toLocaleLowerCase() ?? "";
             const referenced = refersToPriorPreference ? memories.filter(item => priorAssistantText.includes(item.content.toLocaleLowerCase())) : [];
             const matches = refersToPriorPreference
@@ -1539,6 +1554,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         return;
       }
       if (isPreferenceManagementMutation(trimmed)) {
+        conversation.current = { accountId: userId };
         const reply = "I haven’t changed or deleted any tasks. To manage saved preferences, open Assistant settings → Skar memory; when memory is off, preferences remain only in this conversation.";
         setMessages(prev => [...prev, { role: "assistant", text: reply }]);
         speakReply(reply, spoken, false);
@@ -1625,37 +1641,54 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         return;
       }
       const context = conversation.current;
+      if (context.taskIds?.length && isContextualTaskTitleQuery(phrase)) {
+        const reply = await runLocalTaskTitleFollowUp(userId, context.taskIds);
+        conversation.current = { accountId: userId, taskIds: reply.taskIds };
+        setMessages(previous => [...previous, { role: "assistant", ...reply }]);
+        speakReply(reply.text, spoken, false);
+        busy.current = false;
+        setVoiceState("idle");
+        return;
+      }
       const reference = taskReference(phrase);
       const affirmative = /^(?:yes|sure|that one|go ahead)$/.test(lower);
       const candidate = buttonChoice ? context.choices?.find(item => item === buttonChoice) :
         typeof reference === "number" ? context.choices?.[reference] :
         affirmative && context.choices?.length === 1 ? context.choices[0] : undefined;
+      const localInterpretation = interpretLocalRequest(trimmed);
+      const interpretedCommand: LocalCommand | null = localInterpretation.intent === "unresolved" ? null :
+        localInterpretation.actions.length === 1 ? localInterpretation.actions[0] :
+        localInterpretation.actions.length > 1 ? { kind: "compound", actions: localInterpretation.actions as Extract<LocalCommand, { kind: "compound" }>["actions"] } : null;
       const timetablePattern = /\b(?:time\s?table|class schedule|VTOP|VL\d{8,})\b/i;
       const hasDayAndPeriod = /\b(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b/i.test(trimmed) &&
         /\b\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:[-–—]|to)\s*\d{1,2}:\d{2}\b/i.test(trimmed);
-      const timetableRequest = Boolean(importedDocument) || timetablePattern.test(trimmed) || hasDayAndPeriod ||
-        (/\b(?:add|save|import|put)\b.*\b(?:all|those|them|these|it)\b/i.test(trimmed) &&
-          history.some(turn => turn.role === "user" && timetablePattern.test(turn.content)));
+      const localScheduleRead = interpretedCommand?.kind === "list";
+      const importsPriorTimetable = /\b(?:add|save|import|put)\b.*\b(?:all|those|them|these|it)\b/i.test(trimmed) &&
+        history.some(turn => turn.role === "user" && timetablePattern.test(turn.content));
+      const timetableRequest = Boolean(importedDocument) || (!localScheduleRead &&
+        (timetablePattern.test(trimmed) || hasDayAndPeriod || importsPriorTimetable));
       const themeSelection = parseThemeCommand(phrase, THEME_CATALOG);
       const appearanceCommand = parseAppearanceCommand(phrase);
       const ruleCommand = parseAssistantRuleCommand(trimmed);
       const parsedFocusAudioControl = parseFocusAudioCommand(phrase);
       const parsedFocusControl = !parsedFocusAudioControl ? parseFocusCommand(phrase) : null;
       const parsedAudioControl = !parsedFocusAudioControl && !parsedFocusControl ? parseAudioCommand(phrase) : null;
-      const localInterpretation = interpretLocalRequest(trimmed);
-      const interpretedCommand: LocalCommand | null = localInterpretation.intent === "unresolved" ? null :
-        localInterpretation.actions.length === 1 ? localInterpretation.actions[0] :
-        localInterpretation.actions.length > 1 ? { kind: "compound", actions: localInterpretation.actions as Extract<LocalCommand, { kind: "compound" }>["actions"] } : null;
       let command: LocalCommand | null = timetableRequest || themeSelection || ruleCommand || parsedFocusAudioControl || parsedFocusControl || parsedAudioControl ? null :
-        candidate && context.request ? context.request : interpretedCommand ?? parseLocalCommand(trimmed);
+        candidate && context.request ? context.request : interpretedCommand;
       if (!command && affirmative && !context.choices && context.offer) command = context.offer.command;
       const day = lower.match(/^(?:(?:and|what about|how about|for) )?(today|tomorrow)$/)?.[1] as "today" | "tomorrow" | undefined;
       if (!command && day) {
         if (context.moveTarget) command = { kind: "move", target: context.moveTarget, day };
         else if (context.recentList) command = { kind: "list", list: day };
       }
-      const moveTarget = !command && (phrase.match(/^put (.+) off$/i)?.[1] ??
+      const requestedMoveTarget = !command && (phrase.match(/^put (.+) off$/i)?.[1] ??
         phrase.match(/^push (.+) back$/i)?.[1] ?? phrase.match(/^(?:move|reschedule|push|put off|bump) (.+)$/i)?.[1]);
+      // Keep pronoun moves local only when the immediately preceding local
+      // result still identifies one account-scoped task. A date follow-up
+      // must remain bound to that task while the clarification is pending.
+      const moveTarget = requestedMoveTarget &&
+        (taskReference(requestedMoveTarget) !== "current" || context.taskId || selectedTask?.id)
+        ? requestedMoveTarget : undefined;
       const destination = !command ? parseNavigationCommand(phrase) : null;
       const audioControl = !command ? parsedAudioControl : null;
       const focusAudioControl = !command ? parsedFocusAudioControl : null;
@@ -1663,7 +1696,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       const simpleLocalControl = !/\b(?:and|also|then|but|except|unless|while)\b/i.test(phrase) &&
         Boolean(themeSelection || appearanceCommand || destination || ruleCommand || audioControl || focusControl || focusAudioControl);
       const route = localCommandRoute(trimmed, command, { onlineEnabled: onlineAI, history: history.map(turn => turn.content),
-        hasPendingChoices: Boolean(context.choices?.length && !candidate), hasIncompleteMoveTarget: Boolean(moveTarget) });
+        hasPendingChoices: Boolean(context.choices?.length && !candidate), confirmedChoice: Boolean(candidate),
+        hasIncompleteMoveTarget: Boolean(moveTarget) });
+      const runTaskCommandLocally = mayExecuteLocalAction(route.route, Boolean(command));
+      const askForMoveDayLocally = mayExecuteLocalAction(route.route, Boolean(moveTarget));
+      const keepChoicesForClarification = mayExecuteLocalAction(route.route, Boolean(context.choices?.length && !candidate));
       const runParsedLocalControl = simpleLocalControl &&
         (route.route === "local" || route.reason === "no-complete-local-command");
       const themeReply = runParsedLocalControl && themeSelection ? `Set the appearance to ${themeSelection.name}.` : null;
@@ -1681,34 +1718,45 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         setInput(trimmed);
         return;
       }
-      if (!timetableRequest && (deviceReply || (command && route.route === "local") || (moveTarget && route.route === "local") ||
-        (context.choices && route.route === "local") || explanation || (!onlineAI && route.route === "clarify"))) {
-        const reply = explanation ? { text: explanation } : deviceReply ? { text: deviceReply } : command ?
+      if (!timetableRequest && (deviceReply || runTaskCommandLocally || askForMoveDayLocally ||
+        keepChoicesForClarification || explanation || (!onlineAI && route.route === "clarify"))) {
+        const localTaskReply = !explanation && !deviceReply && runTaskCommandLocally && command ?
           await runLocalTaskCommand(userId, command,
             "target" in command && /^this\b/i.test(command.target) ? selectedTask?.id ?? context.taskId : context.taskId ?? selectedTask?.id,
-            candidate) :
-          moveTarget ? { text: "When should I move it, today or tomorrow?" } :
-          /^(?:no|cancel|never mind)$/.test(lower) ? { text: "Okay. I’ll leave it as it is." } :
-          context.choices && !/^(?:no|cancel|never mind)$/.test(lower) ?
-            { text: "Which of those tasks did you mean? Say its number or tap it.", choices: context.choices, command: context.request } :
-          !onlineAI && route.route === "clarify" && route.reason !== "no-complete-local-command" ?
-            { text: "This request needs online AI to interpret safely. Turn it on in Assistant settings, or rephrase it as one supported offline action. I haven’t changed anything." } :
-            { text: "I’m not sure what you’d like me to do. I can find your next task, change your plans, or add something to your list. Which would help?" };
-        conversation.current = /^(?:no|cancel|never mind)$/.test(lower) ? {} : {
+            candidate) : undefined;
+        if (localTaskReply?.needsOnlineResolution && onlineAI) {
+          // A no-match in IndexedDB is not authoritative: the local snapshot may
+          // be incomplete. Let the existing server tool path resolve the task;
+          // it still validates the account and asks before any ambiguous write.
+          conversation.current = {};
+        } else {
+          const fallbackReply = askForMoveDayLocally && moveTarget ? { text: "When should I move it, today or tomorrow?" } :
+            /^(?:no|cancel|never mind)$/.test(lower) ? { text: "Okay. I’ll leave it as it is." } :
+            keepChoicesForClarification && context.choices && !/^(?:no|cancel|never mind)$/.test(lower) ?
+              { text: "Which of those tasks did you mean? Say its number or tap it.", choices: context.choices, command: context.request } :
+            !onlineAI && route.route === "clarify" && route.reason !== "no-complete-local-command" ?
+              { text: "This request needs online AI to interpret safely. Turn it on in Assistant settings, or rephrase it as one supported offline action. I haven’t changed anything." } :
+              { text: "I’m not sure what you’d like me to do. I can find your next task, change your plans, or add something to your list. Which would help?" };
+          const reply: Awaited<ReturnType<typeof runLocalTaskCommand>> = explanation ? { text: explanation } :
+            deviceReply ? { text: deviceReply } : localTaskReply ?? fallbackReply;
+        conversation.current = route.route !== "local" || /^(?:no|cancel|never mind)$/.test(lower) ? { accountId: userId } : {
+          accountId: userId,
           // A contextual task reference is valid only when this reply itself
           // identifies one task. Never let an old entity leak across a newer
           // list, status, or unrelated answer.
-          taskId: reply.taskId,
+          taskId: reply.taskId ?? (askForMoveDayLocally ? context.taskId ?? selectedTask?.id : undefined),
+          taskIds: reply.taskIds ?? (reply.taskId ? [reply.taskId] : undefined),
           recentList: command?.kind === "list",
           request: reply.command,
           choices: reply.choices,
-          moveTarget: moveTarget || undefined,
+          moveTarget: askForMoveDayLocally ? moveTarget || undefined : undefined,
           offer: reply.offer,
           reason: reply.reason,
         };
         setMessages(prev => [...prev, { role: "assistant", ...reply }]);
         speakReply(reply.text, spoken, !reply.deleteProposal && !deviceReply);
         return;
+        }
       }
       // A fresh online request must not inherit stale local choices or move targets.
       if (route.route !== "local" && !candidate) conversation.current = {};
@@ -2058,11 +2106,13 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     if (!speechPaused) stopSpeaking();
     const sessionId = voiceSession.current.startListening();
     if (sessionId === null) return;
+    liveTranscriptRef.current = "";
     setLiveTranscript("");
     setVoiceState("listening");
     stopListenRef.current = startListening(
       (transcript, confidence) => {
         stopListenRef.current = null;
+        liveTranscriptRef.current = "";
         setLiveTranscript("");
         if (!voiceSession.current.acceptTranscript(sessionId, transcript)) {
           voiceSession.current.transition("idle", sessionId);
@@ -2077,7 +2127,18 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       },
       (err) => {
         stopListenRef.current = null;
+        const partial = reviewablePartialTranscript(liveTranscriptRef.current);
+        liveTranscriptRef.current = "";
         setLiveTranscript("");
+        if (partial) {
+          voiceSession.current.transition("idle", sessionId);
+          endFollowUpSession();
+          setInput(partial);
+          setMessages(previous => [...previous, { role: "assistant",
+            text: "I heard part of that, but speech recognition didn’t finish. I left those words in the message box for you to review; I haven’t sent or acted on them." }]);
+          setVoiceState("idle");
+          return;
+        }
         if (err === "no-speech") voiceSession.current.transition("idle", sessionId);
         else voiceSession.current.transition("error", sessionId);
         endFollowUpSession();
@@ -2089,7 +2150,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         setVoiceState("error");
       },
       refreshFollowUpSession,
-      transcript => setLiveTranscript(transcript.slice(0, 240)),
+      transcript => {
+        const partial = reviewablePartialTranscript(transcript);
+        liveTranscriptRef.current = partial ?? "";
+        setLiveTranscript(partial ?? "");
+      },
       { recognitionTimeoutMs, silenceTimeoutMs }
     );
   }
@@ -2099,6 +2164,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     stopListenRef.current?.();
     stopListenRef.current = null;
     stopSpeaking();
+    liveTranscriptRef.current = "";
     setLiveTranscript("");
     if (!voiceSession.current.interrupt()) voiceSession.current.cancel();
     setSpeechPaused(false);

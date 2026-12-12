@@ -16,7 +16,7 @@ registerHooks({
 
 const { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseThemeCommand, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, taskReference } = await import("../src/lib/assistant/localCommands.ts");
 const { formatPendingSyncSummary } = await import("../src/lib/assistant/syncStatus.ts");
-const { formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } = await import("../src/lib/assistant/localTaskSearch.ts");
+const { findOfflineTaskTitleCandidates, formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } = await import("../src/lib/assistant/localTaskSearch.ts");
 const themes = JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../src/app/components/themes.json", import.meta.url), "utf8"));
 
 test("offline commands recognize common natural variants without changing their intent", () => {
@@ -320,6 +320,22 @@ test("fuzzy offline task titles only rank safe clarification candidates", () => 
   assert.deepEqual(rankOfflineTaskTitleCandidates(tasks, "my Compiler revision task").map(task => task.id), ["compiler", "finished", "database"]);
   assert.deepEqual(rankOfflineTaskTitleCandidates(tasks, "compiler revision", 1).map(task => task.id), ["compiler"]);
   assert.deepEqual(rankOfflineTaskTitleCandidates(tasks, "", 5), []);
+});
+
+test("natural task descriptions fall back from substring to clarification-only title ranking", () => {
+  const tasks = [
+    { id: "lab", title: "Software Engineering Lab", isCompleted: false },
+    { id: "notes", title: "Software Engineering notes", isCompleted: false },
+    { id: "math", title: "Math revision", isCompleted: false },
+  ];
+
+  // Regression from the physical acceptance report: the spoken description
+  // is a meaningful subset of the title, but not a literal substring match.
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "my software engineering task").map(task => task.id), ["lab", "notes"]);
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "software engineering lab").map(task => task.id), ["lab"]);
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "something unrelated"), []);
+  assert.deepEqual(parseLocalCommand("Mark my software engineering task done"),
+    { kind: "complete", target: "my software engineering task" });
 });
 
 test("lightweight title synonyms improve clarification candidates without exact-mutation authority", () => {

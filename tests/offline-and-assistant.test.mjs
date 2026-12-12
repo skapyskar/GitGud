@@ -107,6 +107,8 @@ installMockIndexedDB();
 const dbMod = await import("../src/lib/offline/db.ts");
 const syncMod = await import("../src/lib/offline/syncEngine.ts");
 const taskApi = await import("../src/app/dashboard/components/taskApi.ts");
+const localAssistant = await import("../src/app/dashboard/components/localAssistant.ts");
+const localCommands = await import("../src/lib/assistant/localCommands.ts");
 const gamMod = await import("../src/lib/gamification.ts");
 const mutationOutcome = await import("../src/lib/assistant/mutationOutcome.ts");
 
@@ -117,6 +119,75 @@ test("local assistant distinguishes queued task changes from failed or unsynced 
   assert.equal(mutationOutcome.describeLocalMutation({ success: true, syncState: "conflict" }, "Task completed.", "Sync needs attention."),
     "Sync needs attention.");
   assert.equal(mutationOutcome.describeLocalMutation(null, "Task completed.", "Sync needs attention."), "Sync needs attention.");
+});
+
+test("natural task completion asks to disambiguate and mutates only after a selected candidate", async () => {
+  const userId = "natural_task_reference_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "software-lab", title: "Software Engineering Lab", type: "BACKLOG", tier: "A", version: 1, isCompleted: false },
+    { id: "software-notes", title: "Software Engineering notes", type: "DAILY", tier: "B", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+  const command = localCommands.parseLocalCommand("Mark my software engineering task done");
+  assert.deepEqual(command, { kind: "complete", target: "my software engineering task" });
+
+  const clarification = await localAssistant.runLocalTaskCommand(userId, command);
+  assert.equal(clarification.choices.length, 2);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+
+  const selected = clarification.choices.find(choice => choice.taskId === "software-lab");
+  const completed = await localAssistant.runLocalTaskCommand(userId, command, undefined, selected);
+  assert.match(completed.text, /Software Engineering Lab/);
+  const queued = await dbMod.getOutbox(userId);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].entityId, "software-lab");
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "software-lab").completedFrequency, 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "software-notes").completedFrequency ?? 0, 0);
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("a task absent from the local snapshot is surfaced for online entity resolution without a local write", async () => {
+  const userId = "missing_local_task_reference_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "unrelated", title: "Read chapter 4", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const reply = await localAssistant.runLocalTaskCommand(userId, { kind: "complete", target: "Software Engineering" });
+  assert.equal(reply.needsOnlineResolution, true);
+  assert.match(reply.text, /current offline list/);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks[0].isCompleted, false);
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("task-title follow-up is grounded in the immediately preceding local list IDs", async () => {
+  const userId = "task_titles_followup_user";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "compiler", title: "Compiler revision", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+    { id: "database", title: "Database lab", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+    { id: "unrelated", title: "Private backlog note", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const list = await localAssistant.runLocalTaskCommand(userId, { kind: "list", list: "today" });
+  assert.deepEqual(list.taskIds, ["compiler", "database"]);
+  const followUp = await localAssistant.runLocalTaskTitleFollowUp(userId, list.taskIds);
+  assert.match(followUp.text, /Compiler revision/);
+  assert.match(followUp.text, /Database lab/);
+  assert.doesNotMatch(followUp.text, /Private backlog note/);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
 });
 
 test("offline enqueue persists task locally, survives simulated restart, and clears on account logout", async () => {

@@ -52,7 +52,7 @@ try {
   const headers = { "X-GitGud-Account": userId };
   const connectionPath = "/api/assistant/connection";
   assert.equal((await web.request.get(connectionPath)).status(), 403);
-  assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null });
+  assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null, enabled: false });
   assert.equal((await web.request.put(connectionPath, { headers, data: { model: "paid-model" } })).status(), 400);
   const create = await web.request.post("/api/tasks/create", { data: {
     title: "Release gate", type: "DAILY", tier: "A", frequency: 2, scheduledDate: new Date().toISOString(),
@@ -234,6 +234,12 @@ try {
   assert.equal(habitSynced[0].completedFrequency, 2);
   assert.equal(habitSynced[0]._pendingLocal, undefined);
 
+  const fuzzyTaskResponse = await web.request.post("/api/tasks/create", { headers, data: {
+    title: "Software Engineering Lab", type: "DAILY", tier: "A", frequency: 1, scheduledDate: new Date().toISOString(),
+  } });
+  assert.equal(fuzzyTaskResponse.status(), 200);
+  const fuzzyTaskId = (await fuzzyTaskResponse.json()).task.id;
+
   const assistant = await web.newPage();
   await assistant.setViewportSize({ width: 360, height: 740 });
   let onlineAIRequests = 0;
@@ -251,7 +257,7 @@ try {
     await assistant.getByRole("button", { name: "Save OpenRouter settings" }).click();
     await assistant.getByText("OpenRouter settings saved.", { exact: true }).waitFor();
     assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(),
-      { connected: true, model: "nvidia/nemotron-3.5-lightning:free" });
+      { connected: true, model: "nvidia/nemotron-3.5-lightning:free", enabled: false });
     const { rows: [savedConnection] } = await pool.query('SELECT "encryptedKey" FROM "AssistantConnection" WHERE "userId" = $1', [userId]);
     assert.equal(savedConnection.encryptedKey, "disposable-encrypted-fixture");
     await assistant.getByRole("button", { name: "Done", exact: true }).click();
@@ -260,16 +266,36 @@ try {
     assert.equal(await assistant.getByLabel("OpenRouter model ID").inputValue(), "nvidia/nemotron-3.5-lightning:free");
     await assistant.getByRole("button", { name: "Remove key" }).click();
     await assistant.getByText("OpenRouter key removed.", { exact: true }).waitFor();
-    assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null });
+    assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null, enabled: false });
     await assistant.getByRole("button", { name: "Done", exact: true }).click();
     await assistant.getByRole("button", { name: "Back", exact: true }).click();
     await web.setOffline(true);
+    await assistant.addScriptTag({ content: script.outputFiles[0].text });
+    await assistant.evaluate(uid => window.api.setActiveOfflineUserId(uid), userId);
     async function command(input, reply) {
       const field = assistant.getByRole("textbox", { name: "Assistant command" });
       await field.fill(input);
       await field.press("Enter");
-      await assistant.getByText(reply, { exact: true }).last().waitFor();
+      try { await assistant.getByText(reply, { exact: true }).last().waitFor(); }
+      catch (error) {
+        const visibleMessages = await assistant.locator(".field-assistant-messages").innerText().catch(() => "<message list unavailable>");
+        throw new Error(`Assistant did not show expected reply for ${JSON.stringify(input)}. Visible messages:\n${visibleMessages}`, { cause: error });
+      }
     }
+    await command("Mark my software engineering task done", "Did you mean “Software Engineering Lab”?");
+    const beforeTaskConfirmation = await assistant.evaluate(async ([uid, id]) => ({
+      task: (await window.sync.getOfflineSnapshot(uid)).tasks.find(row => row.id === id),
+      pending: (await window.db.getOutbox(uid)).filter(row => row.entityId === id),
+    }), [userId, fuzzyTaskId]);
+    assert.equal(beforeTaskConfirmation.task?.completedFrequency, 0);
+    assert.deepEqual(beforeTaskConfirmation.pending, []);
+    await command("Yes", "Logged one completion for “Software Engineering Lab”. It’s saved on this device and queued to sync.");
+    const afterTaskConfirmation = await assistant.evaluate(async ([uid, id]) => ({
+      task: (await window.sync.getOfflineSnapshot(uid)).tasks.find(row => row.id === id),
+      pending: (await window.db.getOutbox(uid)).filter(row => row.entityId === id),
+    }), [userId, fuzzyTaskId]);
+    assert.equal(afterTaskConfirmation.task?.completedFrequency, 1);
+    assert.equal(afterTaskConfirmation.pending.length, 1);
     await assistant.evaluate(() => {
       const transcripts = ["aaaaa", "Show my", "progress"];
       let replies = 0;
@@ -285,32 +311,41 @@ try {
       });
     });
     await assistant.getByTitle("Speak", { exact: true }).click();
-    await assistant.getByText(/confirmed XP.*XP to the next level/).waitFor();
+    await assistant.getByText(/Your last synced totals:.*XP,.*coins, and a .*day streak\.\s+\d+ XP to the next level\./).waitFor();
     await assistant.getByText("Where should I start?", { exact: true }).waitFor();
     await assistant.getByTitle("Speak", { exact: true }).waitFor();
-    await command("Add a task called Assistant offline test to my backlog", "Saved “Assistant offline test” to Backlog.");
+    await command("Add a task called Assistant offline test to my backlog",
+      "Saved “Assistant offline test” to Backlog. It’s saved on this device and queued to sync.");
     await command("Could you put it off?", "When should I move it, today or tomorrow?");
-    await command("Tomorrow", "Moved “Assistant offline test” to tomorrow.");
-    await command("Rename Assistant offline test to Assistant renamed test", "Renamed “Assistant offline test” to “Assistant renamed test”.");
-    await command("Set Assistant renamed test to high priority", "Set “Assistant renamed test” to tier A.");
+    await command("Tomorrow", "Moved “Assistant offline test” to tomorrow. It’s saved on this device and queued to sync.");
+    const moveProjection = await assistant.evaluate(async uid => {
+      const task = (await window.sync.getOfflineSnapshot(uid)).tasks.find(row => row.title === "Assistant offline test");
+      const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+      return { type: task?.type, scheduledDate: String(task?.scheduledDate ?? "").slice(0, 10),
+        expectedDate: [tomorrow.getFullYear(), String(tomorrow.getMonth() + 1).padStart(2, "0"), String(tomorrow.getDate()).padStart(2, "0")].join("-") };
+    }, userId);
+    assert.equal(moveProjection.type, "DAILY");
+    assert.equal(moveProjection.scheduledDate, moveProjection.expectedDate);
+    await command("Rename Assistant offline test to Assistant renamed test", "Renamed “Assistant offline test” to “Assistant renamed test”. It’s saved on this device and queued to sync.");
+    await command("Set Assistant renamed test to high priority", "Set “Assistant renamed test” to tier A. It’s saved on this device and queued to sync.");
     await command("I finished Renamed test", "Did you mean “Assistant renamed test”?");
-    await command("Yes", "Logged one completion for “Assistant renamed test”.");
-    await command("Undo completion of Assistant renamed test", "Undid one completion for “Assistant renamed test”.");
+    await command("Yes", "Logged one completion for “Assistant renamed test”. It’s saved on this device and queued to sync.");
+    await command("Undo completion of Assistant renamed test", "Undid one completion for “Assistant renamed test”. It’s saved on this device and queued to sync.");
     await command("Delete Assistant renamed test", "Delete “Assistant renamed test”? Completed progress and its rewards may be removed.");
     await assistant.getByRole("button", { name: "Cancel", exact: true }).click();
     await command("Delete Assistant renamed test", "Delete “Assistant renamed test”? Completed progress and its rewards may be removed.");
     await assistant.getByRole("button", { name: "Confirm deletion" }).click();
-    await assistant.getByText("Deleted “Assistant renamed test”.", { exact: true }).waitFor();
-    await command("Add a task called Duplicate title", "Saved “Duplicate title” for today.");
+    await assistant.getByText("Deleted “Assistant renamed test”. It’s saved on this device and queued to sync.", { exact: true }).waitFor();
+    await command("Add a task called Duplicate title", "Saved “Duplicate title” for today. It’s saved on this device and queued to sync.");
     const field = assistant.getByRole("textbox", { name: "Assistant command" });
     await field.fill("Add a task called Duplicate title");
     await field.press("Enter");
-    await assistant.getByText("Saved “Duplicate title” for today.", { exact: true }).nth(1).waitFor();
+    await assistant.getByText("Saved “Duplicate title” for today. It’s saved on this device and queued to sync.", { exact: true }).nth(1).waitFor();
     await command("Check Duplicate title off", "Which task did you mean? Pick one below or say its number.");
-    await command("The second one", "Logged one completion for “Duplicate title”.");
-    await command("Undo completion of it", "Undid one completion for “Duplicate title”.");
+    await command("The second one", "Logged one completion for “Duplicate title”. It’s saved on this device and queued to sync.");
+    await command("Undo completion of it", "Undid one completion for “Duplicate title”. It’s saved on this device and queued to sync.");
     await command("Tell me a joke", "I’m not sure what you’d like me to do. I can find your next task, change your plans, or add something to your list. Which would help?");
-    await command("Create a daily habit called Read nightly", "Saved “Read nightly” as a daily habit.");
+    await command("Create a daily habit called Read nightly", "Saved “Read nightly” as a daily habit. It’s saved on this device and queued to sync.");
     await field.fill("Start focus for 10 minutes");
     await field.press("Enter");
     await assistant.getByRole("button", { name: "Pause timer" }).waitFor();
@@ -319,17 +354,22 @@ try {
     await assistant.getByRole("button", { name: "Synced", exact: true }).waitFor({ timeout: 60000 });
     const synced = await (await web.request.get("/api/sync/pull", { headers })).json();
     assert.equal(synced.tasks.filter(task => task.title === "Duplicate title" && !task.isCompleted).length, 2);
+    assert.equal(synced.tasks.find(task => task.id === fuzzyTaskId)?.completedFrequency, 1);
     assert.equal(synced.tasks.some(task => task.title === "Assistant renamed test"), false);
     assert.equal(synced.tasks.find(task => task.title === "Read nightly")?.type, "WEEKLY");
     const longPrompt = "x".repeat(4996) + " end";
-    const atLimit = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt } });
-    assert.equal(atLimit.status(), 200);
-    const oversized = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt + "!" } });
+    const atLimit = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt, requestId: randomUUID() } });
+    assert.equal(atLimit.status(), 403); // A valid 5,000-character request reaches the disabled-provider gate without a provider call.
+    assert.equal((await atLimit.json()).issue, "online-disabled");
+    const oversized = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt + "!", requestId: randomUUID() } });
     assert.equal(oversized.status(), 400);
     assert.match((await oversized.json()).error, /5,000/);
+    await pool.query(`INSERT INTO "AssistantSettings" ("userId", "onlineEnabled", "memoryEnabled", "sessionSyncEnabled", "updatedAt")
+      VALUES ($1, true, false, false, NOW()) ON CONFLICT ("userId") DO UPDATE SET "onlineEnabled" = true, "updatedAt" = NOW()`, [userId]);
+    await assistant.reload();
     await assistant.getByRole("navigation", { name: "GitGud tabs" }).getByRole("button", { name: "Assistant" }).click();
     await assistant.getByRole("button", { name: "Account and appearance" }).click();
-    await assistant.getByLabel("Use online AI for other requests").check();
+    assert.equal(await assistant.getByLabel("Use online AI for other requests").isChecked(), true);
     await assistant.getByRole("button", { name: "Back", exact: true }).click();
     assert.equal(await field.getAttribute("maxlength"), "5000");
     const outgoing = assistant.waitForRequest("**/api/assistant/chat");
