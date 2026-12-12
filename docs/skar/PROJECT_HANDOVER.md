@@ -468,3 +468,11 @@ The same transaction suite now includes the user-reported natural task phrase th
 - `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.
 
 Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` (code checkpoint `db598c9`; cancellation evidence `52b8b43`). Later commits only update this handover pointer.
+
+
+### Realtime checkpoint — 2026-12-13
+- Checkpoint: `06b8faa` on `repair/skar-master-repair`. Added journal-backed invalidations, short-lived account-scoped Realtime token endpoint, incremental authoritative pulls, browser listeners/fallback and Skar saved-chat invalidation refresh.
+- Evidence: all 29 migrations deploy on a fresh disposable PostgreSQL 16 DB; realtime-token tests 3/3; full suite 321/321; Chromium/PostgreSQL sync acceptance passed. Local HTTP pull sample 22 requests, p95 24.7 ms, mean payload 266 bytes; not end-to-end Realtime latency.
+- Boundary: Realtime was simulated/disabled for browser acceptance; Supabase/OpenRouter variables are currently unset, `java` is unavailable and ADB reports no devices. Hosted Supabase, live model and physical Android remain unverified. No production data or operation used.
+- Preserve: `android/app/build.gradle`, `.env.local`, `.hallmark/`, `output/`, root `SKAR_MASTER_REPAIR.md`, and release/remote-test files remain outside this code commit.
+- Closure: source security review completed; `npm run build`, `npm run lint`, `npx tsc --noEmit --pretty false` all exited 0; full `npm test` remains 321/321 from the same source checkpoint. Retain user config edits; production actions still require explicit approval.

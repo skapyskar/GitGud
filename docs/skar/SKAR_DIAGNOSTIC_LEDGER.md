@@ -71,3 +71,11 @@ Checkpoint `d91186f` contains the native/web source and focused tests. Wake nonc
 - Repair: atomically cancel unclaimed device steps; for claimed steps preserve uncertainty until receipt. A receipt arriving after cancellation now records the completed effect and ends `PARTIALLY_COMMITTED` when later steps remain. The client reports known partial completion without labelling it uncertain.
 - Regression/evidence: `tests/workflow-plan.integration.mjs` passed against disposable PostgreSQL with assertions for cancelled claim rejection, preserved Focus receipt, no music continuation, and partial status. Focused workflow/device unit tests passed 14/14; targeted TypeScript, ESLint and `git diff --check` passed.
 - Checkpoint: `db598c9`. No live provider, hosted service or physical Android was involved.
+
+
+## S01 — Local Realtime integration (2026-12-13)
+- Finding: prior “sync” evidence was local API/browser recovery and did not prove hosted Supabase Realtime delivery. The missing invalidation/journal/token integration is now present in checkpoint `06b8faa`.
+- Repair: transactional account-scoped journal/clock triggers, private broadcast authorization, signed short-lived account identity, publishable/anon-key gate, authoritative cursor pulls, browser invalidation/reconciliation, fallback polling and Skar saved-chat refresh.
+- Verification: fresh PostgreSQL 16 migration rehearsal (29/29 migrations), public execute denied for SECURITY DEFINER journal helper; token tests 3/3; `npm test` 321/321; isolated browser/PostgreSQL acceptance passed. Browser used a synthetic invalidation event, not Supabase Realtime.
+- Measured local sample: 22 incremental HTTP pulls; p95 response 24.7 ms; mean payload 266 bytes. This is not end-to-end propagation latency.
+- Remaining: hosted Supabase auth/policies/reconnect/missed-event delivery, live provider evaluation, physical Android acceptance, production migration/deployment/signature checks are unverified or externally blocked. Never label these as passed.

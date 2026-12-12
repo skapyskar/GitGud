@@ -172,3 +172,13 @@ Next executable step: continue source-level/native reliability work only where i
 - `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.
 
 Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43` (diagnostic/progress/handover), `97053c7` (316-test and web-build verification). The canonical working tree remains `repair/skar-master-repair`.
+
+
+## Realtime integration checkpoint — 2026-12-13
+- Canonical branch/checkpoint: `repair/skar-master-repair` / `06b8faa` (scoped Supabase Realtime invalidation and authoritative incremental pull slice). User-owned Android Gradle edit and local artifacts remain outside the checkpoint.
+- Verified locally: fresh disposable PostgreSQL 16 applied all 29 migrations; journal functions are not executable by PUBLIC; token tests 3/3; full `npm test` 321/321; isolated Chromium/PostgreSQL sync acceptance passed for chat session invalidation, offline recovery, account isolation, idempotency, tombstones and TaskReward journaling. The browser invalidation event was simulated: this is not hosted Realtime acceptance.
+- Browser pull sample: 22 incremental HTTP requests, p95 response 24.7 ms, mean response 266 bytes. This measures the local pull response only, not event-to-visible cross-device propagation; no sub-2-second propagation claim.
+- Current shell check (names/status only): OpenRouter/Skar eval and Supabase Realtime variables are unset; `java` is unavailable; `adb` exists but reports no devices. Production signing/release authorization is unverified. No production DB, migration, push, deploy, install or publication occurred.
+- Consolidation: the seven previously reported provider test failures are not present in the current root suite (321/321). The dirty sibling branches remain unmerged; the PCM experiment remains deferred because it competes with the existing microphone path and lacks AEC/physical evidence.
+- Completion is recorded by requirement/evidence, not the prior approximate 69%. Phases A/C/E have substantial automated implementation evidence; B/F are source/local-only with physical/hosted gates; D/G/H retain live-model, production and physical acceptance gates.
+- Closure after checkpoint: `npm test` 321/321, `npm run build` exit 0 (43 routes/pages), `npm run lint` exit 0, `npx tsc --noEmit --pretty false` exit 0. Source security review and local PostgreSQL/browser evidence are recorded above. No further local implementation candidate is ready without hosted credentials, hardware/toolchain or production authority.
