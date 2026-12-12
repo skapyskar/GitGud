@@ -1967,6 +1967,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             ? "The requested device actions were confirmed."
             : workflowStatus === "OUTCOME_UNKNOWN"
               ? "A device action outcome could not be confirmed. Check workflow status before retrying."
+              : workflowStatus === "PARTIALLY_COMMITTED"
+                ? "A confirmed action completed, but the workflow stopped before its remaining steps. The completed action was not undone."
               : workflowStatus === "WAITING_APPROVAL" ? "A remaining step needs your approval."
                 : "The device action did not finish; review the recorded workflow result before retrying.";
         } catch {
@@ -1975,7 +1977,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }
       setMessages((prev) => [...prev, { role: "assistant", text: [reply, ...new Set(receipts), deviceReceiptText].filter(Boolean).join("\n"), approvals, bulkMoveSummary, routineDraft, routineRun, famInvite, famGoal, famGoalVote, famGoalContribution, famChallenge, famChallengeResponse, famChallengeContribution, issue,
         requestId, workflowId, workflowStatus,
-        outcomeUnknown: workflowStatus === "OUTCOME_UNKNOWN" || workflowStatus === "PARTIALLY_COMMITTED" || issue === "workflow-exists" }]);
+        outcomeUnknown: workflowStatus === "OUTCOME_UNKNOWN" || issue === "workflow-exists" }]);
       if (mutations.length) await reconcile();
       speakReply(spokenOutcomeSummary({
         reply,

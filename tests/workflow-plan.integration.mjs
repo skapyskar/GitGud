@@ -75,7 +75,8 @@ try {
   assert.deepEqual(second.outcomes.map(item => item.status), ["COMPLETED", "COMPLETED", "COMPLETED"]);
 
   const { runAssistantTurn } = await jiti.import("../src/lib/assistant/provider.ts");
-  const { beginAssistantWorkflow, transitionAssistantWorkflow, classifyAssistantWorkflowOutcome } = await jiti.import("../src/lib/assistant/workflow.ts");
+  const { beginAssistantWorkflow, transitionAssistantWorkflow, requestAssistantWorkflowCancellation,
+    classifyAssistantWorkflowOutcome } = await jiti.import("../src/lib/assistant/workflow.ts");
   const { approveChanges, invalidatePendingApproval } = await jiti.import("../src/lib/assistant/approval.ts");
   const { resumeApprovedAssistantWorkflow } = await jiti.import("../src/lib/assistant/workflowResume.ts");
   const { workflowPlanFingerprint, validateWorkflowPlan: validateSavedPlan } = await jiti.import("../src/lib/assistant/workflowPlan.ts");
@@ -205,10 +206,63 @@ try {
       { playing: false, asset: "synthetic-current-track", volume: 65 },
     ], "The workflow stores each handler state snapshot in its receipt.");
     assert.equal(await db.assistantActionLog.count({ where: { userId: user.id, workflowId: workflow.workflow.id, toolName: { startsWith: "assistant_device_" } } }), 2);
+
+    const preparePendingDeviceWorkflow = async requestId => {
+      const pendingWorkflow = await beginAssistantWorkflow({ userId: user.id, requestId,
+        message: oneOffMessage, history: [], scene: { screen: "assistant", timeZone: "UTC", contextDomains: ["tasks"] } });
+      await transitionAssistantWorkflow(user.id, pendingWorkflow.workflow.id, "EXECUTING", "integration_cancel_device_started");
+      const pendingResponse = await runAssistantTurn(user.id, oneOffMessage,
+        { screen: "assistant", timeZone: "UTC", contextDomains: ["tasks"] }, [],
+        undefined, undefined, requestId, [], pendingWorkflow.workflow.id);
+      assert.equal(pendingResponse.issue, "device-action-pending");
+      await transitionAssistantWorkflow(user.id, pendingWorkflow.workflow.id, "WAITING_DEVICE", "integration_cancel_device_waiting");
+      return { workflowId: pendingWorkflow.workflow.id,
+        action: pendingResponse.toolResults.find(item => item.tool === "start_focus_session")?.result?.pendingDeviceAction };
+    };
+
+    const unclaimedRequestId = randomUUID();
+    const unclaimed = await preparePendingDeviceWorkflow(unclaimedRequestId);
+    const unclaimedCancel = await requestAssistantWorkflowCancellation(user.id, unclaimedRequestId);
+    assert.equal(unclaimedCancel.status, "CANCELLED", "An unclaimed device effect can be cancelled without starting it.");
+    const cancelledDeviceStep = await db.assistantWorkflowStep.findFirstOrThrow({ where: { workflowId: unclaimed.workflowId,
+      capabilityId: "focus.start" } });
+    assert.equal(cancelledDeviceStep.state, "CANCELLED");
+    const refusedClaim = await invokeDevice({ requestId: unclaimedRequestId,
+      claimAction: { actionId: unclaimed.action.actionId, token: randomUUID() } });
+    assert.equal(refusedClaim.status, 409, "A cancelled, unclaimed effect cannot be claimed afterward.");
+
+    const claimedRequestId = randomUUID();
+    const claimed = await preparePendingDeviceWorkflow(claimedRequestId);
+    const claimedToken = randomUUID();
+    const claimedResponse = await invokeDevice({ requestId: claimedRequestId,
+      claimAction: { actionId: claimed.action.actionId, token: claimedToken } });
+    assert.equal(claimedResponse.status, 200);
+    assert.equal((await requestAssistantWorkflowCancellation(user.id, claimedRequestId)).status, "CANCEL_REQUESTED",
+      "A claimed device effect has an uncertain in-flight outcome and cannot be reported cancelled yet.");
+    const appliedFocusReceipt = await invokeDevice({ requestId: claimedRequestId, claimToken: claimedToken,
+      deviceReceipt: { actionId: claimed.action.actionId, ordinal: claimed.action.ordinal, success: true,
+        message: "Focus session started.", state: { state: "running", remainingSeconds: 1500, durationSeconds: 1500,
+          taskId: topPriority.id, taskTitle: topPriority.title } } });
+    assert.equal(appliedFocusReceipt.status, 200);
+    const appliedFocusResult = await appliedFocusReceipt.json();
+    assert.equal(appliedFocusResult.status, "PARTIALLY_COMMITTED",
+      "A confirmed in-flight effect remains recorded while the unstarted rest of the plan is not resumed.");
+    assert.equal(appliedFocusResult.continuation.resumed, false);
+    assert.equal(await db.assistantWorkflowStep.count({ where: { workflowId: claimed.workflowId,
+      capabilityId: "audio.music.control" } }), 0, "Cancellation prevents creation/execution of the next device step.");
+    const claimedAfterCancel = await db.assistantWorkflow.findUniqueOrThrow({ where: { id: claimed.workflowId } });
+    assert.equal(claimedAfterCancel.status, "PARTIALLY_COMMITTED");
+    const confirmedFocus = await db.assistantWorkflowStep.findFirstOrThrow({ where: { workflowId: claimed.workflowId,
+      capabilityId: "focus.start" } });
+    assert.equal(confirmedFocus.state, "COMPLETED");
+    assert.ok(confirmedFocus.receiptId, "The actual completed effect keeps its durable receipt after cancellation.");
   } finally {
     globalThis.fetch = realFetch;
     fixture.server.close();
-    for (const [key, value] of Object.entries(priorProviderEnv)) value === undefined ? delete process.env[key] : process.env[key] = value;
+    for (const [key, value] of Object.entries(priorProviderEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 
   const targetTitle = `skar-provider-resolve-${randomUUID().slice(0, 8)}`;

@@ -160,11 +160,31 @@ export async function POST(req: NextRequest) {
     await transitionAssistantWorkflow(auth.user.id, workflow.id, "OUTCOME_UNKNOWN", "device_receipt_uncertain", { receiptId }).catch(() => false);
     return json({ status: "OUTCOME_UNKNOWN", receiptId });
   }
-  await transitionAssistantWorkflow(auth.user.id, workflow.id, "AUTHORIZED", "device_receipt_authorized_continuation", { receiptId });
+  const authorized = await transitionAssistantWorkflow(auth.user.id, workflow.id, "AUTHORIZED", "device_receipt_authorized_continuation", { receiptId });
+  if (!authorized) {
+    const current = await prisma.assistantWorkflow.findFirst({ where: { id: workflow.id, userId: auth.user.id },
+      select: { status: true } });
+    if (current?.status === "CANCEL_REQUESTED") {
+      const afterReceipt = await getSavedAssistantWorkflowPlan(auth.user.id, workflow.id);
+      const completed = new Set(afterReceipt?.completedStepIds ?? []);
+      const remainingStepIds = validated.plan.steps.filter(planStep => !completed.has(planStep.id)).map(planStep => planStep.id);
+      const finalStatus = remainingStepIds.length ? "PARTIALLY_COMMITTED" : "COMMITTED";
+      const finalized = await transitionAssistantWorkflow(auth.user.id, workflow.id, finalStatus,
+        "device_effect_confirmed_after_cancel_request", { receiptId, remainingStepIds });
+      const actual = finalized ? finalStatus : (await prisma.assistantWorkflow.findFirst({ where: { id: workflow.id,
+        userId: auth.user.id }, select: { status: true } }))?.status ?? "OUTCOME_UNKNOWN";
+      return json({ status: actual, receiptId, continuation: { resumed: false, reason: "cancellation-requested",
+        deviceEffectCommitted: true, remainingStepIds } });
+    }
+    return json({ status: current?.status ?? "OUTCOME_UNKNOWN", receiptId,
+      continuation: { resumed: false, reason: "workflow-no-longer-authorized" } });
+  }
   const continuation = await resumeApprovedAssistantWorkflow(auth.user.id, workflow.id);
   const pendingNext = continuation.outcomes?.flatMap(outcome => {
     const action = parseRoutineDeviceAction((outcome.result as Record<string, unknown> | undefined)?.pendingDeviceAction);
     return action ? [action] : [];
   })[0];
-  return json({ status: continuation.status ?? "COMMITTED", receiptId, continuation, ...(pendingNext && { pendingAction: pendingNext }) });
+  const actualStatus = continuation.status ?? (await prisma.assistantWorkflow.findFirst({ where: { id: workflow.id,
+    userId: auth.user.id }, select: { status: true } }))?.status ?? "OUTCOME_UNKNOWN";
+  return json({ status: actualStatus, receiptId, continuation, ...(pendingNext && { pendingAction: pendingNext }) });
 }

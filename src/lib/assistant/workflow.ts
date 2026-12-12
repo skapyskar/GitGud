@@ -1,8 +1,29 @@
 import type { Prisma } from "../../../prisma/generated/client";
 import { prisma } from "@/lib/db";
+import { ASSISTANT_CAPABILITY_METADATA } from "./capabilityRegistry";
 import { assistantOperationFingerprint } from "./operationReceipt";
 import { assistantWorkflowFingerprint, canTransitionAssistantWorkflow,
   type AssistantWorkflowState } from "./workflowPolicy";
+
+const ROUTINE_DEVICE_MUTATIONS = new Set(["focus.start", "focus.break-reminder"]);
+
+async function hasCommittedWorkflowMutation(tx: Prisma.TransactionClient, workflowId: string) {
+  const steps = await tx.assistantWorkflowStep.findMany({ where: { workflowId, state: "COMPLETED" },
+    select: { capabilityId: true, operationId: true } });
+  const directServerMutation = steps.some(step => Object.values(ASSISTANT_CAPABILITY_METADATA).some(capability =>
+    capability.id === step.capabilityId && capability.policy === "direct" && capability.risk !== "read"));
+  if (directServerMutation || steps.some(step => ROUTINE_DEVICE_MUTATIONS.has(step.capabilityId))) return true;
+
+  const musicOperationIds = steps.filter(step => step.capabilityId === "audio.music.control" && step.operationId)
+    .map(step => step.operationId!);
+  if (!musicOperationIds.length) return false;
+  const musicReceipts = await tx.assistantActionLog.findMany({ where: { workflowId, operationId: { in: musicOperationIds } },
+    select: { argsJson: true } });
+  return musicReceipts.some(receipt => {
+    const args = receipt.argsJson as Record<string, unknown> | null;
+    return args?.action !== "status" && args?.action !== "search";
+  });
+}
 
 export { ASSISTANT_WORKFLOW_STATES, assistantWorkflowFingerprint, canTransitionAssistantWorkflow,
   classifyAssistantWorkflowOutcome } from "./workflowPolicy";
@@ -77,8 +98,54 @@ export async function requestAssistantWorkflowCancellation(userId: string, reque
       const cancelled = await transitionAssistantWorkflowTx(tx, userId, workflow.id, "CANCELLED", "approval_workflow_cancelled_by_user");
       return { found: true as const, status: cancelled ? "CANCELLED" : workflow.status };
     }
+
+    if (workflow.status === "WAITING_DEVICE") {
+      const waitingSteps = await tx.assistantWorkflowStep.findMany({ where: { workflowId: workflow.id, state: "WAITING_DEVICE" },
+        select: { id: true, operationId: true, errorCode: true } });
+      const requestCancellation = async () => {
+        const changed = await tx.assistantWorkflow.updateMany({ where: { id: workflow.id, userId, status: "WAITING_DEVICE" },
+          data: { status: "CANCEL_REQUESTED", completedAt: null } });
+        if (changed.count) await tx.assistantWorkflowEvent.create({ data: { workflowId: workflow.id,
+          state: "CANCEL_REQUESTED", code: "user_cancel_requested_during_device_action" } });
+        const current = await tx.assistantWorkflow.findFirst({ where: { id: workflow.id, userId }, select: { status: true } });
+        return { found: true as const, status: current?.status ?? workflow.status };
+      };
+
+      // A device claim means its effect may already be running. Request cancellation,
+      // but wait for the receipt and never pretend the in-flight action was undone.
+      if (waitingSteps.some(step => step.errorCode?.startsWith("device_claim:"))) return requestCancellation();
+
+      let cancelledSteps = 0;
+      for (const step of waitingSteps.filter(item => item.errorCode === null)) {
+        const changed = await tx.assistantWorkflowStep.updateMany({ where: { id: step.id, workflowId: workflow.id,
+          state: "WAITING_DEVICE", errorCode: null }, data: { state: "CANCELLED", errorCode: "user_cancelled",
+            completedAt: new Date() } });
+        if (!changed.count) continue;
+        cancelledSteps += changed.count;
+        await tx.assistantWorkflowEvent.create({ data: { workflowId: workflow.id, state: "CANCELLED",
+          code: "workflow_device_step_cancelled_before_claim", detailsJson: { stepId: step.id,
+            ...(step.operationId ? { operationId: step.operationId } : {}) } } });
+      }
+
+      if (cancelledSteps) {
+        const committedMutation = await hasCommittedWorkflowMutation(tx, workflow.id);
+        const terminalState = committedMutation ? "PARTIALLY_COMMITTED" : "CANCELLED";
+        const transitioned = await transitionAssistantWorkflowTx(tx, userId, workflow.id, terminalState,
+          committedMutation ? "workflow_cancelled_after_prior_commit" : "workflow_cancelled_before_device_effect");
+        if (transitioned) return { found: true as const, status: terminalState };
+      }
+
+      // A racing device claim wins only if it set its claim marker before our
+      // conditional unclaimed-step cancellation. Preserve that uncertain effect.
+      const claimed = await tx.assistantWorkflowStep.findFirst({ where: { workflowId: workflow.id, state: "WAITING_DEVICE",
+        errorCode: { startsWith: "device_claim:" } }, select: { id: true } });
+      if (claimed) return requestCancellation();
+      const current = await tx.assistantWorkflow.findFirst({ where: { id: workflow.id, userId }, select: { status: true } });
+      if (current?.status !== "WAITING_DEVICE") return { found: true as const, status: current?.status ?? workflow.status };
+    }
+
     const changed = await tx.assistantWorkflow.updateMany({
-      where: { id: workflow.id, userId, status: { in: ["EXECUTING", "AUTHORIZED", "QUEUED_LOCALLY", "SYNCING", "OUTCOME_UNKNOWN"] } },
+      where: { id: workflow.id, userId, status: { in: ["EXECUTING", "AUTHORIZED", "QUEUED_LOCALLY", "SYNCING", "OUTCOME_UNKNOWN", "WAITING_DEVICE"] } },
       data: { status: "CANCEL_REQUESTED", completedAt: null },
     });
     if (changed.count) {
