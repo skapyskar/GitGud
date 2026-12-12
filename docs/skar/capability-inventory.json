@@ -2206,6 +2206,20 @@
         "operation": "GET /sync/pull"
       },
       {
+        "route": "/sync/realtime-token",
+        "method": "GET",
+        "domain": "sync",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable; incremental HTTP pull remains the fallback",
+        "authorization": "authenticated account-header match; short-lived account-scoped token; browser key restricted to anon/publishable keys",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "local token and browser integration tests pass with Realtime disabled; hosted Supabase delivery is unverified",
+        "operation": "GET /sync/realtime-token"
+      },
+      {
         "route": "/sync/push",
         "method": "POST",
         "domain": "sync",
@@ -2302,7 +2316,7 @@
         "operation": "PATCH /tasks/update"
       }
     ],
-    "apiOperationCount": 76,
+    "apiOperationCount": 77,
     "sourceInventoryPaths": [
       "src/app/api/assistant/approve/cancel/route.ts",
       "src/app/api/assistant/approve/route.ts",

@@ -785,6 +785,63 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }, 700);
     return () => window.clearTimeout(timer);
   }, [sessionSyncEnabled, sessions, userId]);
+  const refreshSavedChats = useEffectEvent(async () => {
+    try {
+      const response = await fetch("/api/assistant/sessions", {
+        headers: { "X-GitGud-Account": userId }, cache: "no-store",
+      });
+      const data = jsonObject(await response.json().catch(() => null));
+      if (!response.ok || typeof data?.enabled !== "boolean") throw new Error();
+      setSessionSyncEnabled(data.enabled);
+      if (!data.enabled) return;
+      const remote = normalizeAssistantSessions(data.sessions);
+      const local = normalizeAssistantSessions(syncableSessions(sessions));
+      if (remote.error || local.error) throw new Error();
+      const merged = mergeAssistantSessions(local.sessions, remote.sessions);
+      const localById = new Map(sessions.map(session => [session.id, session]));
+      const next = merged.map(session => {
+        const current = localById.get(session.id);
+        return current && Date.parse(current.updatedAt) >= Date.parse(session.updatedAt)
+          ? current : { ...session, messages: session.messages as Message[] };
+      });
+      setSessions(next);
+      const activeRemote = remote.sessions.find(session => session.id === sessionId);
+      const activeLocal = sessions.find(session => session.id === sessionId);
+      const activeMerged = next.find(session => session.id === sessionId);
+      if (activeMerged && activeRemote && (!activeLocal || Date.parse(activeRemote.updatedAt) > Date.parse(activeLocal.updatedAt))) {
+        setMessages(activeMerged.messages);
+      }
+    } catch {
+      setChatNotice("Saved chats could not refresh. This device still has its local copy.");
+    }
+  });
+  useEffect(() => {
+    if (!sessionSyncEnabled) return;
+    let disposed = false;
+    let inFlight = false;
+    let queued = false;
+    const refresh = async () => {
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      try { await refreshSavedChats(); }
+      finally {
+        inFlight = false;
+        if (queued && !disposed) { queued = false; void refresh(); }
+      }
+    };
+    const onInvalidated = (event: Event) => {
+      const detail = (event as CustomEvent<{ kinds?: unknown }>).detail;
+      const kinds = detail?.kinds;
+      if (!Array.isArray(kinds) || kinds.some(kind => kind === "*" || kind === "AssistantSession" || kind === "AssistantSettings")) {
+        void refresh();
+      }
+    };
+    window.addEventListener("gitgud:shared-state-invalidated", onInvalidated);
+    return () => {
+      disposed = true;
+      window.removeEventListener("gitgud:shared-state-invalidated", onInvalidated);
+    };
+  }, [sessionSyncEnabled, userId]);
   async function changeSessionSync(enabled: boolean) {
     try {
       const response = await fetch("/api/assistant/sessions", { method: "PATCH", headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
