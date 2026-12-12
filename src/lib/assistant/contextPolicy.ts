@@ -32,7 +32,14 @@ export function assistantContextDomains(messages: string[]): AssistantContextDom
   return (["tasks", "schedule", "reminders", "productivity", "fam", "routines"] as AssistantContextDomain[]).filter(domain => selected.has(domain));
 }
 
-const CONTEXT_REFERENCE = /\b(?:it|that|those|these|them|same|instead|actually|the first|the second|the third|the one|what about|and for|no,|not that)\b/i;
+const CONTEXT_REFERENCE = /\b(?:it|that|those|these|them|their|his|her|its|same|instead|actually|the first|the second|the third|the one|what about|and for|no,|not that)\b/i;
+
+/** A short attribute question can inherit the immediately preceding entity domain. */
+export function isContextualTaskTitleQuery(message: string) {
+  return /\b(?:what|which|show|list|tell me)\b/i.test(message) &&
+    /\b(?:titles?|names?)\b/i.test(message) &&
+    /\b(?:their|those|these|them|the tasks?|the ones?)\b/i.test(message);
+}
 
 /** Resolve short corrections and clarification answers against the most recent explicit domain. */
 export function conversationContextDomains(history: Array<{ content: string }>, currentMessage: string): AssistantContextDomain[] {
