@@ -1,0 +1,124 @@
+# Skar master repair progress — named checkout
+
+Updated 2026-12-12. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `dev/skar-2.0-checkpoints` at baseline `97f003e`. It is not a completion declaration.
+
+## Checkout preservation
+
+- Existing user edits remain untouched: `android/app/build.gradle`, `docs/skar/ANDROID_PHYSICAL_ACCEPTANCE.md`, and `docs/skar/PROJECT_HANDOVER.md`; untracked `.env.local`, `.hallmark/`, `SKAR_MASTER_REPAIR.md`, release/remote-testing notes and `output/` also remain outside this repair's code changes.
+- A separate dirty clone exists at `/home/aayushdwivedi/Projects/gitgud-skar-repair` on `repair/skar-runtime-301`. Its implementation and test evidence are not automatically present in this named checkout. Preserve it; selectively reconcile compatible changes later, especially around the newer Realtime work in this checkout. Do not copy that clone wholesale.
+- No production account, database, migration, deployment, APK installation or publication was used in this continuation.
+
+## Current verified slices
+
+| Area | Root-checkout status | Evidence boundary |
+|---|---|---|
+| Wake handoff replay boundary | Implemented in source | Wake events are scoped to SHA-256(account ID + NUL + browser-profile session nonce); invalid sessions fail closed. Sign-out clears the nonce and native pending state and disables wake listening until the user opts in again. |
+| Nonce lifecycle | Focused pass | `node --test tests/wake-session-nonce.test.mjs`: 2/2. Nonce is device/browser-local storage, not audio or an authorization credential. |
+| Android JVM | Focused pass | Forced `:app:testDebugUnitTest --rerun-tasks --no-daemon`: 11/11, zero failures/errors/skips, including 2 `WakeSessionScopeTest` cases. |
+| Web static checks | Focused pass | Targeted ESLint and `npx tsc --noEmit --pretty false` passed after the current changes; `git diff --check` passed on the changed paths. |
+| Physical voice/device | Open | No phone is connected in ADB; native handoff, actual listening shutdown, Web Crypto availability in the installed WebView and acoustic behavior are not physically verified. |
+| Live model / hosted Realtime | Open | No live-provider or hosted Realtime request is claimed by these changes. Existing master acceptance journeys remain incomplete. |
+
+## Next work
+
+1. Selectively reconcile high-value source fixes from the sibling repair clone without overwriting user files or this checkout's Realtime branch work.
+2. Continue the master requirements through actual chat routing, provider grounding, workflow/approval state, memory and sync, adding persisted-state acceptance where the isolated environment permits.
+3. Refresh the requirement-level and acceptance ledgers from root-checkout evidence; full release remains blocked on physical, live-provider, hosted Realtime, signing and explicit production approval gates.
+
+## Latest continuation — sign-out wake isolation
+
+The old root-checkout bridge consumed a wake command without checking which signed-in account/session received it. A tab-session nonce now persists across WebView recreation and rotates on explicit sign-out; the native bridge stores only a hash with the account ID. Sign-out also disables the background listener to avoid microphone capture after leaving the authenticated session. Source/JVM checks passed as recorded above. Physical Android confirmation remains pending.
+
+## Latest continuation — natural task entity candidate recovery
+
+The user supplied a screenshot showing “Mark my software engineering task done” followed by an exact-title miss while the app displayed Synced. In this checkout, the command parser already recognized the utterance as `complete` with target `my software engineering task`. The failure was in the candidate fallback: long targets tried only literal substring matching and never used the existing bounded fuzzy-title ranker.
+
+`localTaskSearch.findOfflineTaskTitleCandidates` now prefers substring candidates and otherwise returns bounded ranked candidates; the local task command uses these only to produce a disambiguation choice. Fuzzy similarity cannot authorize completion. More than five suggestions still trigger a request to narrow the description.
+
+Focused evidence: `node --test tests/assistant-local-language.test.mjs` passed 39/39, including the screenshot utterance, a matching “Software Engineering Lab” candidate, ambiguity, exact-title matching and unrelated no-match behavior. A second test exercises `runLocalTaskCommand` against isolated in-memory IndexedDB: it yields two choices and no queued mutation, then queues completion only for the selected task. `node --test tests/offline-and-assistant.test.mjs` passed 13/13. Targeted ESLint, TypeScript no-emit and `git diff --check` passed after the change. This is deterministic offline execution evidence, not browser UI or server commit evidence. The reported physical task, actual account cache completeness, chat UI selection and server completion receipt remain unverified; the “Synced” badge alone does not establish those facts.
+
+## Latest continuation — short task-list follow-up context
+
+The available physical acceptance transcript records “What are their titles?” failing after a task-count query, sometimes alongside a stopped local server. Source tracing found two independent gaps: the online context classifier did not treat “their” as a referential cue, and local list responses discarded the returned entity IDs. Local list/search replies now retain only the bounded visible IDs. An immediate title/name follow-up reads those IDs from the active account's current IndexedDB projection; unrelated turns clear the IDs. Online context selection also inherits the preceding task domain for possessive references.
+
+Focused evidence: context, local-language and offline execution suites passed 64/64; changed source/test lint and TypeScript no-emit passed; `git diff --check` passed before this slice's documentation update. The local test proves the follow-up returns only tasks from the prior list and queues no writes. Browser/server restart and physical speech acceptance remain open.
+
+Acceptance environment check: `.env.local` parses to loopback `gitgud_manual` for both `DATABASE_URL` and `DIRECT_URL`, but a read-only PostgreSQL probe could not connect/authenticate. No database values or personal rows were emitted. Do not retry this environment until its disposable database service/credentials are intentionally restored; browser/database-backed acceptance is blocked here. In-memory IndexedDB tests remain the only execution evidence for the latest task-reference slices.
+
+## Latest continuation — fail-closed local routing and schedule reads
+
+Source tracing found that chat derived task actions with a legacy `parseLocalCommand` fallback whenever `interpretLocalRequest` was unresolved. The fallback treated “Create a 25-minute reading habit and add buy a book to my backlog” as a one-off DAILY task plus a backlog task. A second fail-open existed in the offline-disabled clarify response: it could still call `runLocalTaskCommand` simply because a parsed command existed. Both are repaired: task commands now come only from the structured interpreter, ambiguous habit-shaped text is unresolved, and local mutation/move/choice handling is gated on `route === "local"`. Explicit tap selections are accepted as confirmed disambiguation answers. A fully parsed read-only class/timetable weekday query now stays on the offline schedule projection instead of being intercepted as a provider operation.
+
+Local conversation references now carry the account ID; a dock turn under another account clears them. Memory turns clear task references, and non-local routes do not retain pending local choices or move targets.
+
+Verification: `node --test tests/assistant-local-routing.test.mjs tests/assistant-local-language.test.mjs tests/assistant-context.test.mjs tests/offline-and-assistant.test.mjs` passed 78/78. Targeted ESLint, `npx tsc --noEmit --pretty false`, and `git diff --check` passed. Evidence is source plus deterministic test harness only; no browser/DB, physical Android, provider, or production run was performed.
+
+## Latest continuation — preserve incomplete speech for review
+
+Android partial recognition events were visible in the dock, but if the recognizer errored/timed out before final results, the dock cleared that text and left no recoverable input. The dock now stores a bounded (240-character) partial and, on recognition error, puts it in the message box with a clear notice that it was neither sent nor acted on. A user cancellation still discards it intentionally. This is fail-safe review behavior, not partial-command execution.
+
+Verification: speech helper, local routing, language, context and in-memory offline suites passed 82/82; targeted ESLint, TypeScript no-emit and `git diff --check` passed. Device recognizer behavior and acoustic speech remain unverified without hardware.
+
+## Latest continuation — acknowledged wake microphone release
+
+Wake-to-dictation previously waited a fixed 250 ms after `stopService()` before creating Android speech recognition. That delay did not prove the Vosk `AudioRecord` had been released. The service now returns a one-shot callback from `onDestroy()` after stopping/shutting down the wake listener and closing the recognizer. The dictation plugin starts permission/recognizer setup only after that acknowledgement, and returns a visible timeout if release is not confirmed within 3 seconds. This favors an explicit retry over two competing microphone owners.
+
+Added `WakeMicHandoff` unit coverage for one-shot and subsequent handoff delivery. A second mic tap is rejected while a timed-out release acknowledgement remains outstanding, and automatic wake re-arming is suppressed during that same pending release, preventing either retry path from opening a competing recorder. Android JVM execution is currently blocked: this host has no `java` executable and `JAVA_HOME` is unset. Focused routing/dialogue/offline/speech/wake tests pass 84/84; targeted web ESLint, TypeScript no-emit and `git diff --check` pass. Native compilation, physical microphone ownership, and device behavior are not verified.
+
+## Latest continuation — authoritative task fallback when the cache misses
+
+The offline task resolver previously treated an empty local candidate set as authoritative even when the device snapshot might be incomplete. A parsed “mark task done” request could therefore end with an exact-title failure instead of reaching the authenticated online `search_tasks` path. The offline executor now marks only zero-candidate targeted operations for escalation and performs no write. The dock forwards those cases to the existing online request path when AI is enabled; if AI is disabled, it accurately describes the miss as local-cache-only. Multiple local candidates still require explicit disambiguation.
+
+Verification: an in-memory IndexedDB regression asserts the unresolved marker, no outbox entry and unchanged unrelated task. Focused routing, language, context, offline, speech and wake-scope suites passed 85/85; TypeScript no-emit, targeted ESLint and `git diff --check` passed. This is source/test evidence; no account database, authenticated provider, browser UI, live model or Android hardware was exercised.
+
+## Latest continuation — contextual preference correction and removal
+
+Memory management already had authenticated, consent-gated GET/POST/PUT/DELETE endpoints and a previous-response resolver. Its dialogue parser did not recognize the specified natural correction “Actually, change that preference to after 11 PM”; and the target phrase “the preference I just mentioned” was not recognized as a contextual reference. The parser now accepts bounded correction lead-ins and a generic “change that/this/it preference to …” form; removal/update resolution recognizes the immediately referenced preference phrasing. It continues to require one matching persisted preference; ambiguous cases make no write.
+
+`node --test tests/assistant-memory.test.mjs` passed 4/4, and targeted TypeScript/lint/diff checks passed. The existing PostgreSQL integration suite for consent, persisted CRUD and account isolation was inspected but not run because the disposable DB is unavailable. No memory row was read or changed.
+
+## Latest continuation — transactional receipts for reminders and habit occurrence
+
+Workflow recovery and receipt lookup used separate hard-coded committed-tool lists. Both omitted `set_habit_occurrence`, despite its action log being committed with the data write. Reminder creation was idempotent in `Reminder` but bypassed `AssistantActionLog`, leaving no receipt for lost-response recovery. The endpoint and workflow recovery now share the confirmed-action list; it includes habit occurrence. Reminder creation now calls the existing reminder service inside `executeLoggedMutation` with a stable operation ID and a transaction-scoped Prisma client, so its saved record and receipt commit atomically. Proposal records remain excluded until approved changes commit.
+
+Verification: receipt, workflow and reminder-policy tests passed 25/25; TypeScript and targeted ESLint passed. The authenticated chat integration now asserts a committed workflow and durable reminder action receipt against disposable PostgreSQL. That integration was not executed because the disposable database is unavailable; no reminder/habit rows were changed. This establishes deterministic/source verification only, not DB runtime acceptance.
+
+## Latest continuation — server task search accepts natural descriptions
+
+The screenshot utterance could still fail after online fallback: server search used the complete phrase as one substring, requiring “software engineering task” to appear contiguously in title, notes or venue. Search now removes bounded command scaffolding and requires each remaining meaningful term to occur in one of those account-scoped fields. Search remains read-only; matches do not grant mutation authority, and task changes still require an exact server-resolved task ID. Added a regression for “Mark my software engineering task done” producing the meaningful search terms while preserving account and open-task scope.
+
+Verification: task-search, local-language and capability-registry suites passed 71/71; TypeScript, targeted ESLint and `git diff --check` passed. The next appended integration result verifies actual task search and mutation against disposable PostgreSQL using synthetic provider responses. Live-model, chat UI and physical-device reproduction remain unverified.
+
+The same regression now exercises the real provider dispatcher: a single “Software Engineering Lab” result is completed from the natural-language reference and verified in PostgreSQL; when the search returns two “Software Engineering …” tasks, an attempted model-selected completion is blocked and the response asks which task, with both rows remaining open. This used synthetic provider responses, not live-model acceptance. The expanded `tests/task-transactions.integration.mjs` passed on the disposable PostgreSQL 16 database.
+
+## Latest continuation — assistant habit skip/restore receipts
+
+Extended the disposable PostgreSQL task transaction journey through the actual `set_habit_occurrence` capability, in addition to its existing service-level occurrence tests. The test skips a current scheduled occurrence, restores it, verifies both results identify the same persisted occurrence row, checks its final `isSkipped=false` state, and confirms two durable action receipts for the two distinct operations. The integration passes using the isolated local PostgreSQL 16 `gitgud_test` container; no production database was accessed. The initial test draft incorrectly passed operation metadata inside `SceneContext`; the failing run identified this test-only API misuse, and the final run uses `executeAssistantTool`'s positional operation/request ID contract.
+
+The Android microphone tests and hardware remain blocked in this environment (no Java/JAVA_HOME and no connected Android device). Provider results in these local integrations are synthetic; no live-model claims are made.
+
+## Latest continuation — transaction integration fixture and cleanup repair
+
+The isolated PostgreSQL run exposed an order-dependent day-log assertion (`findFirst` across dates), followed by the known Fam-owner foreign-key failure in final user cleanup. The test now selects the unique current-day log, isolates analytics in a dedicated synthetic account, deletes the analytics Fam before its owner, and always disconnects both Prisma and the PG pool. Cleanup failures are collected so they cannot replace an earlier assertion. The original fixture left one orphan during its first failed run; it was removed from disposable `gitgud_test` only after verifying its known analytics Fam, invalid UUID email and matching fixture task.
+
+Verification: the full `tests/task-transactions.integration.mjs` passed on disposable PostgreSQL 16 after the changes. Receipt/memory/workflow/routine integrations also passed in the same isolated DB. No production database was touched.
+
+## Latest continuation — local follow-up and calendar-date acceptance — 2026-12-13
+
+The browser reproduction caught two runtime defects: a pending “put it off” clarification dropped the task ID before the “Tomorrow” answer, and the move path converted local midnight to UTC before date-only normalization. The dock now retains the exact account-scoped task reference across only that pending clarification; `localAssistant` now passes the local `Date` to the existing calendar-date serializer. The browser test also covers the user screenshot request “Mark my software engineering task done”: it shows the fuzzy candidate, asserts no mutation/outbox item before confirmation, confirms the unique task, and checks the queued completion is later present in the authoritative sync pull.
+
+The test fixture was corrected to assert explicit queued-to-sync language, supply required request IDs, and test the 5,000-character boundary without enabling or calling a live provider. **Final isolated verification:** `tests/browser-sync.integration.mjs` passed in Chromium against the loopback Next app and disposable PostgreSQL 16 `gitgud_test`; it covers the natural task confirmation, deferred move and local calendar date, offline mutations, authenticated sync recovery, account isolation, idempotent retry and tombstones. Separate focused interpreter/routing/provider-budget/workflow/offline tests passed 82/82 before this final browser change. No live-model, physical Android, hosted Realtime, production migration, build or release claim is made.
+
+The single-PCM child worktree candidate was inspected but not imported: it replaces the current Android `SpeechRecognizer` path with an app-owned Vosk `AudioRecord` loop and still has no acoustic echo cancellation or hardware evidence. This host has `adb` but no attached device and no Java executable; safe native behavior cannot be compiled or physically validated here. The candidate remains isolated and untouched.
+
+Next action: inspect and selectively integrate only compatible provider/local-reference/workflow worktree changes, starting from the current branch's source and passing tests. Keep live-model, hardware, hosted Realtime and production approval gates separate.
+
+## Latest continuation — task-name mutation contract and acceptance — 2026-12-13
+- Added the exact screenshot utterance and reported reply to `SKAR_DIAGNOSTIC_LEDGER.md`. The exact failure is source-traced only at the general routing/provider contract; the user's production account/session was not available.
+- Provider instructions now require a search by meaningful task-name terms before any title-referenced task mutation, a unique eligible result ID, and clarification for ambiguity. `latestTaskSearchIds` continues to reject writes when the result set is empty, ambiguous, or mismatched.
+- Re-ran `tests/task-transactions.integration.mjs` on disposable local PostgreSQL 16 (`gitgud_test`): the unique “Software Engineering Lab” result completed and persisted; two similar candidates produced clarification and neither was mutated. Synthetic provider output, not live AI.
+- `tests/browser-sync.integration.mjs` passed in Chromium against the local app and disposable PostgreSQL, including the same phrase, no write before choice confirmation, one durable completion after confirmation, and authoritative sync pull. Typed browser input, not speech/hardware.
+- Final root checks after the provider contract change: `npm test` 315/315, `npx tsc --noEmit --pretty false`, `npm run lint -- --quiet`, `git diff --check` all passed.
+- Consolidation: current `dev/skar-2.0-checkpoints` checkout is the canonical working tree; the four delegated worktrees remain isolated. The provider-security candidate is not imported: its own 14 tests passed, but its TypeScript check had three errors (`WorkflowPlanStep.capability` vs `capabilityId` and a non-object spread), and its broad provider rewrite is not justified over the passing root provider path. No seven provider failures reproduced in the root suite (all 315 tests pass). The single-PCM candidate remains deferred because it replaces SpeechRecognizer with Vosk AudioRecord, lacks demonstrated acoustic echo cancellation and cannot be compiled or hardware-tested here.
+- Current external blockers: provider credentials/models and Supabase Realtime config are absent from the current shell; no Java executable or attached ADB device. Therefore live-model, hosted Realtime, Android build/physical acceptance remain unverified. No production DB, migration, deployment, APK install, push or publication was performed.
+- Local checkpoint: `repair/skar-master-repair` at `f2a3d7c` captures the provider task-resolution rule, the ambiguous-target guard, and the synthetic PostgreSQL integration trace. The four sibling worktrees remain unmerged; other dirty root changes remain preserved for reviewed follow-up slices.
