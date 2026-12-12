@@ -9,6 +9,7 @@ Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` 
 - `6eb47d8` — additive TaskReward journal fix; applied on disposable PostgreSQL 16 upgrade and clean-install paths.
 - `0a0e1c3` — reject malformed Gemini response siblings before any tool dispatch.
 - `689bede` — resolve local “what changed?” and recommendation “why?” follow-ups against the latest local conversation turn.
+- Pending browser acceptance checkpoint — authenticated current-source chat routed a task completion locally, resolved the contextual follow-up against that latest action, and verified the persisted task row in disposable PostgreSQL 16. The test and sanitized trace are staged for the next checkpoint.
 
 ## Latest verification
 
@@ -16,6 +17,7 @@ Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` 
 - `npx tsc --noEmit --pretty false`: pass.
 - Targeted ESLint for the changed assistant/test files: pass.
 - `git diff --check`: pass.
+- `tests/skar-device-provider-browser-acceptance.mjs`: pass against the existing disposable PostgreSQL 16 container and current source (`SKAR_ACCEPTANCE_USE_WORKTREE_SOURCE=1`). This includes synthetic provider output and browser device handlers, not physical-device or live-model acceptance.
 - Prior same-source milestone evidence: full suite 322/322, full lint, TypeScript, production web build and disposable PostgreSQL task-transaction integration passed. These were run before `689bede`; they are not claimed as a rerun after it.
 
 ## Consolidation decisions

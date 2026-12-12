@@ -242,6 +242,23 @@ try {
     return (await replies.last().innerText()).replace(/Copy assistant message Delete assistant message/g, "").trim();
   }
 
+  const backlogReply = await askOffline("Show my backlog");
+  assert.match(backlogReply, new RegExp(lowerTitle));
+  const localCompletionReply = await askOffline(`Mark ${lowerTitle} done`);
+  assert.match(localCompletionReply, /completion|complete|queued to sync/i);
+  const changeFollowUpReply = await askOffline("What exactly did you change in your previous response?");
+  assert.ok(changeFollowUpReply.includes(localCompletionReply),
+    "The follow-up refers to the latest local task result rather than the older provider workflow.");
+  const completionDeadline = Date.now() + 15_000;
+  let completedTask;
+  while (Date.now() < completionDeadline) {
+    completedTask = await db.task.findFirst({ where: { userId: user.id, title: lowerTitle }, select: { isCompleted: true } });
+    if (completedTask?.isCompleted) break;
+    await delay(250);
+  }
+  assert.equal(completedTask?.isCompleted, true, "The local chat action is reflected in the isolated server task state.");
+  browserControlChecks.push("local task completion and latest-turn follow-up; PostgreSQL state verified");
+
   let localReply = await askOffline("How much time is left on my focus session?");
   assert.match(localReply, /remaining/i);
   browserControlChecks.push("Focus remaining-time query");
