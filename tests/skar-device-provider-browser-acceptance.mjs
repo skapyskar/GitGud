@@ -18,10 +18,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const localEnvPath = path.join(root, ".env.local");
 assert.ok(fs.existsSync(localEnvPath), "This acceptance runner requires the existing ignored .env.local.");
 const localEnv = dotenv.parse(fs.readFileSync(localEnvPath));
-const databaseUrl = new URL(localEnv.DATABASE_URL ?? "");
+const testDatabaseOverride = process.env.GITGUD_TEST_DATABASE_URL;
+const databaseUrl = new URL(testDatabaseOverride ?? localEnv.DATABASE_URL ?? "");
 assert.ok(["127.0.0.1", "localhost"].includes(databaseUrl.hostname) &&
-  ["/gitgud_test", "/gitgud_manual"].includes(databaseUrl.pathname),
-"Acceptance requires only the disposable loopback gitgud_test or gitgud_manual database.");
+  (testDatabaseOverride ? databaseUrl.pathname === "/gitgud_test" : ["/gitgud_test", "/gitgud_manual"].includes(databaseUrl.pathname)),
+"Acceptance requires the disposable loopback gitgud_test database, or the existing local gitgud_manual database.");
 assert.ok(localEnv.NEXTAUTH_SECRET, "Reuse NEXTAUTH_SECRET from the existing ignored .env.local.");
 process.env.DATABASE_URL = databaseUrl.href;
 process.env.DIRECT_URL = localEnv.DIRECT_URL ?? databaseUrl.href;
@@ -88,6 +89,9 @@ try {
 
   tempDir = fs.mkdtempSync(path.join(root, ".skar-device-browser-"));
   execFileSync("git", ["worktree", "add", "--detach", tempDir, "HEAD"], { cwd: root, stdio: "ignore" });
+  if (process.env.SKAR_ACCEPTANCE_USE_WORKTREE_SOURCE === "1") {
+    fs.cpSync(path.join(root, "src"), path.join(tempDir, "src"), { recursive: true, force: true });
+  }
   // Turbopack rejects node_modules symlinks escaping the worktree. Hard links
   // keep this isolated app runnable without copying or modifying dependencies.
   execFileSync("cp", ["-al", path.join(root, "node_modules"), path.join(tempDir, "node_modules")], { stdio: "ignore" });
@@ -100,7 +104,7 @@ try {
     ...process.env,
     NODE_ENV: "development",
     DATABASE_URL: databaseUrl.href,
-    DIRECT_URL: (localEnv.DIRECT_URL ?? localEnv.DATABASE_URL),
+    DIRECT_URL: testDatabaseOverride ? databaseUrl.href : (localEnv.DIRECT_URL ?? localEnv.DATABASE_URL),
     DATABASE_SSL_DISABLED: "true",
     NEXTAUTH_URL: `http://127.0.0.1:${appPort}`,
     NEXTAUTH_SECRET: localEnv.NEXTAUTH_SECRET,
