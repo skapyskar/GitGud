@@ -170,3 +170,5 @@ Next executable step: continue source-level/native reliability work only where i
 
 ### Verification after device-cancellation checkpoint — 2026-12-13
 - `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.
+
+Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43` (diagnostic/progress/handover), `97053c7` (316-test and web-build verification). The canonical working tree remains `repair/skar-master-repair`.
