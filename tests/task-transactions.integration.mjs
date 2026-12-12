@@ -735,6 +735,66 @@ try {
     if (oldProvider == null) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = oldProvider;
     if (oldKey == null) delete process.env.AI_API_KEY; else process.env.AI_API_KEY = oldKey;
   }
+  const taskSearchTarget = await create("Software Engineering Lab");
+  await create("Math revision");
+  const searchOldProvider = process.env.AI_PROVIDER;
+  const searchOldKey = process.env.AI_API_KEY;
+  const searchOriginalFetch = globalThis.fetch;
+  try {
+    process.env.AI_PROVIDER = "openai";
+    process.env.AI_API_KEY = "synthetic-task-search-only";
+    let searchTurns = 0;
+    globalThis.fetch = async (_url, options) => {
+      searchTurns++;
+      const body = JSON.parse(options.body);
+      if (searchTurns === 1) {
+        assert.match(body.messages[0].content, /task mutation named by title.*first call search_tasks/i,
+          "natural-language task targets must be resolved from an authenticated search before mutation");
+        const searchTool = body.tools.find(tool => tool.function.name === "search_tasks");
+        assert.ok(searchTool);
+        return Response.json({ choices: [{ message: { tool_calls: [{ id: "search-software-task", type: "function",
+          function: { name: "search_tasks", arguments: JSON.stringify({ query: "Mark my software engineering task done" }) } }] } }] });
+      }
+      if (searchTurns === 3) {
+        const completion = JSON.parse(body.messages.findLast(message => message.role === "tool").content);
+        assert.equal(completion.ok, true);
+        return Response.json({ choices: [{ message: { content: "Marked Software Engineering Lab done." } }] });
+      }
+      const searchReply = JSON.parse(body.messages.findLast(message => message.role === "tool").content);
+      assert.equal(searchReply.ok, true);
+      assert.deepEqual(searchReply.result.tasks.map(task => task.id), [taskSearchTarget.id]);
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: "complete-software-task", type: "function",
+        function: { name: "complete_task", arguments: JSON.stringify({ taskId: taskSearchTarget.id }) } }] } }] });
+    };
+    const exactNaturalReference = await runAssistantTurn(user.id, "Mark my software engineering task done", scene);
+    assert.equal(searchTurns, 3);
+    assert.equal(exactNaturalReference.toolResults.find(result => result.tool === "complete_task")?.ok, true);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: taskSearchTarget.id } })).isCompleted, true);
+
+    const ambiguousA = await create("Software Engineering Practice");
+    const ambiguousB = await create("Software Engineering Project");
+    let ambiguousTurns = 0;
+    globalThis.fetch = async (_url, options) => {
+      ambiguousTurns++;
+      const body = JSON.parse(options.body);
+      if (ambiguousTurns === 1) return Response.json({ choices: [{ message: { tool_calls: [{ id: "search-ambiguous", type: "function",
+        function: { name: "search_tasks", arguments: JSON.stringify({ query: "my software engineering task" }) } }] } }] });
+      const searchReply = JSON.parse(body.messages.findLast(message => message.role === "tool").content);
+      assert.deepEqual(new Set(searchReply.result.tasks.map(task => task.id)), new Set([ambiguousA.id, ambiguousB.id]));
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: "choose-without-clarifying", type: "function",
+        function: { name: "complete_task", arguments: JSON.stringify({ taskId: ambiguousA.id }) } }] } }] });
+    };
+    const ambiguousReference = await runAssistantTurn(user.id, "Finish my software engineering task", scene);
+    assert.equal(ambiguousTurns, 2);
+    assert.match(ambiguousReference.reply, /more than one matching task/i);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: ambiguousA.id } })).isCompleted, false);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: ambiguousB.id } })).isCompleted, false);
+    console.log("Verified natural-language server task resolution and ambiguous-match clarification through the provider path");
+  } finally {
+    globalThis.fetch = searchOriginalFetch;
+    if (searchOldProvider == null) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = searchOldProvider;
+    if (searchOldKey == null) delete process.env.AI_API_KEY; else process.env.AI_API_KEY = searchOldKey;
+  }
   const oldModel = process.env.AI_MODEL;
   const oldSecret = process.env.NEXTAUTH_SECRET;
   try {
