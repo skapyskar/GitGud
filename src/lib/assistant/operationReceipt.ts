@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-export const CONFIRMED_ASSISTANT_ACTION_TOOLS = ["create_task", "complete_task", "approved", "approved_timetable"] as const;
+// These tools write an AssistantActionLog in the same transaction as their domain change.
+// Proposal records remain excluded until their approved change has actually committed.
+export const CONFIRMED_ASSISTANT_ACTION_TOOLS = [
+  "create_task", "complete_task", "set_habit_occurrence", "create_reminder", "approved", "approved_timetable",
+] as const;
 
 const RECEIPT_FIELDS = ["title", "description", "type", "tier", "category", "scheduledDate", "deadline",
   "allocatedDuration", "repeatDays", "isCompleted"] as const;

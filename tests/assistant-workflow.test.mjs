@@ -200,6 +200,10 @@ test("workflow outcome distinguishes proposals, commits, partial results and unk
   assert.deepEqual(partial.summary.approvalIds, ["approve-2"]);
 
   assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "complete_task", ok: true }] }).state, "COMMITTED");
+  assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "create_reminder", ok: true,
+    result: { saved: true, scheduleState: "scheduled" } }] }).state, "COMMITTED");
+  assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "set_habit_occurrence", ok: true,
+    result: { success: true } }] }).state, "COMMITTED");
   assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "focus.start", ok: true,
     result: { pendingDeviceAction: { actionId: "pending" } } }] }).state, "WAITING_DEVICE");
   assert.equal(classifyAssistantWorkflowOutcome({ issue: "outcome-unknown" }).state, "OUTCOME_UNKNOWN");

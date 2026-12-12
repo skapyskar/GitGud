@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ASSISTANT_CAPABILITY_METADATA } from "./capabilityRegistry";
 
 export const ASSISTANT_WORKFLOW_STATES = [
   "RECEIVED", "VALIDATING", "AWAITING_APPROVAL", "AUTHORIZED", "QUEUED_LOCALLY", "SYNCING",
@@ -52,7 +53,6 @@ export function classifyAssistantWorkflowOutcome(response: unknown): {
   const successfulTools: string[] = [];
   const failedTools: string[] = [];
   const approvalIds: string[] = [];
-  const committedTools = new Set(["create_task", "complete_task", "approved", "approved_timetable"]);
   let committedMutation = false;
   let outcomeUnknown = false;
   let waitingForDevice = false;
@@ -65,7 +65,8 @@ export function classifyAssistantWorkflowOutcome(response: unknown): {
     if (payload.pendingDeviceAction && typeof payload.pendingDeviceAction === "object") waitingForDevice = true;
     if (result.ok === true) {
       successfulTools.push(name);
-      if (committedTools.has(name)) committedMutation = true;
+      const capability = ASSISTANT_CAPABILITY_METADATA[name];
+      if (capability?.policy === "direct" && capability.risk !== "read") committedMutation = true;
       if (payload.requiresConfirmation === true && typeof payload.approvalId === "string") approvalIds.push(payload.approvalId);
     } else if (result.ok === false) failedTools.push(name);
   }

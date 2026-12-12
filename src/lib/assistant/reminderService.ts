@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import type { Prisma } from "../../../prisma/generated/client";
 import { reminderRequestMatches, reminderTimeAllowed, validReminderCreate } from "./reminderPolicy";
 
 export class ReminderCreateError extends Error {
@@ -6,23 +7,27 @@ export class ReminderCreateError extends Error {
 }
 
 /** Create/replay a reminder with the same account, horizon and request-ID rules as the authenticated API. */
-export async function createReminderForUser(userId: string, input: unknown) {
+export async function createReminderForUser(
+  userId: string,
+  input: unknown,
+  client: Pick<Prisma.TransactionClient, "task" | "reminder"> = prisma,
+) {
   if (!validReminderCreate(input)) throw new ReminderCreateError("Enter a title, future time, timezone, and request ID.", 400);
   if (!reminderTimeAllowed(input.scheduledAt)) throw new ReminderCreateError("Choose a reminder time within the next year.", 400);
   try { new Intl.DateTimeFormat("en", { timeZone: input.timeZone }).format(new Date(input.scheduledAt)); }
   catch { throw new ReminderCreateError("Choose a valid timezone.", 400); }
   if (input.taskId) {
-    const task = await prisma.task.findFirst({ where: { id: input.taskId, userId }, select: { id: true } });
+    const task = await client.task.findFirst({ where: { id: input.taskId, userId }, select: { id: true } });
     if (!task) throw new ReminderCreateError("That task is not available in this account.", 404);
   }
   const where = { userId_clientRequestId: { userId, clientRequestId: input.clientRequestId } };
   const select = { id: true, title: true, scheduledAt: true, timeZone: true, taskId: true, status: true, repeatDays: true } as const;
-  const existing = await prisma.reminder.findUnique({ where, select });
+  const existing = await client.reminder.findUnique({ where, select });
   if (existing) {
     if (!reminderRequestMatches(existing, input)) throw new ReminderCreateError("This reminder request ID was already used for different details.", 409);
     return { reminder: existing, reused: true };
   }
-  const reminder = await prisma.reminder.upsert({
+  const reminder = await client.reminder.upsert({
     where,
     create: { userId, clientRequestId: input.clientRequestId, title: input.title.trim(), scheduledAt: new Date(input.scheduledAt),
       timeZone: input.timeZone, taskId: input.taskId, repeatDays: input.repeatDays },

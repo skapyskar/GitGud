@@ -599,13 +599,20 @@ export async function executeAssistantTool(
       const timeZone = typeof args.timeZone === "string" ? args.timeZone : scene.timeZone ?? "UTC";
       const requestFingerprint = assistantOperationFingerprint(toolName, { ...args, operationId: operationId ?? requestId ?? "single-turn" });
       const clientRequestId = requestFingerprint.slice(0, 64);
+      const reminderOperationId = operationId ?? clientRequestId;
       try {
-        const saved = await createReminderForUser(userId, { ...args, scheduledAt, timeZone, clientRequestId });
-        const reminder = saved.reminder;
-        result = { saved: true, reused: saved.reused, title: reminder.title, scheduledAt: reminder.scheduledAt.toISOString(),
-          timeZone: reminder.timeZone, repeatDays: reminder.repeatDays,
-          scheduleState: reminder.status === "SCHEDULED" ? "scheduled-recorded" : "saved-pending-device-reconciliation",
-          deliveryDisclaimer: "Saved reminder state does not confirm operating-system scheduling or delivery." };
+        const saved = await executeLoggedMutation(userId, toolName, args, async tx => {
+          const created = await createReminderForUser(userId, { ...args, scheduledAt, timeZone, clientRequestId }, tx);
+          const reminder = created.reminder;
+          return { result: { saved: true, reused: created.reused, title: reminder.title,
+            scheduledAt: reminder.scheduledAt.toISOString(), timeZone: reminder.timeZone, repeatDays: reminder.repeatDays,
+            scheduleState: reminder.status === "SCHEDULED" ? "scheduled-recorded" : "saved-pending-device-reconciliation",
+            deliveryDisclaimer: "Saved reminder state does not confirm operating-system scheduling or delivery." },
+          undoJson: null };
+        }, reminderOperationId, requestId, workflowId);
+        if ("cancelled" in saved && saved.cancelled) return { ok: false, result: saved.result };
+        result = saved.result;
+        logId = saved.logId;
       } catch (error) {
         return { ok: false, result: { error: error instanceof Error ? error.message : "Could not save the reminder." } };
       }

@@ -19,6 +19,7 @@ const { possibleXPForTask } = await jiti.import("../src/lib/gamification.ts");
 const { processTaskMutation } = await jiti.import("../src/lib/services/taskMutation.ts");
 const { withFamContributionReceipt } = await jiti.import("../src/lib/famContributionReceipt.ts");
 const user = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+let testFailure;
 try {
   const famContributionOperationId = randomUUID();
   const famContribution = await withFamContributionReceipt({ userId: user.id, operationId: famContributionOperationId,
@@ -528,6 +529,32 @@ try {
   assert.equal(futureSkip.task.scheduledDate.toDateString(), futureOccurrenceDate.toDateString());
   await setHabitOccurrenceSkippedForUser(user.id, skipHabit.id, false, futureOccurrenceId, undefined, futureOccurrenceDate);
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: futureOccurrenceId } })).isSkipped, false);
+
+  // Exercise the assistant capability contract as well as the lower-level service:
+  // a skip followed by a restore must address the same persisted occurrence and
+  // leave two durable, independently idempotent receipts.
+  const habitDate = new Date();
+  const habitDateKey = `${habitDate.getFullYear()}-${String(habitDate.getMonth() + 1).padStart(2, "0")}-${String(habitDate.getDate()).padStart(2, "0")}`;
+  const habitTemplate = await db.task.findUniqueOrThrow({ where: { id: skipHabit.id } });
+  const habitRequestId = randomUUID();
+  const habitScene = { screen: "overview", contextDomains: ["tasks", "schedule", "productivity"] };
+  const skipOperationId = randomUUID();
+  const skippedAction = await executeAssistantTool(user.id, "set_habit_occurrence", {
+    taskId: skipHabit.id, expectedVersion: habitTemplate.version, scheduledDate: habitDateKey, skipped: true,
+  }, habitScene, undefined, skipOperationId, habitRequestId);
+  assert.equal(skippedAction.ok, true);
+  assert.equal(skippedAction.result.task.isSkipped, true);
+  const skippedOccurrenceId = skippedAction.result.task.id;
+  const restoredAction = await executeAssistantTool(user.id, "set_habit_occurrence", {
+    taskId: skipHabit.id, expectedVersion: habitTemplate.version, scheduledDate: habitDateKey, skipped: false,
+  }, habitScene, undefined, randomUUID(), habitRequestId);
+  assert.equal(restoredAction.ok, true);
+  assert.equal(restoredAction.result.task.id, skippedOccurrenceId);
+  assert.equal(restoredAction.result.task.isSkipped, false);
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: skippedOccurrenceId } })).isSkipped, false);
+  assert.equal(await db.assistantActionLog.count({ where: { userId: user.id, requestId: habitRequestId,
+    toolName: "set_habit_occurrence" } }), 2);
+
   await deleteTaskForUser(user.id, skipHabit.id);
   const task = await create("Concurrent completion");
   const outcomes = await Promise.allSettled(Array.from({ length: 8 }, () => completeTaskForUser(user.id, task.id)));
@@ -538,7 +565,8 @@ try {
   assert.equal(profile.xp, 150);
   assert.equal(profile.coins, 15);
   assert.equal(profile.streakDays, 1);
-  const log = await db.dayLog.findFirstOrThrow({ where: { userId: user.id } });
+  const log = await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id,
+    date: new Date(new Date().setHours(0, 0, 0, 0)) } } });
   assert.equal(log.tasksDone, 2);
   assert.equal(log.totalXP, 150);
   const undos = await Promise.allSettled([1, 2].map(() => uncompleteTaskForUser(user.id, task.id)));
@@ -649,33 +677,50 @@ try {
   assert.equal((await executeAssistantTool(user.id, "create_task", { title: "Invalid habit", type: "WEEKLY" }, scene)).ok, false);
   const productivity = await executeAssistantTool(user.id, "get_productivity", { days: 7 }, scene);
   assert.ok(productivity.ok && productivity.result.activity.length);
-  const analyticsFam = await db.fam.create({ data: { name: "Analytics fixture", ownerId: user.id,
-    memberships: { create: { userId: user.id } } } });
-  await db.task.create({ data: { userId: user.id, title: "Completed analytics fixture", plannedDate: new Date(),
-    isCompleted: true, completedAt: new Date(), category: "ACADEMICS" } });
-  const analyticsScene = { screen: "fam", selectedFamId: analyticsFam.id, contextDomains: ["fam"] };
-  const analytics = await executeAssistantTool(user.id, "get_fam_analytics", {}, analyticsScene);
-  assert.equal(analytics.ok, true, JSON.stringify(analytics.result));
-  assert.equal(analytics.result.famName, "Analytics fixture");
-  assert.equal(analytics.result.weeklyMomentum.length, 7);
-  assert.equal(analytics.result.monthlyMomentum.length, 30);
-  assert.equal(analytics.result.habitDistribution.find(row => row.category === "ACADEMICS")?.count, 1);
-  assert.ok(!JSON.stringify(analytics.result).includes(user.id));
-  const nameScopedAnalytics = await executeAssistantTool(user.id, "get_fam_analytics", { famName: "analytics fixture" },
-    { screen: "assistant", contextDomains: ["fam"] });
-  assert.equal(nameScopedAnalytics.ok, true);
-  const observer = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+  const analyticsUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+  let analyticsFailure;
   try {
-    const otherFamAnalytics = await executeAssistantTool(observer.id, "get_fam_analytics", { famName: "Analytics fixture" },
+    const analyticsFam = await db.fam.create({ data: { name: "Analytics fixture", ownerId: analyticsUser.id,
+      memberships: { create: { userId: analyticsUser.id } } } });
+    await db.task.create({ data: { userId: analyticsUser.id, title: "Completed analytics fixture", plannedDate: new Date(),
+      isCompleted: true, completedAt: new Date(), category: "ACADEMICS" } });
+    const analyticsScene = { screen: "fam", selectedFamId: analyticsFam.id, contextDomains: ["fam"] };
+    const analytics = await executeAssistantTool(analyticsUser.id, "get_fam_analytics", {}, analyticsScene);
+    assert.equal(analytics.ok, true, JSON.stringify(analytics.result));
+    assert.equal(analytics.result.famName, "Analytics fixture");
+    assert.equal(analytics.result.weeklyMomentum.length, 7);
+    assert.equal(analytics.result.monthlyMomentum.length, 30);
+    assert.equal(analytics.result.habitDistribution.find(row => row.category === "ACADEMICS")?.count, 1);
+    assert.ok(!JSON.stringify(analytics.result).includes(analyticsUser.id));
+    const nameScopedAnalytics = await executeAssistantTool(analyticsUser.id, "get_fam_analytics", { famName: "analytics fixture" },
       { screen: "assistant", contextDomains: ["fam"] });
-    assert.equal(otherFamAnalytics.ok, true);
-    assert.match(otherFamAnalytics.result.error, /No Fam with that exact name/);
-    const otherProductivity = await executeAssistantTool(observer.id, "get_productivity", { days: 7 }, scene);
-    assert.equal(otherProductivity.result.xp, 0);
-    const otherScene = await executeAssistantTool(observer.id, "get_scene", {}, { ...scene, contextDomains: ["tasks"], selectedTaskId: quest.result.id });
-    assert.equal(otherScene.result.selectedTask, null);
+    assert.equal(nameScopedAnalytics.ok, true);
+    const observer = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+    try {
+      const otherFamAnalytics = await executeAssistantTool(observer.id, "get_fam_analytics", { famName: "Analytics fixture" },
+        { screen: "assistant", contextDomains: ["fam"] });
+      assert.equal(otherFamAnalytics.ok, true);
+      assert.match(otherFamAnalytics.result.error, /No Fam with that exact name/);
+      const otherProductivity = await executeAssistantTool(observer.id, "get_productivity", { days: 7 }, scene);
+      assert.equal(otherProductivity.result.xp, 0);
+      const otherScene = await executeAssistantTool(observer.id, "get_scene", {}, { ...scene, contextDomains: ["tasks"], selectedTaskId: quest.result.id });
+      assert.equal(otherScene.result.selectedTask, null);
+    } finally {
+      await db.fam.deleteMany({ where: { ownerId: observer.id } });
+      await db.user.delete({ where: { id: observer.id } });
+    }
+  } catch (error) {
+    analyticsFailure = error;
+    throw error;
   } finally {
-    await db.user.delete({ where: { id: observer.id } });
+    try {
+      await db.fam.deleteMany({ where: { ownerId: analyticsUser.id } });
+      await db.user.delete({ where: { id: analyticsUser.id } });
+    } catch (cleanupError) {
+      if (!analyticsFailure) throw cleanupError;
+      console.error("Analytics fixture cleanup also failed; preserving the original assertion failure.",
+        cleanupError instanceof Error ? cleanupError.message : "Unknown cleanup error");
+    }
   }
   const ask = args => executeAssistantTool(user.id, "delete_task", args, scene);
   const denied = await ask({ taskId: candidate.entityId, confirmed: true });
@@ -906,8 +951,22 @@ try {
   console.log("Verified assistant deletion approval, expiry, wrong user and single consumption");
   console.log("Verified receipt contention, replay, payload mismatch, ownership and rollback");
   console.log("Concurrent task, weekly instance, partial reward and undo checks passed");
+} catch (error) {
+  testFailure = error;
+  throw error;
 } finally {
-  await db.user.delete({ where: { id: user.id } });
-  await db.$disconnect();
-  await pool.end();
+  const cleanupErrors = [];
+  try { await db.fam.deleteMany({ where: { ownerId: user.id } }); }
+  catch (error) { cleanupErrors.push(error); }
+  try { await db.user.deleteMany({ where: { id: user.id } }); }
+  catch (error) { cleanupErrors.push(error); }
+  try { await db.$disconnect(); }
+  catch (error) { cleanupErrors.push(error); }
+  try { await pool.end(); }
+  catch (error) { cleanupErrors.push(error); }
+  if (cleanupErrors.length) {
+    const message = `Test cleanup encountered ${cleanupErrors.length} error(s): ${cleanupErrors.map(error => error instanceof Error ? error.message : "unknown").join("; ")}`;
+    if (testFailure) console.error(`${message}. Preserving the original test failure.`);
+    else throw new AggregateError(cleanupErrors, message);
+  }
 }

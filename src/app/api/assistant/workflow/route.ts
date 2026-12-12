@@ -3,8 +3,9 @@ import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { transitionAssistantWorkflow } from "@/lib/assistant/workflow";
 import { MAX_TIMETABLE_PERIODS, timetableTasks } from "@/lib/assistant/timetable";
+import { CONFIRMED_ASSISTANT_ACTION_TOOLS } from "@/lib/assistant/operationReceipt";
 
-const COMMITTED_TOOLS = new Set(["create_task", "complete_task", "approved", "approved_timetable"]);
+const COMMITTED_TOOLS = new Set<string>(CONFIRMED_ASSISTANT_ACTION_TOOLS);
 const CHANGE_KINDS = new Set(["create", "update", "delete", "undo_progress", "timetable"]);
 const CHANGE_INPUT_FIELDS = new Set(["taskId", "type", "title", "description", "tier", "category", "venue", "start", "end",
   "scheduledDate", "plannedStartTime", "plannedEndTime", "deadline", "allocatedDuration", "repeatDays"]);
