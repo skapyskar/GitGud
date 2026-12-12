@@ -481,3 +481,9 @@ Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` 
 ### CI test-environment consolidation — 2026-12-13
 - Integrated the reviewed explicit PostgreSQL health check (`postgres` / `gitgud_test`) and replaced process-local date construction in the reminder workflow test with fixed instants and explicit expected UTC values. The canonical task transaction test already contains isolated Fam analytics data and scoped dependent cleanup; it was not duplicated.
 - Checkpoint `ccf22a5`. Verification: focused reminder tests pass 5/5 in Asia/Kolkata and 5/5 each under UTC and America/Los_Angeles; `npm test` passes 321/321. This is not a new GitHub Actions run; no push or merge to main occurred.
+
+### Gemini provider response validation — 2026-12-13
+- Root cause: the Gemini path silently discarded malformed non-object response parts, then executed any remaining valid function calls.
+- Checkpoint `0a0e1c3` adds strict full-envelope/part parsing and blocks all calls if any sibling part is malformed. The test first reproduced the unsafe path, then passed through the real dispatcher against disposable PostgreSQL with no task persisted.
+- Verification: parser test file 4/4; task transaction integration passed; full suite 322/322; lint, TypeScript and Next.js production build passed. These use synthetic provider fixtures, not live Gemini.
+- Do not merge the broader dirty provider candidate: it remains unintegrated. Physical Android, hosted Realtime, live model and production release gates remain open.

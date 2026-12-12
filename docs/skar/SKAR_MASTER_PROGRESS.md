@@ -187,3 +187,9 @@ Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43
 - Brought forward only the reviewed PostgreSQL health-check and timezone-stable reminder test from `fix/ci-task-transactions-fam-cleanup`; the root already has the isolated Fam analytics fixture and dependent cleanup, so no duplicate fixture patch was imported.
 - Verification: reminder workflow test 5/5 in the current timezone, then 5/5 under both `TZ=UTC` and `TZ=America/Los_Angeles`; full Node suite 321/321. The CI health-check configuration points `pg_isready` at the configured `postgres` user and `gitgud_test` database. This is local verification, not a new hosted Actions run.
 - Commits: `6eb47d8` reward journal forward migration and sync regression; `3ca023a` checkpoint pointer; `ccf22a5` CI health-check and timezone-stable reminder tests. Production release gates remain open.
+
+## Provider response safety — 2026-12-13
+- Root cause: Gemini response parsing filtered malformed sibling parts before dispatch, so a valid function call could execute even though another part in the same provider response was malformed.
+- Fix/checkpoint: `0a0e1c3` centralizes strict Gemini parsing in the existing provider-reply layer and rejects the whole response before dispatch on malformed candidates/parts/calls. This was selectively extracted from the dirty provider-security worktree; the broad candidate remains unmerged.
+- Verification: red-before/green-after disposable PostgreSQL task-transaction reproduction; parser suite 4/4; full `npm test` 322/322; lint, TypeScript and `npm run build` passed. Synthetic provider only.
+- Remaining acceptance gates: current shell has no provider or Supabase Realtime configuration; no JDK or attached Android device; physical, live-model, hosted Realtime and production signing/deployment evidence is still absent. The original specification is not complete.
