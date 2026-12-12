@@ -480,4 +480,4 @@ Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` 
 
 ### CI test-environment consolidation — 2026-12-13
 - Integrated the reviewed explicit PostgreSQL health check (`postgres` / `gitgud_test`) and replaced process-local date construction in the reminder workflow test with fixed instants and explicit expected UTC values. The canonical task transaction test already contains isolated Fam analytics data and scoped dependent cleanup; it was not duplicated.
-- Verification: focused reminder tests pass 5/5 in Asia/Kolkata and 5/5 each under UTC and America/Los_Angeles; `npm test` passes 321/321. This is not a new GitHub Actions run. Changes are ready for a local checkpoint; do not push or merge to main as part of this task.
+- Checkpoint `ccf22a5`. Verification: focused reminder tests pass 5/5 in Asia/Kolkata and 5/5 each under UTC and America/Los_Angeles; `npm test` passes 321/321. This is not a new GitHub Actions run; no push or merge to main occurred.

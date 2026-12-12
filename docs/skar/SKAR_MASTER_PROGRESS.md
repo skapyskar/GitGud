@@ -186,4 +186,4 @@ Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43
 ## CI fixture integration — 2026-12-13
 - Brought forward only the reviewed PostgreSQL health-check and timezone-stable reminder test from `fix/ci-task-transactions-fam-cleanup`; the root already has the isolated Fam analytics fixture and dependent cleanup, so no duplicate fixture patch was imported.
 - Verification: reminder workflow test 5/5 in the current timezone, then 5/5 under both `TZ=UTC` and `TZ=America/Los_Angeles`; full Node suite 321/321. The CI health-check configuration points `pg_isready` at the configured `postgres` user and `gitgud_test` database. This is local verification, not a new hosted Actions run.
-- Commits: `6eb47d8` reward journal forward migration and sync regression; `3ca023a` checkpoint pointer; CI/timezone consolidation is pending its own source checkpoint. Production release gates remain open.
+- Commits: `6eb47d8` reward journal forward migration and sync regression; `3ca023a` checkpoint pointer; `ccf22a5` CI health-check and timezone-stable reminder tests. Production release gates remain open.
