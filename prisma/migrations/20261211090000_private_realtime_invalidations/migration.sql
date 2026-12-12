@@ -25,12 +25,15 @@ BEGIN
     RAISE NOTICE 'Supabase Realtime unavailable; durable journal remains enabled and clients use fallback pulls';
     RETURN;
   END IF;
-  EXECUTE 'DROP POLICY IF EXISTS gitgud_user_sync_receive ON realtime.messages';
-  EXECUTE $policy$
-    CREATE POLICY gitgud_user_sync_receive ON realtime.messages
-    FOR SELECT TO authenticated
-    USING (topic = realtime.topic() AND realtime.topic() = 'user:' || (SELECT auth.jwt()->>'app_user_id'))
-  $policy$;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies WHERE schemaname = 'realtime' AND tablename = 'messages' AND policyname = 'gitgud_user_sync_receive'
+  ) THEN
+    EXECUTE $policy$
+      CREATE POLICY gitgud_user_sync_receive ON realtime.messages
+      FOR SELECT TO authenticated
+      USING (topic = realtime.topic() AND realtime.topic() = 'user:' || (SELECT auth.jwt()->>'app_user_id'))
+    $policy$;
+  END IF;
 END;
 $$;
 
@@ -122,9 +125,6 @@ BEGIN
   ELSIF TG_TABLE_NAME IN ('AssistantWorkflowEvent', 'AssistantWorkflowStep') THEN
     related_id := row_data->>'workflowId';
     SELECT "userId" INTO entity_id FROM public."AssistantWorkflow" WHERE id = related_id;
-  ELSIF TG_TABLE_NAME = 'TaskReward' THEN
-    related_id := row_data->>'taskId';
-    SELECT "userId" INTO entity_id FROM public."Task" WHERE id = related_id;
   ELSE
     related_id := row_data->>'reminderId';
     SELECT "userId" INTO entity_id FROM public."Reminder" WHERE id = related_id;
@@ -299,7 +299,7 @@ BEGIN
   EXECUTE 'CREATE TRIGGER gitgud_sync_change AFTER INSERT OR UPDATE ON public."User" FOR EACH ROW EXECUTE FUNCTION gitgud_record_user_sync_change(''id'', ''User'')';
 
   FOREACH table_name IN ARRAY ARRAY[
-    'AssistantRoutineVersion', 'AssistantRuleEvent', 'AssistantWorkflowEvent', 'AssistantWorkflowStep', 'ReminderDelivery', 'TaskReward'
+    'AssistantRoutineVersion', 'AssistantRuleEvent', 'AssistantWorkflowEvent', 'AssistantWorkflowStep', 'ReminderDelivery'
   ] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS gitgud_related_sync_change ON public.%I', table_name);
     EXECUTE format(
@@ -326,10 +326,3 @@ BEGIN
   END LOOP;
 END;
 $$;
-
--- Trigger functions are invoked by PostgreSQL's installed triggers only. Do not
--- expose SECURITY DEFINER helpers as callable PostgREST RPCs to client roles.
-REVOKE ALL ON FUNCTION public.gitgud_record_account_sync_change(text, text, text, text, bigint) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.gitgud_record_user_sync_change() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.gitgud_record_related_user_sync_change() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.gitgud_record_fam_sync_change() FROM PUBLIC;

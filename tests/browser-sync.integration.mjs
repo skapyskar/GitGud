@@ -103,6 +103,10 @@ try {
   const journalOwners = await pool.query('SELECT DISTINCT "userId" FROM "SyncChange" WHERE "userId" = ANY($1::text[])', [[userId, secondUserId]]);
   assert.deepEqual(new Set(journalOwners.rows.map(row => row.userId)), new Set([userId, secondUserId]));
   const secondHeaders = { "X-GitGud-Account": secondUserId };
+  const crossAccountRealtimeToken = await otherAccount.request.get("/api/sync/realtime-token", {
+    headers: { "X-GitGud-Account": userId },
+  });
+  assert.equal(crossAccountRealtimeToken.status(), 403, "a signed-in account cannot request another account's Realtime identity");
   const otherSharedPull = await otherAccount.request.get("/api/sync/pull?after=0&sharedAfter=0", { headers: secondHeaders });
   assert.equal((await otherSharedPull.json()).sharedChanged, true);
   const challenge = createHash("sha256").update(verifier).digest("base64url");
