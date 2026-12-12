@@ -8,7 +8,7 @@ import { DEFAULT_OPENROUTER_MODEL } from "./openRouterModels";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "./chatLimits";
 import { proposeTimetable, replayAssistantOperation } from "./approval";
 import { expandVelloreImport, velloreTimetableContext } from "./velloreTimetable";
-import { jsonObject, readCompletion, readToolArguments } from "./providerReply";
+import { jsonObject, readCompletion, readGeminiCompletion, readToolArguments } from "./providerReply";
 import { conversationContextDomains, hasAssistantContext, relevantConversationHistory } from "./contextPolicy";
 import { assistantOperationFingerprint, assistantOperationId } from "./operationReceipt";
 import { isToolBatchWithinBudget, MAX_PROVIDER_ROUNDS_PER_TURN } from "./providerBudget";
@@ -469,22 +469,19 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
       if (signal?.aborted) return failure("cancelled", "The request was cancelled. Review any completed actions below.");
       if (!res?.ok) return failure(res ? `provider-${res.status}` : "provider-timeout",
         res ? `Gemini returned an error (${res.status}).` : "Gemini timed out or could not be reached.");
-      const json = jsonObject(await res.json().catch(() => null));
-      const candidate = jsonObject(Array.isArray(json?.candidates) ? json.candidates[0] : undefined);
-      const content = jsonObject(candidate?.content);
-      const parts = (Array.isArray(content?.parts) ? content.parts : []).map(jsonObject).filter(part => part !== undefined);
-      if (candidate?.finishReason === "MAX_TOKENS") return failure("truncated-reply", "Gemini cut off its reply. Review any action results before retrying.");
-      if (candidate?.finishReason === "SAFETY" || jsonObject(json?.promptFeedback)?.blockReason) {
+      const completion = readGeminiCompletion(await res.json().catch(() => null));
+      const parts = completion.parts.map(jsonObject).filter(part => part !== undefined);
+      if (completion.reason === "length") return failure("truncated-reply", "Gemini cut off its reply. Review any action results before retrying.");
+      if (completion.refusal) {
         return failure("provider-filtered", "Gemini did not answer because of its content filter.");
       }
-      if (json?.error) return failure("provider-error", "Gemini returned an error before finishing its reply.");
-      const calls = parts.flatMap(part => {
-        const call = jsonObject(part.functionCall);
-        if (!call) return [];
-        return [{ name: call.name, id: call.id, args: readToolArguments(call.args) }];
-      });
+      if (completion.hasError) return failure("provider-error", "Gemini returned an error before finishing its reply.");
+      if (completion.malformed) {
+        return failure("invalid-tool-json", "Gemini returned a malformed response. No actions from it were run.");
+      }
+      const calls = completion.calls;
       if (calls.length > 0) {
-        if (calls.some(call => typeof call.name !== "string" || !call.args)) {
+        if (calls.some(call => !call.args)) {
           return failure("invalid-tool-json", "Gemini returned invalid tool arguments. Review any action results before retrying.");
         }
         if (!isToolBatchWithinBudget(toolCallsUsed, calls.length)) {
@@ -568,7 +565,7 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
         contents.push({ role: "user", parts: responseParts });
         continue;
       }
-      const text = parts.filter(part => part.thought !== true && typeof part.text === "string").map(part => part.text).join("").trim();
+      const text = completion.content;
       if (text) return { reply: text, toolResults };
       break;
     }

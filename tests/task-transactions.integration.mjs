@@ -772,6 +772,16 @@ try {
     const response = await runAssistantTurn(user.id, "Show my Fams", scene);
     assert.equal(response.reply, "No memberships");
     assert.deepEqual(response.toolResults.find(result => result.tool === "get_fam_info")?.result.memberships, []);
+    const malformedTaskTitle = "Malformed Gemini sibling must not create this task";
+    globalThis.fetch = async () => Response.json({ candidates: [{ content: { parts: [
+      { functionCall: { name: "create_task", args: { title: malformedTaskTitle, type: "BACKLOG" } } },
+      null,
+    ] } }] });
+    const malformedBatch = await runAssistantTurn(user.id, `Create a backlog task titled ${malformedTaskTitle}`, scene);
+    assert.equal(malformedBatch.issue, "invalid-tool-json");
+    assert.ok(!malformedBatch.toolResults.some(result => result.tool === "create_task"));
+    assert.equal(await db.task.count({ where: { userId: user.id, title: malformedTaskTitle } }), 0,
+      "a malformed sibling part must prevent the valid mutation from executing");
     globalThis.fetch = async () => new Response(null, { status: 503 });
     assert.equal((await runAssistantTurn(user.id, "Create a task", scene)).issue, "provider-503");
     globalThis.fetch = async () => { throw new TypeError("Network interrupted"); };

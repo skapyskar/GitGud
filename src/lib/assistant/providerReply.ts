@@ -45,3 +45,63 @@ export function readCompletion(json: unknown) {
     reasoningDetails: list(message?.reasoning_details),
   };
 }
+
+export function readGeminiCompletion(json: unknown) {
+  const body = jsonObject(json);
+  const candidates = list(body?.candidates);
+  const candidate = jsonObject(candidates[0]);
+  const content = jsonObject(candidate?.content);
+  const rawParts = content?.parts;
+  const parts = list(rawParts);
+  const reason = string(candidate?.finishReason);
+  const safetyReasons = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"]);
+  const finishReasons = new Set(["STOP", "MAX_TOKENS", ...safetyReasons]);
+  const refusal = safetyReasons.has(reason) || !!jsonObject(body?.promptFeedback)?.blockReason;
+  let malformed = candidates.length !== 1 || !candidate || !content || !Array.isArray(rawParts) ||
+    (content.role !== undefined && content.role !== "model") ||
+    (candidate?.finishReason !== undefined && !finishReasons.has(reason));
+  const calls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
+  const callIds = new Set<string>();
+  let text = "";
+
+  for (const item of parts) {
+    const part = jsonObject(item);
+    if (!part) {
+      malformed = true;
+      continue;
+    }
+    if (part.functionCall !== undefined) {
+      const call = jsonObject(part.functionCall);
+      const args = call && jsonObject(call.args);
+      const id = call?.id;
+      if (!call || typeof call.name !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(call.name) || !args ||
+          part.thought === true || part.text !== undefined ||
+          (id !== undefined && (typeof id !== "string" || !/^[!-~]{1,256}$/.test(id) || callIds.has(id)))) {
+        malformed = true;
+        continue;
+      }
+      if (typeof id === "string") callIds.add(id);
+      calls.push({ ...(typeof id === "string" && { id }), name: call.name, args });
+      continue;
+    }
+    if (typeof part.text === "string") {
+      if (part.thought !== true) text += part.text;
+      continue;
+    }
+    malformed = true;
+  }
+
+  const error = jsonObject(body?.error) ?? jsonObject(candidate?.error);
+  const hasError = !!error;
+  const reasonText = reason === "MAX_TOKENS" ? "length" : reason;
+  return {
+    content: text.trim(),
+    refusal,
+    reason: reasonText,
+    errorCode: typeof error?.code === "string" || typeof error?.code === "number" ? error.code : undefined,
+    hasError,
+    malformed,
+    calls: malformed || hasError || refusal || reasonText === "length" ? [] : calls,
+    parts,
+  };
+}

@@ -4,7 +4,7 @@ import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
 const { copyTaskText, prepareTaskPaste, pasteScheduleConflict } = await jiti.import("../src/lib/taskClipboard.ts");
-const { readCompletion } = await jiti.import("../src/lib/assistant/providerReply.ts");
+const { readCompletion, readGeminiCompletion } = await jiti.import("../src/lib/assistant/providerReply.ts");
 
 const monday = {
   id: "existing", userId: "private", title: "Software Engineering", venue: "SJT423",
@@ -60,4 +60,17 @@ test("provider parser recognizes modern tool calls, legacy calls, structured tex
   ] } }] });
   assert.equal(malformed.malformed, true);
   assert.deepEqual(malformed.calls, []);
+});
+
+test("Gemini parser rejects an entire candidate when any sibling part is malformed", () => {
+  const response = readGeminiCompletion({ candidates: [{ content: { role: "model", parts: [
+    { functionCall: { name: "create_task", args: { title: "Read" } } }, null,
+  ] } }] });
+  assert.equal(response.malformed, true);
+  assert.deepEqual(response.calls, []);
+  const valid = readGeminiCompletion({ candidates: [{ content: { role: "model", parts: [
+    { functionCall: { name: "create_task", id: "call-1", args: { title: "Read" } } },
+  ] } }] });
+  assert.equal(valid.malformed, false);
+  assert.deepEqual(valid.calls, [{ id: "call-1", name: "create_task", args: { title: "Read" } }]);
 });
