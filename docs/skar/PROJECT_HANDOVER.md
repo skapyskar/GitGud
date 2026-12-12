@@ -467,4 +467,4 @@ The same transaction suite now includes the user-reported natural task phrase th
 ### Verification after device-cancellation checkpoint — 2026-12-13
 - `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.
 
-Current canonical HEAD after this handover update: `97053c7` on `repair/skar-master-repair` (code checkpoint `db598c9`, evidence checkpoint `52b8b43`).
+Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` (code checkpoint `db598c9`; cancellation evidence `52b8b43`). Later commits only update this handover pointer.
