@@ -462,3 +462,7 @@ The same transaction suite now includes the user-reported natural task phrase th
 - Evidence: disposable PostgreSQL workflow-plan integration passed; focused tests 14/14; targeted TypeScript/ESLint/diff checks passed. No physical device or live AI was used.
 - Preserve current uncommitted user/local files (`android/app/build.gradle`, `.env.local`, `.hallmark/`, `output/`, root master spec and release/remote-test docs); none are part of `db598c9`.
 - Next executable step: continue an acceptance-critical source repair from `SKAR_MASTER_REPAIR.md`, then run focused tests. Use full suite/build at a milestone boundary. Live-model, hosted Realtime, Android hardware and production release approval/signing remain separate gates.
+
+
+### Verification after device-cancellation checkpoint — 2026-12-13
+- `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.

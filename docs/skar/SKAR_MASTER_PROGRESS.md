@@ -166,3 +166,7 @@ Next executable step: continue source-level/native reliability work only where i
 - Checkpoint `db598c9` adds cancellation for unclaimed `WAITING_DEVICE` steps, preserves claimed/in-flight effects, and prevents a successful device receipt from falsely reporting full completion when cancellation blocks dependent steps.
 - Verification: `tests/workflow-plan.integration.mjs` against isolated PostgreSQL passed; focused workflow/device tests 14/14; TypeScript, targeted ESLint and diff check passed. Browser/provider fixture and database were synthetic/disposable, not physical or live-model acceptance.
 - Next: continue from the master repair ledger; review remaining security/provider/workflow defects, consolidate only verified worktrees, and retain separate external acceptance gates for live model, hosted Realtime, physical Android and production signing/approval. Do not treat the 69% estimate as measured completion.
+
+
+### Verification after device-cancellation checkpoint — 2026-12-13
+- `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.
