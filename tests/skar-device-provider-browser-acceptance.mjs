@@ -40,6 +40,7 @@ const userName = `skar_device_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 const password = randomUUID() + "!Aa1";
 const targetTitle = "Synthetic top priority for Focus acceptance";
 const lowerTitle = "Synthetic lower task for Focus acceptance";
+const fuzzyTitle = "Software Engineering Lab";
 let user;
 let browser;
 let app;
@@ -82,6 +83,7 @@ try {
     } } });
   await createTaskForUser(user.id, { title: targetTitle, type: "BACKLOG", tier: "S", category: "LIFE" });
   await createTaskForUser(user.id, { title: lowerTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
+  await createTaskForUser(user.id, { title: fuzzyTitle, type: "BACKLOG", tier: "B", category: "ACADEMICS" });
 
   fixture = createSkarDeviceProviderServer({ holdPlan: true });
   await new Promise((resolve, reject) => { fixture.server.once("error", reject); fixture.server.listen(0, "127.0.0.1", resolve); });
@@ -258,6 +260,27 @@ try {
   }
   assert.equal(completedTask?.isCompleted, true, "The local chat action is reflected in the isolated server task state.");
   browserControlChecks.push("local task completion and latest-turn follow-up; PostgreSQL state verified");
+
+  const fuzzyRequestReply = await askOffline("Mark my software engineering task done");
+  assert.match(fuzzyRequestReply, /Did you mean “Software Engineering Lab”\?/,
+    "A natural-language description retrieves a safe task choice instead of requiring the exact title.");
+  assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: fuzzyTitle }, select: { isCompleted: true } })).isCompleted,
+    false, "The fuzzy match remains a proposal until the user chooses it.");
+  const beforeChoice = await page.locator(".field-assistant-messages .mobile-chat-reply").count();
+  await page.getByRole("button", { name: /Software Engineering Lab/ }).click();
+  await page.waitForFunction(previous => document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > previous, beforeChoice);
+  const chosenReply = (await page.locator(".field-assistant-messages .mobile-chat-reply").last().innerText())
+    .replace(/Copy assistant message Delete assistant message/g, "").trim();
+  assert.match(chosenReply, /Logged one completion/i);
+  const fuzzyDeadline = Date.now() + 15_000;
+  let fuzzyCompletion;
+  while (Date.now() < fuzzyDeadline) {
+    fuzzyCompletion = await db.task.findFirst({ where: { userId: user.id, title: fuzzyTitle }, select: { isCompleted: true } });
+    if (fuzzyCompletion?.isCompleted) break;
+    await delay(250);
+  }
+  assert.equal(fuzzyCompletion?.isCompleted, true, "Only the explicitly selected fuzzy match is completed and persisted.");
+  browserControlChecks.push("natural task reference clarification and selected completion; PostgreSQL state verified");
 
   let localReply = await askOffline("How much time is left on my focus session?");
   assert.match(localReply, /remaining/i);

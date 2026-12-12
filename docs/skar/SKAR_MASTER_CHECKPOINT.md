@@ -9,7 +9,7 @@ Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` 
 - `6eb47d8` — additive TaskReward journal fix; applied on disposable PostgreSQL 16 upgrade and clean-install paths.
 - `0a0e1c3` — reject malformed Gemini response siblings before any tool dispatch.
 - `689bede` — resolve local “what changed?” and recommendation “why?” follow-ups against the latest local conversation turn.
-- Pending browser acceptance checkpoint — authenticated current-source chat routed a task completion locally, resolved the contextual follow-up against that latest action, and verified the persisted task row in disposable PostgreSQL 16. The test and sanitized trace are staged for the next checkpoint.
+- Pending browser acceptance checkpoint — authenticated current-source chat routed a task completion locally, resolved the contextual follow-up against that latest action, and verified the persisted task row. It also reproduced the reported natural task reference, asserted no mutation before the user chose the candidate, then verified the selected row in disposable PostgreSQL 16.
 
 ## Latest verification
 
@@ -18,6 +18,7 @@ Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` 
 - Targeted ESLint for the changed assistant/test files: pass.
 - `git diff --check`: pass.
 - `tests/skar-device-provider-browser-acceptance.mjs`: pass against the existing disposable PostgreSQL 16 container and current source (`SKAR_ACCEPTANCE_USE_WORKTREE_SOURCE=1`). This includes synthetic provider output and browser device handlers, not physical-device or live-model acceptance.
+- Browser ledger `docs/skar/DEVICE_BROWSER_ACCEPTANCE_TRACE.json` records both local assistant flows and persisted-state assertions.
 - Prior same-source milestone evidence: full suite 322/322, full lint, TypeScript, production web build and disposable PostgreSQL task-transaction integration passed. These were run before `689bede`; they are not claimed as a rerun after it.
 
 ## Consolidation decisions

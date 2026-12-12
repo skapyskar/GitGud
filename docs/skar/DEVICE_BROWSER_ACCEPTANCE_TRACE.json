@@ -1,5 +1,5 @@
 {
-  "runDate": "2026-12-12T23:42:32.524Z",
+  "runDate": "2026-12-12T23:47:30.208Z",
   "environment": {
     "app": "temporary local Next.js worktree",
     "database": "gitgud_test",
@@ -113,12 +113,13 @@
         "shuffle": false,
         "duration": 182.021224,
         "repeatMode": "all",
-        "currentTime": 4.951655
+        "currentTime": 3.883537
       }
     }
   ],
   "browserControlChecks": [
     "local task completion and latest-turn follow-up; PostgreSQL state verified",
+    "natural task reference clarification and selected completion; PostgreSQL state verified",
     "Focus remaining-time query",
     "Focus pause",
     "Focus resume",
