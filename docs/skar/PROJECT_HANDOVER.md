@@ -477,3 +477,7 @@ Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` 
 - Boundary: Realtime was simulated/disabled for browser acceptance; Supabase/OpenRouter variables are currently unset, `java` is unavailable and ADB reports no devices. Hosted Supabase, live model and physical Android remain unverified. No production data or operation used.
 - Preserve: `android/app/build.gradle`, `.env.local`, `.hallmark/`, `output/`, root `SKAR_MASTER_REPAIR.md`, and release/remote-test files remain outside this code commit.
 - Closure: source security review completed; `npm run build`, `npm run lint`, `npx tsc --noEmit --pretty false` all exited 0; full `npm test` remains 321/321 from the same source checkpoint. Retain user config edits; production actions still require explicit approval.
+
+### CI test-environment consolidation — 2026-12-13
+- Integrated the reviewed explicit PostgreSQL health check (`postgres` / `gitgud_test`) and replaced process-local date construction in the reminder workflow test with fixed instants and explicit expected UTC values. The canonical task transaction test already contains isolated Fam analytics data and scoped dependent cleanup; it was not duplicated.
+- Verification: focused reminder tests pass 5/5 in Asia/Kolkata and 5/5 each under UTC and America/Los_Angeles; `npm test` passes 321/321. This is not a new GitHub Actions run. Changes are ready for a local checkpoint; do not push or merge to main as part of this task.
