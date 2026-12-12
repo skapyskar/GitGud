@@ -119,6 +119,10 @@ Offline list/search/next/details/title-follow-up replies now carry a bounded ref
 
 Evidence: focused in-memory IndexedDB suite passed 16/16, including successful ordinal selection and no writes for account mismatch, stale version and expiry. `tests/browser-sync.integration.mjs` exited 0 in Chromium against the disposable PostgreSQL 16 database, including the actual chat UI follow-up and queued-state assertions. These are deterministic/browser typed-input results; no acoustic, physical-device or live-model behavior is claimed. Full regression passed 316/316; TypeScript, lint and diff-check passed. Code checkpoint: `5a211db`.
 
+## Latest continuation — grounded server reads and recovery — 2026-12-13
+
+Additional reviewed checkpoints: `d642892` for account-scoped natural-language task search, workflow/receipt classification shared with the capability action list, reminder create receipt/idempotency and reliable task-transaction fixture cleanup; `f1e5bc3` for contextual preference correction/removal. `tests/reminder-chat.integration.mjs` and `tests/memory-route.integration.mjs` both passed on disposable PostgreSQL. The earlier task transaction integration passed with the CI Fam cleanup, provider task resolution and habit occurrence receipt assertions. No live provider, hosted Realtime or production rows were used. Current complete automated suite remains 316/316 with TypeScript/lint clean for the tested snapshot.
+
 ## Latest continuation — task-name mutation contract and acceptance — 2026-12-13
 - Added the exact screenshot utterance and reported reply to `SKAR_DIAGNOSTIC_LEDGER.md`. The exact failure is source-traced only at the general routing/provider contract; the user's production account/session was not available.
 - Provider instructions now require a search by meaningful task-name terms before any title-referenced task mutation, a unique eligible result ID, and clarification for ambiguity. `latestTaskSearchIds` continues to reject writes when the result set is empty, ambiguous, or mismatched.
