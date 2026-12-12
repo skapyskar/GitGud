@@ -193,3 +193,8 @@ Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43
 - Fix/checkpoint: `0a0e1c3` centralizes strict Gemini parsing in the existing provider-reply layer and rejects the whole response before dispatch on malformed candidates/parts/calls. This was selectively extracted from the dirty provider-security worktree; the broad candidate remains unmerged.
 - Verification: red-before/green-after disposable PostgreSQL task-transaction reproduction; parser suite 4/4; full `npm test` 322/322; lint, TypeScript and `npm run build` passed. Synthetic provider only.
 - Remaining acceptance gates: current shell has no provider or Supabase Realtime configuration; no JDK or attached Android device; physical, live-model, hosted Realtime and production signing/deployment evidence is still absent. The original specification is not complete.
+
+## Local conversational follow-up grounding — 2026-12-13
+- The canonical router already had bounded account-scoped local task references and the earlier Phase C route guards. A gap remained: follow-ups about the latest local response looked only at older server workflow messages or narrow exact phrases.
+- Added bounded local follow-up intent classification and retained the latest local response/action summary in existing conversation state. “What changed?” resolves to that local turn before older server history; recommendation “why” questions reuse the existing local reason. A local read reply is described as non-mutating.
+- Evidence: local-language suite 40/40, TypeScript and targeted ESLint pass. Browser UI and physical speech were not exercised.

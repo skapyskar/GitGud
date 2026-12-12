@@ -487,3 +487,7 @@ Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` 
 - Checkpoint `0a0e1c3` adds strict full-envelope/part parsing and blocks all calls if any sibling part is malformed. The test first reproduced the unsafe path, then passed through the real dispatcher against disposable PostgreSQL with no task persisted.
 - Verification: parser test file 4/4; task transaction integration passed; full suite 322/322; lint, TypeScript and Next.js production build passed. These use synthetic provider fixtures, not live Gemini.
 - Do not merge the broader dirty provider candidate: it remains unintegrated. Physical Android, hosted Realtime, live model and production release gates remain open.
+
+### Latest local dialogue follow-ups — 2026-12-13
+- “What changed in your previous response?” resolves to the latest local turn before any older online workflow. “Why did you recommend that task?” reuses the retained local recommendation reason.
+- Verification: `node --test tests/assistant-local-language.test.mjs` 40/40; TypeScript and targeted ESLint passed. Browser UI and acoustic voice were not exercised. Continue at `repair/skar-master-repair`; preserve untracked credentials and local artifacts.

@@ -28,6 +28,28 @@ export type LocalInterpretation = {
   clauses: Array<{ text: string; action: LocalCommand | null; entities: string[]; constraints: string[]; executable: boolean }>;
 };
 
+export type LocalFollowUpIntent = "what-changed" | "why-recommendation" | null;
+
+/** Classify short follow-ups against the immediately preceding local turn. */
+export function classifyLocalFollowUp(value: string): LocalFollowUpIntent {
+  const text = value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const asksWhy = /\bwhy\b/.test(text) &&
+    (/\b(?:recommend(?:ed|ation)?|suggest(?:ed|ion)?|choose|chose|pick|picked)\b/.test(text) ||
+      /^why (?:that|this) (?:one|task|option)$/.test(text));
+  if (asksWhy) return "why-recommendation";
+  const asksWhatChanged = /\bwhat\b/.test(text) &&
+    /\b(?:change|changed|changes|update|updated|updates|do|did|happen|saved?)\b/.test(text) &&
+    (/\b(?:you|just|previous|previously|last|reply|response|earlier)\b/.test(text) ||
+      /^what changed$/.test(text));
+  return asksWhatChanged ? "what-changed" : null;
+}
+
+export function formatLocalChangeFollowUp(lastLocalAction?: string, lastLocalResponse?: string): string | null {
+  if (lastLocalAction) return `My last local action was: ${lastLocalAction}`;
+  if (lastLocalResponse) return `My previous local reply was: ${lastLocalResponse}`;
+  return null;
+}
+
 export type LocalTaskMetadataChange = { taskId: string; expectedVersion: number; title?: string; tier?: "S" | "A" | "B" | "C" };
 
 /** Resolve every metadata clause to a unique cached task before any local mutation is queued. */

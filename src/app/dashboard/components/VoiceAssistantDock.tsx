@@ -18,7 +18,7 @@ import { parseFocusCommand } from "@/lib/assistant/focusCommands";
 import { parseFocusAudioCommand } from "@/lib/assistant/compoundCommands";
 import { androidWake, finishCurrentListening, isSpeechRecognitionSupported, pauseSpeaking, resumeSpeaking, speakText, startListening, stopSpeaking, type VoiceState } from "@/lib/voice/speech";
 import { getWakeSessionNonce } from "@/lib/voice/wakeSessionNonce";
-import { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
+import { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
 import { parseAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { parseHabitReminderWorkflow, type HabitReminderWorkflowDraft } from "@/lib/assistant/habitReminderWorkflow";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
@@ -945,6 +945,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     setFollowUp(enabled);
   }
   const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; references?: LocalReferences; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
+    lastLocalAction?: string;
+    lastLocalResponse?: string;
     moveTarget?: string; offer?: FollowUpOffer; reason?: string }>({});
   const wakeAvailable = embedded && androidWake.supported();
   const rearmWake = useEffectEvent(() => {
@@ -1620,11 +1622,19 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         return;
       }
       const asksPreviousOutcome = /^(?:did that happen|did it happen|did you do that|was that saved|did it save|did it go through)$/.test(lower);
-      const asksWhatChanged = /^(?:what exactly did you change|what did you change|what exactly changed|what changes did you make)$/.test(lower);
-      const targetOperation = (asksPreviousOutcome || asksWhatChanged)
+      const localFollowUp = classifyLocalFollowUp(trimmed);
+      const asksWhatChanged = localFollowUp === "what-changed";
+      const localChangeAnswer = asksWhatChanged ? formatLocalChangeFollowUp(
+        conversation.current.lastLocalAction, conversation.current.lastLocalResponse) : null;
+      const targetOperation = (asksPreviousOutcome || (asksWhatChanged && !localChangeAnswer))
         ? [...messages].reverse().find(message => message.role === "assistant" && message.requestId &&
           (asksWhatChanged ? message.approvals?.some(action => action.applied) || ["COMMITTED", "COMPLETED", "PARTIALLY_COMMITTED"].includes(message.workflowStatus ?? "")
             : message.outcomeUnknown)) : undefined;
+      if (localChangeAnswer) {
+        setMessages(prev => [...prev, { role: "assistant", text: localChangeAnswer }]);
+        speakReply(localChangeAnswer, spoken);
+        return;
+      }
       const uncertainRequest = targetOperation;
       if (uncertainRequest?.requestId) {
         const [actions, workflow] = await Promise.all([
@@ -1770,7 +1780,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         ? { showWallpaper: appearanceCommand.enabled } : { animateCharacters: appearanceCommand.enabled });
       const deviceReply = runParsedLocalControl && !command && (themeReply || appearanceReply || (destination ? onNavigate?.(destination) : null)) ||
         (runParsedLocalControl && !command && await runLocal?.(lower));
-      const explanation = /^(?:why|why that one|how did you pick that)$/.test(lower) ? context.reason : undefined;
+      const explanation = localFollowUp === "why-recommendation" ? context.reason : undefined;
       if (timetableRequest && !onlineAI) {
         setMessages(prev => [...prev, { role: "assistant", text: "Turn on online AI to interpret a timetable." }]);
         setInput(trimmed);
@@ -1811,6 +1821,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           moveTarget: askForMoveDayLocally ? moveTarget || undefined : undefined,
           offer: reply.offer,
           reason: reply.reason,
+          lastLocalResponse: reply.text,
+          lastLocalAction: localTaskReply && command && (command.kind === "compound" ||
+            ["create", "complete", "undo", "delete", "move", "repeat", "skipOccurrence", "restoreOccurrence", "rename", "prioritize"].includes(command.kind))
+            ? localTaskReply.text : undefined,
         };
         setMessages(prev => [...prev, { role: "assistant", ...reply }]);
         speakReply(reply.text, spoken, !reply.deleteProposal && !deviceReply);

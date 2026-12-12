@@ -14,10 +14,24 @@ registerHooks({
   },
 });
 
-const { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseThemeCommand, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, taskReference } = await import("../src/lib/assistant/localCommands.ts");
+const { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseThemeCommand, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, taskReference } = await import("../src/lib/assistant/localCommands.ts");
 const { formatPendingSyncSummary } = await import("../src/lib/assistant/syncStatus.ts");
 const { findOfflineTaskTitleCandidates, formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } = await import("../src/lib/assistant/localTaskSearch.ts");
 const themes = JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../src/app/components/themes.json", import.meta.url), "utf8"));
+
+test("local conversational follow-ups resolve previous action and recommendation references", () => {
+  for (const question of ["What exactly did you change in your previous response?", "What did you just update?", "What changed?"]) {
+    assert.equal(classifyLocalFollowUp(question), "what-changed", question);
+  }
+  for (const question of ["Explain why you recommended that task", "Why did you suggest this one?", "Why that task?"]) {
+    assert.equal(classifyLocalFollowUp(question), "why-recommendation", question);
+  }
+  assert.equal(classifyLocalFollowUp("What tasks are due tomorrow?"), null);
+  assert.equal(classifyLocalFollowUp("Don't change the task"), null);
+  assert.equal(formatLocalChangeFollowUp("Marked Compiler revision complete."), "My last local action was: Marked Compiler revision complete.");
+  assert.equal(formatLocalChangeFollowUp(undefined, "I found three tasks."), "My previous local reply was: I found three tasks.");
+  assert.equal(formatLocalChangeFollowUp(undefined, undefined), null);
+});
 
 test("offline commands recognize common natural variants without changing their intent", () => {
   assert.deepEqual(parseLocalCommand("Skar, what's on my plate today?"), { kind: "list", list: "today" });
