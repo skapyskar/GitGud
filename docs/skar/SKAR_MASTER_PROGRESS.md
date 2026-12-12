@@ -121,6 +121,8 @@ The supplied “Mark my software engineering task done” incident now has both 
 
 Next executable action: review remaining root source changes by acceptance-critical slice and add only reproducible fixes; do not rerun unchanged full suites. At the next relevant checkpoint, run the focused regression, then one full closure suite. Preserve synthetic/live/browser/device evidence boundaries and request approval before any production operation or publication.
 
+Closure check since that checkpoint: `npm run build` exited 0 on Next.js 16.1.0, compiled, typechecked and generated 43 static pages/routes. It emitted Node `module.register()` deprecation warnings, not build failures. No source changed during the build; the existing user-owned `android/app/build.gradle` edit remains untouched.
+
 ## Latest continuation — versioned offline task references — 2026-12-13
 
 Offline list/search/next/details/title-follow-up replies now carry a bounded reference set with account ID, five-minute expiry, task ID, title and version. Ordinal/current task actions resolve only against that set and recheck the current cached row's title/version before writing; a stale, expired or cross-account reference fails closed. New unrelated local/domain turns clear the reference set, and account changes clear the dock conversation before processing. The typed browser acceptance now searches two unique seeded tasks and says “Mark the second one done”; it asserts exactly one corresponding local projection and outbox row changed.
