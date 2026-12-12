@@ -12,8 +12,10 @@ import { completeTask, createAndUpdateTasks, createTask, createTasks, deleteTask
 
 export type DeleteProposal = { taskId: string; title: string; version: number; expiresAt: number };
 export type TaskChoice = { taskId: string; title: string; label: string; version: number };
+export type LocalReferences = { userId: string; expiresAt: number; results: Array<{ taskId: string; title: string; version: number }> };
 export type FollowUpOffer = { label: string; command: LocalCommand };
 type Reply = { text: string; deleteProposal?: DeleteProposal; taskId?: string; taskIds?: string[]; choices?: TaskChoice[]; command?: TaskCommand;
+  references?: LocalReferences;
   needsOnlineResolution?: boolean;
   offer?: FollowUpOffer; reason?: string };
 type TaskRecord = Record<string, unknown> & { id: string; title: string; version: number; venue?: unknown; plannedStartTime?: unknown; plannedEndTime?: unknown };
@@ -38,7 +40,13 @@ function dueTime(value: unknown) {
 
 const reviewSync = "The change needs attention. Open the sync indicator to review it.";
 
-export async function runLocalTaskCommand(userId: string, command: LocalCommand, selectedId?: string, choice?: TaskChoice): Promise<Reply> {
+function referencesFor(userId: string, tasks: TaskRecord[]): LocalReferences {
+  return { userId, expiresAt: Date.now() + 5 * 60_000,
+    results: tasks.slice(0, 8).map(task => ({ taskId: task.id, title: task.title, version: task.version })) };
+}
+
+export async function runLocalTaskCommand(userId: string, command: LocalCommand, selectedId?: string, choice?: TaskChoice,
+  references?: LocalReferences): Promise<Reply> {
   if (command.kind === "greet") return { text: "Hey! Want to see what’s on your plate today?",
     offer: { label: "Show tasks for today", command: { kind: "list", list: "today" } } };
   if (command.kind === "thanks") return { text: "Anytime. I’m here if you want to tackle the next thing." };
@@ -90,7 +98,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     const { task, reason: reasonCode } = recommendation;
     const reason = reasonCode === "overdue" ? "It’s overdue" : reasonCode === "scheduled-today" ? "It’s scheduled for today" :
       reasonCode === "upcoming" ? "It’s your next scheduled task" : "Your next task is in the backlog";
-    return { text: `I’d start with “${task.title}”. ${reason}.`, taskId: task.id,
+    return { text: `I’d start with “${task.title}”. ${reason}.`, taskId: task.id, references: referencesFor(userId, [task]),
       reason: `I considered its schedule, deadline and priority. “${task.title}” came out on top.` };
   }
   if (command.kind === "list") {
@@ -125,7 +133,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (matches.length > names.length) names.push(`Plus ${matches.length - names.length} more in Tasks.`);
     const intro = dayLabel ? `You have ${matches.length} open ${matches.length === 1 ? "task" : "tasks"} for ${dayLabel}.` :
       matches.length === 1 ? "There’s one open task." : `You have ${matches.length} open tasks.`;
-    return { text: [intro, ...names].join("\n"), taskIds: visibleMatches.map(task => task.id),
+    return { text: [intro, ...names].join("\n"), taskIds: visibleMatches.map(task => task.id), references: referencesFor(userId, visibleMatches),
       ...(matches.length === 1 && { taskId: matches[0].id }) };
   }
   if (command.kind === "search") {
@@ -144,7 +152,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (result.total > rows.length) rows.push(`Plus ${result.total - rows.length} more. Narrow your search to see fewer matches.`);
     const statusLabel = command.status === "completed" ? "completed" : command.status === "all" ? "total" : "open";
     return { text: [`Found ${result.total} ${statusLabel} ${result.total === 1 ? "task" : "tasks"}${command.sortBy ? `, sorted by ${command.sortBy}` : ""}.`, ...rows].join("\n"),
-      taskIds: result.matches.flatMap(task => typeof task.id === "string" ? [task.id] : []) };
+      taskIds: result.matches.flatMap(task => typeof task.id === "string" ? [task.id] : []),
+      references: referencesFor(userId, result.matches) };
   }
   if (command.kind === "create") {
     const fields = command.list === "backlog" ? { type: "BACKLOG" } :
@@ -212,11 +221,29 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   }
   if (!("target" in command)) return { text: COMMAND_HELP };
   const target = normalized(command.target);
-  const useSelection = taskReference(target) === "current";
+  const reference = taskReference(target);
+  const useSelection = reference === "current" || typeof reference === "number";
+  let referencedTaskId: string | undefined;
+  if (reference !== null && !choice) {
+    if (references && (references.userId !== userId || Date.now() >= references.expiresAt)) {
+      return { text: "That task reference expired. Ask me to list the tasks again before changing anything." };
+    }
+    const referenced = typeof reference === "number" ? references?.results[reference] :
+      reference === "current" && references?.results.length === 1 ? references.results[0] : undefined;
+    if (referenced) {
+      const current = tasks.find(task => task.id === referenced.taskId);
+      if (!current || current.version !== referenced.version || current.title !== referenced.title) {
+        return { text: "That task changed since I listed it. Ask me to list the tasks again before changing anything." };
+      }
+      referencedTaskId = current.id;
+    } else if (typeof reference === "number" || !selectedId) {
+      return { text: "Which task do you mean? Ask me to list the tasks again, then choose one." };
+    }
+  }
   const progressCommand = command.kind === "complete" || command.kind === "undo";
   const eligible = progressCommand ? activeTasks : tasks;
   const matches = choice ? tasks.filter(task => task.id === choice.taskId && task.version === choice.version) :
-    useSelection ? tasks.filter(task => task.id === selectedId) : eligible.filter(task => normalized(task.title) === target);
+    useSelection ? tasks.filter(task => task.id === (referencedTaskId ?? selectedId)) : eligible.filter(task => normalized(task.title) === target);
   if (choice && matches.length === 0) return { text: "That task changed while we were talking. Ask me again and I’ll check the latest version." };
   if (!useSelection && !choice && matches.length !== 1) {
     const candidates = matches.length ? matches : findOfflineTaskTitleCandidates(eligible, target);
@@ -239,7 +266,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   if (progressCommand && task.type === "WEEKLY") {
     task = tasks.find(row => row.templateId === task.id && dateKey(row.scheduledDate) === today) ?? task;
   }
-  if (command.kind === "details") return { text: formatOfflineTaskDetails(task), taskId: task.id };
+  if (command.kind === "details") return { text: formatOfflineTaskDetails(task), taskId: task.id, references: referencesFor(userId, [task]) };
   if (command.kind === "delete") {
     return { text: `Delete “${task.title}”? Completed progress and its rewards may be removed.`, deleteProposal: {
       taskId: task.id, title: task.title, version: task.version, expiresAt: Date.now() + 5 * 60_000,
@@ -318,7 +345,8 @@ export async function runLocalTaskTitleFollowUp(userId: string, taskIds: string[
   const requestedIds = new Set(taskIds.filter(id => typeof id === "string").slice(0, 20));
   const tasks = snapshot.tasks.filter(isTask).filter(task => requestedIds.has(task.id));
   if (!tasks.length) return { text: "Those tasks aren’t in the current task list. Sync your tasks and ask again." };
-  return { text: `Their titles are:\n${tasks.map(task => `• ${task.title}`).join("\n")}`, taskIds: tasks.map(task => task.id) };
+  return { text: `Their titles are:\n${tasks.map(task => `• ${task.title}`).join("\n")}`, taskIds: tasks.map(task => task.id),
+    references: referencesFor(userId, tasks) };
 }
 
 export async function approveLocalDelete(userId: string, proposal: DeleteProposal): Promise<string> {

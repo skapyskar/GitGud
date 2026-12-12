@@ -1,6 +1,6 @@
 # Skar master repair progress — named checkout
 
-Updated 2026-12-12. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `dev/skar-2.0-checkpoints` at baseline `97f003e`. It is not a completion declaration.
+Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `repair/skar-master-repair`, currently based at `d93143c`. It is not a completion declaration.
 
 ## Checkout preservation
 
@@ -112,6 +112,12 @@ The test fixture was corrected to assert explicit queued-to-sync language, suppl
 The single-PCM child worktree candidate was inspected but not imported: it replaces the current Android `SpeechRecognizer` path with an app-owned Vosk `AudioRecord` loop and still has no acoustic echo cancellation or hardware evidence. This host has `adb` but no attached device and no Java executable; safe native behavior cannot be compiled or physically validated here. The candidate remains isolated and untouched.
 
 Next action: inspect and selectively integrate only compatible provider/local-reference/workflow worktree changes, starting from the current branch's source and passing tests. Keep live-model, hardware, hosted Realtime and production approval gates separate.
+
+## Latest continuation — versioned offline task references — 2026-12-13
+
+Offline list/search/next/details/title-follow-up replies now carry a bounded reference set with account ID, five-minute expiry, task ID, title and version. Ordinal/current task actions resolve only against that set and recheck the current cached row's title/version before writing; a stale, expired or cross-account reference fails closed. New unrelated local/domain turns clear the reference set, and account changes clear the dock conversation before processing. The typed browser acceptance now searches two unique seeded tasks and says “Mark the second one done”; it asserts exactly one corresponding local projection and outbox row changed.
+
+Evidence: focused in-memory IndexedDB suite passed 16/16, including successful ordinal selection and no writes for account mismatch, stale version and expiry. `tests/browser-sync.integration.mjs` exited 0 in Chromium against the disposable PostgreSQL 16 database, including the actual chat UI follow-up and queued-state assertions. These are deterministic/browser typed-input results; no acoustic, physical-device or live-model behavior is claimed. Full regression/typecheck/lint are pending at the next milestone boundary. Latest canonical code checkpoint remains `d93143c`; this slice is not yet committed.
 
 ## Latest continuation — task-name mutation contract and acceptance — 2026-12-13
 - Added the exact screenshot utterance and reported reply to `SKAR_DIAGNOSTIC_LEDGER.md`. The exact failure is source-traced only at the general routing/provider contract; the user's production account/session was not available.

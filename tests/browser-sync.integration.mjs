@@ -239,6 +239,16 @@ try {
   } });
   assert.equal(fuzzyTaskResponse.status(), 200);
   const fuzzyTaskId = (await fuzzyTaskResponse.json()).task.id;
+  const ordinalToken = `ordinal${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+  const ordinalIds = [];
+  for (const suffix of ["alpha", "beta"]) {
+    const response = await web.request.post("/api/tasks/create", { headers, data: {
+      title: `${ordinalToken} ${suffix}`, type: "DAILY", tier: "B", frequency: 1, scheduledDate: new Date().toISOString(),
+    } });
+    assert.equal(response.status(), 200);
+    ordinalIds.push((await response.json()).task.id);
+  }
+  await sync();
 
   const assistant = await web.newPage();
   await assistant.setViewportSize({ width: 360, height: 740 });
@@ -296,6 +306,23 @@ try {
     }), [userId, fuzzyTaskId]);
     assert.equal(afterTaskConfirmation.task?.completedFrequency, 1);
     assert.equal(afterTaskConfirmation.pending.length, 1);
+    await assistant.getByRole("textbox", { name: "Assistant command" }).fill(`Find tasks about ${ordinalToken}`);
+    await assistant.getByRole("textbox", { name: "Assistant command" }).press("Enter");
+    await assistant.getByText(/Found 2 open tasks\./).waitFor();
+    await assistant.getByRole("textbox", { name: "Assistant command" }).fill("Mark the second one done");
+    await assistant.getByRole("textbox", { name: "Assistant command" }).press("Enter");
+    await assistant.getByText(/Logged one completion for “.*”\. It’s saved on this device and queued to sync\./).waitFor();
+    const ordinalOutcome = await assistant.evaluate(async ([uid, ids]) => {
+      const snapshot = await window.sync.getOfflineSnapshot(uid);
+      const outbox = await window.db.getOutbox(uid);
+      return {
+        completed: snapshot.tasks.filter(row => ids.includes(row.id) && row.completedFrequency === 1).map(row => row.id),
+        pending: outbox.filter(row => ids.includes(row.entityId)).map(row => row.entityId),
+      };
+    }, [userId, ordinalIds]);
+    assert.equal(ordinalOutcome.completed.length, 1);
+    assert.equal(ordinalOutcome.pending.length, 1);
+    assert.ok(ordinalIds.includes(ordinalOutcome.completed[0]));
     await assistant.evaluate(() => {
       const transcripts = ["aaaaa", "Show my", "progress"];
       let replies = 0;

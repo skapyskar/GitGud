@@ -22,7 +22,7 @@ import { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest
 import { parseAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { parseHabitReminderWorkflow, type HabitReminderWorkflowDraft } from "@/lib/assistant/habitReminderWorkflow";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
-import { approveLocalDelete, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type TaskChoice } from "./localAssistant";
+import { approveLocalDelete, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type LocalReferences, type TaskChoice } from "./localAssistant";
 import OpenRouterSettings from "./OpenRouterSettings";
 import { runAssistantWorkflowWithDeviceActions, runRoutineWithDeviceActions } from "@/lib/assistant/routineDeviceClient";
 import { habitWeekdayLabel, weekdayOrder } from "@/lib/dates";
@@ -887,7 +887,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
     setFollowUp(enabled);
   }
-  const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
+  const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; references?: LocalReferences; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
     moveTarget?: string; offer?: FollowUpOffer; reason?: string }>({});
   const wakeAvailable = embedded && androidWake.supported();
   const rearmWake = useEffectEvent(() => {
@@ -1453,10 +1453,12 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       const phrase = normalizeUtterance(trimmed);
       const lower = phrase.toLowerCase();
       if (conversation.current.accountId !== userId) conversation.current = { accountId: userId };
-      if (!isContextualTaskTitleQuery(phrase)) {
+      const localInterpretation = interpretLocalRequest(trimmed);
+      const referencesTaskResult = localInterpretation.actions.some(action => "target" in action && taskReference(action.target) !== null);
+      if (!isContextualTaskTitleQuery(phrase) && !referencesTaskResult) {
         // A task list only anchors the next immediate referential follow-up.
         // New topics must not keep old task IDs alive as implicit context.
-        conversation.current = { ...conversation.current, taskIds: undefined };
+        conversation.current = { ...conversation.current, taskIds: undefined, references: undefined };
       }
       const pendingRoutineDraft = [...messages].reverse().find(message => message.role === "assistant" &&
         message.routineDraft && !message.routineDraft.saved && !message.routineDraft.cancelled);
@@ -1643,7 +1645,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       const context = conversation.current;
       if (context.taskIds?.length && isContextualTaskTitleQuery(phrase)) {
         const reply = await runLocalTaskTitleFollowUp(userId, context.taskIds);
-        conversation.current = { accountId: userId, taskIds: reply.taskIds };
+        conversation.current = { accountId: userId, taskIds: reply.taskIds, references: reply.references };
         setMessages(previous => [...previous, { role: "assistant", ...reply }]);
         speakReply(reply.text, spoken, false);
         busy.current = false;
@@ -1655,7 +1657,6 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       const candidate = buttonChoice ? context.choices?.find(item => item === buttonChoice) :
         typeof reference === "number" ? context.choices?.[reference] :
         affirmative && context.choices?.length === 1 ? context.choices[0] : undefined;
-      const localInterpretation = interpretLocalRequest(trimmed);
       const interpretedCommand: LocalCommand | null = localInterpretation.intent === "unresolved" ? null :
         localInterpretation.actions.length === 1 ? localInterpretation.actions[0] :
         localInterpretation.actions.length > 1 ? { kind: "compound", actions: localInterpretation.actions as Extract<LocalCommand, { kind: "compound" }>["actions"] } : null;
@@ -1723,7 +1724,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         const localTaskReply = !explanation && !deviceReply && runTaskCommandLocally && command ?
           await runLocalTaskCommand(userId, command,
             "target" in command && /^this\b/i.test(command.target) ? selectedTask?.id ?? context.taskId : context.taskId ?? selectedTask?.id,
-            candidate) : undefined;
+            candidate, context.references) : undefined;
         if (localTaskReply?.needsOnlineResolution && onlineAI) {
           // A no-match in IndexedDB is not authoritative: the local snapshot may
           // be incomplete. Let the existing server tool path resolve the task;
@@ -1746,6 +1747,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           // list, status, or unrelated answer.
           taskId: reply.taskId ?? (askForMoveDayLocally ? context.taskId ?? selectedTask?.id : undefined),
           taskIds: reply.taskIds ?? (reply.taskId ? [reply.taskId] : undefined),
+          references: reply.references ?? (askForMoveDayLocally ? context.references : undefined),
           recentList: command?.kind === "list",
           request: reply.command,
           choices: reply.choices,

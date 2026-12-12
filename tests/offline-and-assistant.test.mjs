@@ -190,6 +190,48 @@ test("task-title follow-up is grounded in the immediately preceding local list I
   await dbMod.clearAccountData(userId);
 });
 
+test("local ordinal task references are account-scoped, expiring, and version-checked", async () => {
+  const userId = "ordinal_task_reference_user";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "ordinal-first", title: "Compiler review", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+    { id: "ordinal-second", title: "Software Engineering Lab", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+  const list = await localAssistant.runLocalTaskCommand(userId, { kind: "list", list: "today" });
+  assert.equal(list.references.userId, userId);
+  const ordinal = localCommands.parseLocalCommand("Mark the second one done");
+  assert.deepEqual(ordinal, { kind: "complete", target: "the second one" });
+
+  const completed = await localAssistant.runLocalTaskCommand(userId, ordinal, undefined, undefined, list.references);
+  assert.match(completed.text, /Software Engineering Lab/);
+  assert.equal((await dbMod.getOutbox(userId)).filter(item => item.entityId === "ordinal-second").length, 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "ordinal-first").completedFrequency ?? 0, 0);
+
+  const beforeRejectedReferences = await dbMod.getOutbox(userId);
+  const wrongAccount = { ...list.references, userId: "another_account" };
+  const crossAccount = await localAssistant.runLocalTaskCommand(userId, ordinal, undefined, undefined, wrongAccount);
+  assert.match(crossAccount.text, /expired|which task/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, beforeRejectedReferences.length);
+
+  assert.ok(await taskApi.updateTask({ taskId: "ordinal-first", expectedVersion: 1, title: "Compiler review revised" }));
+  const staleOrdinal = localCommands.parseLocalCommand("Mark the first one done");
+  const stale = await localAssistant.runLocalTaskCommand(userId, staleOrdinal, undefined, undefined, list.references);
+  assert.match(stale.text, /changed/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, beforeRejectedReferences.length + 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "ordinal-first").completedFrequency ?? 0, 0);
+
+  const beforeExpired = await dbMod.getOutbox(userId);
+  const expired = { ...list.references, expiresAt: Date.now() - 1 };
+  const rejected = await localAssistant.runLocalTaskCommand(userId, staleOrdinal, undefined, undefined, expired);
+  assert.match(rejected.text, /expired/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, beforeExpired.length);
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
 test("offline enqueue persists task locally, survives simulated restart, and clears on account logout", async () => {
   const userA = "user_a";
   const userB = "user_b";
