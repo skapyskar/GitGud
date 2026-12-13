@@ -84,3 +84,9 @@ The latest local source, browser, database, web-test and build work is checkpoin
 - Verification: `node --test tests/offline-and-assistant.test.mjs tests/assistant-local-language.test.mjs` passed 63/63; full Node suite 333/333; TypeScript, full ESLint, browser script syntax and whitespace checks pass. Authenticated headless-browser + isolated PostgreSQL acceptance passed for post-sync server task insertion → `search_tasks` → “Mark the one you just found done” → re-search and completion of the returned ID. Trace: `DEVICE_BROWSER_ACCEPTANCE_TRACE.json`.
 - Current-source production build passed; 43 static pages generated. Source/test/acceptance checkpoint: `ec43ea4`.
 - Browser evidence uses a synthetic provider, speech transcript and Playwright connection-status stub; actual authenticated chat/API, executor and database paths ran. Live model, hosted Realtime, physical Android/JDK and production release remain unverified/blocked. Continue the master specification without reopening completed audits.
+
+## Performance evidence ledger — 2026-12-13
+
+- Added `SKAR_PERFORMANCE_REPORT.md` to satisfy the master deliverable using only retained measurements. It records the isolated wake-candidate clip counts (20/24 positive, 5/96 false positives), explains why browser effect durations are not latency, and marks unmeasured response, sync, and resource metrics as open.
+- No performance test or device run was added in this documentation checkpoint. The 333-test suite/build results remain source checkpoint evidence; they are not performance measurements.
+- Next: resume the first acceptance-critical implementation or deterministic integration gap. Do not rerun unchanged closure checks. External live-provider, hosted Realtime, physical Android/JDK and production-approval gates remain as documented.

@@ -517,3 +517,7 @@ Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` 
 - Evidence scope: local authenticated UI/API and PostgreSQL with a synthetic provider endpoint, synthetic speech and Playwright-stubbed provider-connection availability. Not live-model, Android, physical speech, hosted Realtime or production-account verification.
 - Closure: `npm test` 333/333, `npx tsc --noEmit --pretty false`, `npm run lint -- --quiet`, browser script syntax checks, and `npm run build` pass; 43 static pages generated.
 - Continue from `repair/skar-master-repair`. Preserve the uncommitted Android Gradle edit, `.env.local`, `.hallmark/`, `output/`, master prompt, and release/remote-test artifacts. No production, hosted Realtime, live-model, or physical-device evidence was added.
+
+## Master performance evidence — 2026-12-13
+
+See `SKAR_PERFORMANCE_REPORT.md` for the current measurement inventory and exact open metrics. The retained browser trace records state/effects but no response timestamps; the Focus duration is not execution latency. No live-model, hosted Realtime, physical Android, battery, memory or latency result is inferred from the passing test/build checks.
