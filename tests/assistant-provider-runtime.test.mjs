@@ -95,6 +95,11 @@ test("provider write tools are scoped to the requested action", async () => {
   assert.ok(reopenTools.includes("uncomplete_task"));
   assert.ok(!reopenTools.includes("complete_task"));
 
+  await runAssistantTurn("account", "Mark the one you just found done, then pause my music", scene,
+    [{ role: "user", content: "Search for my server-only compiler review task" }, { role: "assistant", content: "I found it." }], personal);
+  assert.ok(body.tools.some(tool => tool.function.name === "complete_task"),
+    "A contextual task reference exposes completion intent while execution still resolves the entity safely.");
+
   globalThis.fetch = async () => completion({ tool_calls: [toolCall("control_music", { channel: "music", action: "pause" })] });
   const negatedDeviceAction = await runAssistantTurn("account", "Don't pause my music, but play the next song", scene, [], personal);
   const negatedPauseResult = negatedDeviceAction.toolResults.find(result => result.tool === "control_music");

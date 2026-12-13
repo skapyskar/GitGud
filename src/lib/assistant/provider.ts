@@ -140,6 +140,7 @@ const DEVICE_OPERATION = /\b(?:start|begin|run|pause|resume|stop|play|select|ski
 
 const REQUEST_CLAUSE_SPLIT = /\b(?:and then|then|but|instead|however|also|and)\b|[;.!?]+/i;
 const ACTION_NEGATION = /\b(?:do not|don't|never|avoid|without|no changes|just show|only show|just list|only list|read only)\b/i;
+const TASK_TARGET_REFERENCE = /\b(?:task|tasks|quest|quests|habit|habits|backlog|todo|to-do|priority|priorities|it|that one|the one|those|one you found|previous one|previous task)\b/i;
 
 function positiveRequestClauses(message: string) {
   return message.split(REQUEST_CLAUSE_SPLIT)
@@ -161,7 +162,8 @@ function requestSupportsWriteTool(tool: string, clause: string) {
   };
   if (!intentByTool[tool]?.test(clause)) return false;
   if (["create_task", "update_task", "preview_bulk_move", "delete_task", "complete_task", "uncomplete_task", "set_habit_occurrence"].includes(tool) &&
-      !/\b(?:task|tasks|quest|quests|habit|habits|backlog|todo|to-do|priority|priorities)\b/i.test(clause)) return false;
+      !TASK_TARGET_REFERENCE.test(clause)) return false;
+  if (tool === "create_task" && !/\b(?:task|tasks|quest|quests|habit|habits|backlog|todo|to-do)\b/i.test(clause)) return false;
   if (tool === "complete_task" && intentByTool.uncomplete_task.test(clause)) return false;
   return true;
 }
