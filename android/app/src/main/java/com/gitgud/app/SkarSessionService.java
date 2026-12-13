@@ -23,8 +23,9 @@ public final class SkarSessionService extends VoiceInteractionSessionService {
                     return;
                 }
                 Intent launch = new Intent(getContext(), MainActivity.class);
-                String token = input == null ? null : input.getString(GitGudWakeService.WAKE_TOKEN);
-                if (token != null) launch.putExtra(GitGudWakeService.WAKE_TOKEN, token);
+                if (input != null && input.containsKey(GitGudWakeService.WAKE_TOKEN)) {
+                    launch.putExtras(input);
+                }
                 try {
                     startAssistantActivity(launch);
                 } catch (RuntimeException error) {

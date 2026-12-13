@@ -33,7 +33,16 @@ import org.vosk.android.SpeechService;
 public final class GitGudWakeService extends Service implements RecognitionListener {
     static final String STOP = "com.gitgud.app.STOP_WAKE";
     static final String WAKE_TOKEN = "gitgud.wakeToken";
+    static final String WAKE_CORRELATION_ID = "gitgud.wakeCorrelationId";
+    static final String WAKE_COMMAND = "gitgud.wakeCommand";
+    static final String WAKE_CONFIDENCE = "gitgud.wakeConfidence";
+    static final String WAKE_HAS_CONFIDENCE = "gitgud.wakeHasConfidence";
+    static final String WAKE_OWNER_SCOPE = "gitgud.wakeOwnerScope";
+    static final String WAKE_EXPIRES_AT = "gitgud.wakeExpiresAt";
     private static final String LISTEN_CHANNEL = "gitgud-wake-listening";
+    private static final String ACKNOWLEDGED_WAKE_ID = "wakeAcknowledgedEventId";
+    private static final String ACKNOWLEDGED_WAKE_SCOPE = "wakeAcknowledgedEventScope";
+    private static final String ACKNOWLEDGED_WAKE_EXPIRES = "wakeAcknowledgedEventExpires";
     private static final int LISTEN_NOTICE = 5101;
     private static final String MODEL_NAME = "vosk-model-small-en-us-0.15";
     private static final int MODEL_BYTES = 41205931;
@@ -66,12 +75,40 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     static WakeHandoff.Payload peekWake(Intent intent, Context context, String accountId, String sessionNonce) {
         String currentScope = setWakeSession(context, accountId, sessionNonce);
         if (currentScope == null || intent == null) return null;
-        return WakeHandoff.peek(intent.getStringExtra(WAKE_TOKEN), currentScope, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        String token = intent.getStringExtra(WAKE_TOKEN);
+        WakeHandoff.Payload pending = WakeHandoff.peek(token, currentScope, now);
+        if (pending != null || token == null) return pending;
+        Float confidence = intent.getBooleanExtra(WAKE_HAS_CONFIDENCE, false)
+            ? intent.getFloatExtra(WAKE_CONFIDENCE, Float.NaN) : null;
+        var preferences = context.getSharedPreferences("skar", MODE_PRIVATE);
+        return WakeHandoff.restore(token, intent.getStringExtra(WAKE_CORRELATION_ID),
+            intent.getStringExtra(WAKE_COMMAND), confidence, intent.getStringExtra(WAKE_OWNER_SCOPE),
+            intent.getLongExtra(WAKE_EXPIRES_AT, 0L), currentScope, now,
+            preferences.getString(ACKNOWLEDGED_WAKE_ID, ""), preferences.getString(ACKNOWLEDGED_WAKE_SCOPE, ""),
+            preferences.getLong(ACKNOWLEDGED_WAKE_EXPIRES, 0L));
+    }
+
+    static void clearWakeIntent(Intent intent) {
+        if (intent == null) return;
+        intent.removeExtra(WAKE_TOKEN);
+        intent.removeExtra(WAKE_CORRELATION_ID);
+        intent.removeExtra(WAKE_COMMAND);
+        intent.removeExtra(WAKE_CONFIDENCE);
+        intent.removeExtra(WAKE_HAS_CONFIDENCE);
+        intent.removeExtra(WAKE_OWNER_SCOPE);
+        intent.removeExtra(WAKE_EXPIRES_AT);
     }
 
     static boolean acknowledgeWake(Context context, String correlationId, String accountId, String sessionNonce) {
         String currentScope = setWakeSession(context, accountId, sessionNonce);
-        return WakeHandoff.acknowledge(correlationId, currentScope, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        if (!WakeHandoff.acknowledge(correlationId, currentScope, now)) return false;
+        context.getSharedPreferences("skar", MODE_PRIVATE).edit()
+            .putString(ACKNOWLEDGED_WAKE_ID, correlationId)
+            .putString(ACKNOWLEDGED_WAKE_SCOPE, currentScope)
+            .putLong(ACKNOWLEDGED_WAKE_EXPIRES, now + WakeHandoff.TTL_MILLIS).apply();
+        return true;
     }
 
     static boolean isSelected(Context context) {
@@ -304,11 +341,11 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         if (getSystemService(KeyguardManager.class).isDeviceLocked()) return;
         String currentScope = getSharedPreferences("skar", MODE_PRIVATE).getString("wakeSessionScope", "");
         if (currentScope.isEmpty()) { clearWake(); return; }
-        String wakeToken = WakeHandoff.publish(command, confidence, currentScope, System.currentTimeMillis());
-        if (wakeToken == null) { status = "listening"; return; }
+        WakeHandoff.Payload wake = WakeHandoff.publish(command, confidence, currentScope, System.currentTimeMillis());
+        if (wake == null) { status = "listening"; return; }
         status = "handoff";
         if (stableListeningRunnable != null) { main.removeCallbacks(stableListeningRunnable); stableListeningRunnable = null; }
-        if (!SkarInteractionService.openSession(wakeToken)) {
+        if (!SkarInteractionService.openSession(wake)) {
             clearWake();
             status = "listening";
             return;

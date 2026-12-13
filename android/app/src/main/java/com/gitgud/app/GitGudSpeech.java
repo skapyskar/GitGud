@@ -128,6 +128,10 @@ public class GitGudSpeech extends Plugin {
             if (wake != null) result.put("wakeCorrelationId", wake.correlationId);
             if (wake != null && !wake.command.isEmpty()) result.put("wakeCommand", wake.command);
             if (wake != null && wake.confidence != null && Float.isFinite(wake.confidence)) result.put("wakeConfidence", wake.confidence);
+            else if (getActivity().getIntent().hasExtra(GitGudWakeService.WAKE_TOKEN)) {
+                GitGudWakeService.clearWakeIntent(getActivity().getIntent());
+                getActivity().setIntent(getActivity().getIntent());
+            }
             call.resolve(result);
         });
     }
@@ -139,7 +143,12 @@ public class GitGudSpeech extends Plugin {
         String sessionNonce = call.getString("sessionNonce", "").trim();
         getActivity().runOnUiThread(() -> {
             JSObject result = new JSObject();
-            result.put("acknowledged", GitGudWakeService.acknowledgeWake(getContext(), correlationId, accountId, sessionNonce));
+            boolean acknowledged = GitGudWakeService.acknowledgeWake(getContext(), correlationId, accountId, sessionNonce);
+            if (acknowledged) {
+                GitGudWakeService.clearWakeIntent(getActivity().getIntent());
+                getActivity().setIntent(getActivity().getIntent());
+            }
+            result.put("acknowledged", acknowledged);
             call.resolve(result);
         });
     }
