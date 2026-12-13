@@ -94,6 +94,13 @@ test("provider write tools are scoped to the requested action", async () => {
   const reopenTools = body.tools.map(tool => tool.function.name);
   assert.ok(reopenTools.includes("uncomplete_task"));
   assert.ok(!reopenTools.includes("complete_task"));
+
+  globalThis.fetch = async () => completion({ tool_calls: [toolCall("control_music", { channel: "music", action: "pause" })] });
+  const negatedDeviceAction = await runAssistantTurn("account", "Don't pause my music, but play the next song", scene, [], personal);
+  const negatedPauseResult = negatedDeviceAction.toolResults.find(result => result.tool === "control_music");
+  assert.ok(negatedPauseResult);
+  assert.equal(negatedPauseResult.ok, false);
+  assert.equal(negatedPauseResult.result?.pendingDeviceAction, undefined);
 });
 
 test("free-form completion claims without a verified receipt are rejected", async () => {

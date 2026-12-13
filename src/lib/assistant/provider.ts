@@ -150,7 +150,7 @@ function requestSupportsWriteTool(tool: string, clause: string) {
   const intentByTool: Record<string, RegExp> = {
     create_task: /\b(?:add|create|make|save|set up|log)\b/i,
     create_reminder: /\b(?:remind me|(?:create|add|set up|schedule)\s+(?:a\s+)?reminder|set a reminder)\b/i,
-    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e|raise|lower|increase|decrease|set)\b/i,
+    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e)\b|\b(?:raise|lower|increase|decrease)\s+(?:the\s+)?(?:priority|tier)\b|\bset\s+(?:the\s+)?(?:priority|tier|deadline|due date|schedule|title|status)\b/i,
     preview_bulk_move: /\b(?:move|reschedule|bulk move|shift)\b/i,
     delete_task: /\b(?:delete|remove|cancel)\b/i,
     uncomplete_task: /\b(?:uncomplete|reopen|mark\b.{0,60}\b(?:not done|incomplete|unfinished)|undo\b.{0,40}\b(?:completion|completing|marking done))\b/i,
@@ -193,10 +193,6 @@ function providerToolRequestMatches(tool: string, args: Record<string, unknown>,
   if (tool !== "control_music") return true;
   const channel = String(args.channel);
   const action = String(args.action);
-  const text = message.toLocaleLowerCase("en-US");
-  if (channel === "focus" && !/\b(?:focus|timer)\b/i.test(message)) return false;
-  if (channel === "music" && !/\b(?:music|track|playlist|volume|song)\b/i.test(message)) return false;
-  if (channel === "ambience" && !/\b(?:ambience|ambient|rain|ocean|wind|fire)\b/i.test(message)) return false;
   const actionIntent: Record<string, RegExp> = {
     status: /\b(?:status|playing|remaining|left|current|what(?:'s| is) (?:currently )?(?:playing|the track)|how long)\b/i,
     search: /\b(?:search|find|look for)\b/i,
@@ -216,7 +212,13 @@ function providerToolRequestMatches(tool: string, args: Record<string, unknown>,
     ambience_on: /\b(?:enable|turn on|start|play)\b/i,
     ambience_off: /\b(?:disable|turn off|stop)\b/i,
   };
-  return !!actionIntent[action]?.test(text);
+  const channelIntent: Record<string, RegExp> = {
+    focus: /\b(?:focus|timer)\b/i,
+    music: /\b(?:music|track|playlist|volume|song)\b/i,
+    ambience: /\b(?:ambience|ambient|rain|ocean|wind|fire)\b/i,
+  };
+  return positiveRequestClauses(message).some(clause =>
+    !!channelIntent[channel]?.test(clause) && !!actionIntent[action]?.test(clause));
 }
 
 function unverifiedMutationClaim(text: string) {
