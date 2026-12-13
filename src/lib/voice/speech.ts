@@ -163,15 +163,18 @@ export function startListening(onResult: (text: string, confidence?: number) => 
   let stopSegment: (() => void) | undefined;
   let silence: ReturnType<typeof setTimeout>;
   let restart: ReturnType<typeof setTimeout>;
+  let finalizationTimeout: ReturnType<typeof setTimeout>;
   let lastActivity = Date.now();
   const androidOneShot = Capacitor.getPlatform() === "android";
   const recognitionTimeout = normalizeRecognitionTimeout(timeoutConfig?.recognitionTimeoutMs ?? DEFAULT_RECOGNITION_TIMEOUT_MS);
   const silenceTimeout = normalizeSilenceTimeout(timeoutConfig?.silenceTimeoutMs);
+  let hasMeaningfulSpeech = false;
+  let finalizing = false;
 
   function resetEndpoint() {
     clearTimeout(silence);
     onActivity?.();
-    const quietMs = speechEndpointDelay(segments.length > 0, silenceTimeout);
+    const quietMs = speechEndpointDelay(hasMeaningfulSpeech, silenceTimeout);
     silence = setTimeout(function checkSilence() {
       const remaining = quietMs - (Date.now() - lastActivity);
       if (remaining > 0) silence = setTimeout(checkSilence, remaining);
@@ -184,13 +187,36 @@ export function startListening(onResult: (text: string, confidence?: number) => 
     clearTimeout(silence);
     clearTimeout(hardStop);
     clearTimeout(restart);
-    stopSegment?.();
+    clearTimeout(finalizationTimeout);
+    const stop = stopSegment;
+    stopSegment = undefined;
+    stop?.();
   }
 
-  function finish() {
+  function complete() {
+    if (closed) return;
     close();
     if (segments.length) onResult(segments.join(" "), confidences.length ? Math.min(...confidences) : undefined);
     else onError("no-speech");
+  }
+
+  function finish() {
+    if (closed || finalizing) return;
+    if (!androidOneShot) {
+      complete();
+      return;
+    }
+
+    // Android's SpeechRecognizer can still be producing a final result after
+    // partial callbacks. Ask it to finalize instead of cancelling its PluginCall
+    // with stop(); retain the existing safe partial-draft path if final results
+    // never arrive.
+    finalizing = true;
+    clearTimeout(silence);
+    finalizationTimeout = setTimeout(complete, 3_000);
+    void finishCurrentListening().then(finalized => {
+      if (!finalized) complete();
+    });
   }
 
   function listen() {
@@ -199,18 +225,27 @@ export function startListening(onResult: (text: string, confidence?: number) => 
       if (closed) return;
       if (!isFillerOnlyTranscript(text)) {
         segments.push(text.trim());
+        hasMeaningfulSpeech = true;
         if (usableConfidence(confidence)) confidences.push(confidence);
       }
       lastActivity = Date.now();
+      if (androidOneShot) {
+        complete();
+        return;
+      }
+      const stop = stopSegment;
+      stopSegment = undefined;
+      stop?.();
       resetEndpoint();
-      stopSegment?.();
-      if (!androidOneShot) restart = setTimeout(listen, 150);
+      restart = setTimeout(listen, 150);
     }, error => {
       if (closed) return;
       if (/^(?:no-speech|no-match|aborted)$/i.test(error)) {
-        if (androidOneShot) finish();
+        if (androidOneShot) complete();
         else {
-          stopSegment?.();
+          const stop = stopSegment;
+          stopSegment = undefined;
+          stop?.();
           restart = setTimeout(listen, 150);
         }
       } else {
@@ -224,6 +259,7 @@ export function startListening(onResult: (text: string, confidence?: number) => 
     }, partial => {
       if (closed) return;
       lastActivity = Date.now();
+      if (!isFillerOnlyTranscript(partial)) hasMeaningfulSpeech = true;
       resetEndpoint();
       onPartial?.(partial);
     });
