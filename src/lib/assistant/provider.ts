@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { prisma } from "@/lib/db";
 import { ASSISTANT_CAPABILITIES, executeAssistantTool, type SceneContext } from "./tools";
-import { normalizeCapabilityArguments, toolsForContext, validateCapabilityInput } from "./capabilityRegistry";
+import { normalizeCapabilityArguments, toolsForContext, validateCapabilityInput, type AssistantCapability } from "./capabilityRegistry";
 import { normalizeScheduledTaskTitle } from "./taskTitleNormalization";
 import { DEFAULT_OPENROUTER_MODEL } from "./openRouterModels";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "./chatLimits";
@@ -151,7 +151,7 @@ function requestSupportsWriteTool(tool: string, clause: string) {
   const intentByTool: Record<string, RegExp> = {
     create_task: /\b(?:add|create|make|save|set up|log)\b/i,
     create_reminder: /\b(?:remind me|(?:create|add|set up|schedule)\s+(?:a\s+)?reminder|set a reminder)\b/i,
-    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e)\b|\b(?:raise|lower|increase|decrease)\s+(?:the\s+)?(?:priority|tier)\b|\bset\s+(?:the\s+)?(?:priority|tier|deadline|due date|schedule|title|status)\b/i,
+    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e)\b|\b(?:raise|lower|increase|decrease)\b.{0,80}\b(?:priority|tier)\b|\bset\s+(?:the\s+)?(?:priority|tier|deadline|due date|schedule|title|status)\b/i,
     preview_bulk_move: /\b(?:move|reschedule|bulk move|shift)\b/i,
     delete_task: /\b(?:delete|remove|cancel)\b/i,
     uncomplete_task: /\b(?:uncomplete|reopen|mark\b.{0,60}\b(?:not done|incomplete|unfinished)|undo\b.{0,40}\b(?:completion|completing|marking done))\b/i,
@@ -221,6 +221,56 @@ function providerToolRequestMatches(tool: string, args: Record<string, unknown>,
   };
   return positiveRequestClauses(message).some(clause =>
     !!channelIntent[channel]?.test(clause) && !!actionIntent[action]?.test(clause));
+}
+
+function requestedTaskTier(clause: string): string | null {
+  const patterns = [
+    /\b(?:tier|priority)\s*(?:is|to|at|=)?\s*([sabc])\b/gi,
+    /\b([sabc])\s*[- ]?tier\b/gi,
+    /\b(urgent|highest priority|high priority|medium priority|low priority)\b/gi,
+    /\bpriority\s+(?:is|to|at)\s+(urgent|highest|high|medium|low)\b/gi,
+  ];
+  const matches: Array<{ index: number; tier: string }> = [];
+  for (const pattern of patterns) {
+    for (const match of clause.matchAll(pattern)) {
+      const value = match[1].toLowerCase();
+      const tier = /^[sabc]$/.test(value) ? value.toUpperCase()
+        : value === "urgent" || value === "highest priority" || value === "highest" ? "S"
+          : value === "high priority" || value === "high" ? "A"
+            : value === "medium priority" || value === "medium" ? "B" : "C";
+      matches.push({ index: match.index ?? 0, tier });
+    }
+  }
+  return matches.sort((left, right) => left.index - right.index).at(-1)?.tier ?? null;
+}
+
+/** Reject a schema-valid plan if it changes an explicitly requested priority to another value. */
+function validateProviderPlanIntent(plan: { steps: Array<{ capability: AssistantCapability; input: Record<string, unknown> }> }, message: string) {
+  const updates = plan.steps.filter(step => step.capability.tool.name === "update_task");
+  const clauses = positiveRequestClauses(message);
+  const requestedTiers = clauses.map((clause, index) => ({ clause, index, tier: requestedTaskTier(clause) }))
+    .filter((item): item is { clause: string; index: number; tier: string } => item.tier !== null);
+  const updateTierDirectives = requestedTiers.filter(item => requestSupportsWriteTool("update_task", item.clause));
+  if (!updateTierDirectives.length) return { valid: true as const };
+  let expectedTier = updateTierDirectives[0].tier;
+  let directiveCount = 1;
+  let previousIndex = updateTierDirectives[0].index;
+  for (const item of requestedTiers.filter(candidate => candidate.index > previousIndex)) {
+    const correction = /^\s*(?:no|actually|rather|instead|make that|i mean)\b/i.test(item.clause);
+    if (correction) {
+      expectedTier = item.tier;
+      previousIndex = item.index;
+      continue;
+    }
+    if (requestSupportsWriteTool("update_task", item.clause)) directiveCount++;
+  }
+  if (updates.length !== 1 || directiveCount !== 1) {
+    return { valid: false as const, error: "I need to clarify which task should receive each requested priority before proposing changes." };
+  }
+  if (updates[0].input.tier !== expectedTier) {
+    return { valid: false as const, error: `The proposed priority does not match your requested ${expectedTier} tier. Please clarify before I prepare the change.` };
+  }
+  return { valid: true as const };
 }
 
 function unverifiedMutationClaim(text: string) {
@@ -557,6 +607,8 @@ export async function runAssistantTurn(
         const proposed = validateWorkflowPlan(workflowCalls[0].args, requestCapabilities,
           capability => availableTools.some(tool => tool.name === capability.tool.name));
         if (!proposed.valid) return failure("invalid-action-plan", `I need to clarify the requested actions before changing anything: ${proposed.error}`);
+        const intentCheck = validateProviderPlanIntent(proposed.plan, cleanUserMessage);
+        if (!intentCheck.valid) return failure("invalid-action-plan", intentCheck.error);
         if (workflowId) await saveAssistantWorkflowPlan({ userId, workflowId, planVersion: proposed.plan.version,
           fingerprint: workflowPlanFingerprint(proposed.plan), scene: scopedScene,
           plan: { version: proposed.plan.version, objective: proposed.plan.objective, userConstraints: proposed.plan.userConstraints,
@@ -599,6 +651,8 @@ export async function runAssistantTurn(
       capability => availableTools.some(tool => tool.name === capability.tool.name));
       if (!planned.valid) return failure("invalid-action-plan",
         `I need to clarify the requested actions before changing anything: ${planned.error}`);
+      const intentCheck = validateProviderPlanIntent(planned.plan, cleanUserMessage);
+      if (!intentCheck.valid) return failure("invalid-action-plan", intentCheck.error);
       const callResults = new Map<string, { ok: boolean; result: unknown }>();
       const execution = await executeValidatedWorkflowPlan({ plan: planned.plan, signal, execute: async (plannedStep, args) => {
         const callIndex = Number(plannedStep.id.split("-").at(-1));
@@ -707,6 +761,8 @@ export async function runAssistantTurn(
           const proposed = validateWorkflowPlan(workflowCalls[0].args, requestCapabilities,
             capability => availableTools.some(tool => tool.name === capability.tool.name));
           if (!proposed.valid) return failure("invalid-action-plan", `I need to clarify the requested actions before changing anything: ${proposed.error}`);
+          const intentCheck = validateProviderPlanIntent(proposed.plan, cleanUserMessage);
+          if (!intentCheck.valid) return failure("invalid-action-plan", intentCheck.error);
         if (workflowId) await saveAssistantWorkflowPlan({ userId, workflowId, planVersion: proposed.plan.version,
           fingerprint: workflowPlanFingerprint(proposed.plan), scene: scopedScene,
           plan: { version: proposed.plan.version, objective: proposed.plan.objective, userConstraints: proposed.plan.userConstraints,
@@ -748,6 +804,8 @@ export async function runAssistantTurn(
         capability => availableTools.some(tool => tool.name === capability.tool.name));
         if (!planned.valid) return failure("invalid-action-plan",
           `I need to clarify the requested actions before changing anything: ${planned.error}`);
+        const intentCheck = validateProviderPlanIntent(planned.plan, cleanUserMessage);
+        if (!intentCheck.valid) return failure("invalid-action-plan", intentCheck.error);
         contents.push({ role: "model", parts });
         const callResults = new Map<string, { ok: boolean; result: unknown }>();
         const execution = await executeValidatedWorkflowPlan({ plan: planned.plan, signal, execute: async (plannedStep, args) => {

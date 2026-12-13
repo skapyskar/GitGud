@@ -75,6 +75,10 @@ test("provider write tools are scoped to the requested action", async () => {
   assert.ok(!correctionTools.includes("delete_task"));
   assert.ok(!correctionTools.includes("create_task"));
 
+  await runAssistantTurn("account", "Find Compiler revision and raise its priority to S", scene, [], personal);
+  assert.ok(body.tools.some(tool => tool.function.name === "update_task"),
+    "Natural possessive references such as ‘its priority’ keep the requested update capability available.");
+
   await runAssistantTurn("account", "Create a task called read, but don't create a reminder", scene, [], personal);
   const mixedTools = body.tools.map(tool => tool.function.name);
   assert.ok(mixedTools.includes("create_task"));
@@ -106,6 +110,48 @@ test("provider write tools are scoped to the requested action", async () => {
   assert.ok(negatedPauseResult);
   assert.equal(negatedPauseResult.ok, false);
   assert.equal(negatedPauseResult.result?.pendingDeviceAction, undefined);
+});
+
+test("provider rejects schema-valid task updates that contradict an explicit requested priority before execution", async () => {
+  let plannedTier = "S";
+  globalThis.fetch = async () => completion({ tool_calls: [toolCall("update_task", {
+    taskId: "synthetic-task-id", tier: plannedTier,
+  })] });
+
+  const result = await runAssistantTurn("account", "Change Compiler revision to priority B", scene,
+    [], personal);
+
+  assert.equal(result.issue, "invalid-action-plan");
+  assert.match(result.reply, /does not match your requested B tier/i);
+  assert.equal(result.toolResults.some(item => item.tool === "update_task"), false,
+    "The mismatched update is rejected during whole-plan validation, before a proposal or write is dispatched.");
+
+  plannedTier = "A";
+  const corrected = await runAssistantTurn("account", "Change my Compiler revision task to priority B. No, tier A.",
+    scene, [], personal);
+  assert.notEqual(corrected.issue, "invalid-action-plan",
+    "A clear conversational correction makes the latest explicit tier authoritative.");
+});
+
+test("a mismatched later priority prevents earlier writes in the same provider plan", async () => {
+  let creates = 0;
+  db.task.create = async () => { creates++; return { id: "unexpected" }; };
+  globalThis.fetch = async () => completion({ tool_calls: [toolCall("execute_workflow_plan", {
+    version: 1,
+    objective: "Create a note and change a task priority",
+    userConstraints: ["Create the requested task", "Use priority B for the existing task"],
+    constraints: { maxSteps: 8, validateAllBeforeExecution: true },
+    steps: [
+      { id: "create", capabilityId: "tasks.create", input: { title: "Read notes", type: "BACKLOG" }, dependsOn: [] },
+      { id: "update", capabilityId: "tasks.update", input: { taskId: "synthetic-task-id", tier: "S" }, dependsOn: [] },
+    ],
+  })] });
+
+  const result = await runAssistantTurn("account",
+    "Create a task called Read notes and change my Compiler revision task to priority B", scene, [], personal);
+
+  assert.equal(result.issue, "invalid-action-plan");
+  assert.equal(creates, 0, "Whole-plan intent validation runs before any independent write step.");
 });
 
 test("free-form completion claims without a verified receipt are rejected", async () => {

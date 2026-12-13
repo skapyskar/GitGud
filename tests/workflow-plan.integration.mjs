@@ -284,11 +284,11 @@ try {
   try {
     const requestId = randomUUID();
     const workflow = await beginAssistantWorkflow({ userId: user.id, requestId,
-      message: `Find ${targetTitle} and raise its priority to S`, history: [],
+      message: `Find ${targetTitle}, raise its priority to S, then add a backlog follow-up task called follow-up for ${targetTitle}.`, history: [],
       scene: { screen: "overview", timeZone: "UTC", contextDomains: ["tasks"] } });
     assert.equal(workflow.created, true);
     assert.equal(await transitionAssistantWorkflow(user.id, workflow.workflow.id, "EXECUTING", "integration_provider_started"), true);
-    const response = await runAssistantTurn(user.id, `Find ${targetTitle} and raise its priority to S`,
+    const response = await runAssistantTurn(user.id, `Find ${targetTitle}, raise its priority to S, then add a backlog follow-up task called follow-up for ${targetTitle}.`,
       { screen: "overview", timeZone: "UTC", contextDomains: ["tasks"] }, [],
       { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, requestId, [], workflow.workflow.id);
     assert.equal(response.issue, undefined);
