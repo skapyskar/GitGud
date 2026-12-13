@@ -476,15 +476,30 @@ try {
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL("**/");
   await page.goto(`http://127.0.0.1:${appPort}/login`, { waitUntil: "domcontentloaded" });
-  await page.locator('input[autocomplete="username"]').fill(otherUserName);
-  await page.locator('input[autocomplete="current-password"]').fill(otherPassword);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await page.waitForURL("**/dashboard");
+  const accountSwitchLogin = await page.evaluate(async ([username, password]) => {
+    const response = await fetch("/api/auth/credentials-login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }) });
+    return { status: response.status };
+  }, [otherUserName, otherPassword]);
+  assert.equal(accountSwitchLogin.status, 200, "The second test account authenticates after sign-out in the same browser.");
+  await page.goto(`http://127.0.0.1:${appPort}/dashboard`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Assistant", exact: true }).waitFor();
   localReply = await askOffline("Remember that I prefer a quiet workspace");
   assert.match(localReply, /memory is off.*didn.t save/i);
   assert.equal(await db.assistantMemory.count({ where: { userId: otherUser.id } }), 0,
     "Memory-disabled account receives no durable preference writes.");
-  browserControlChecks.push("memory-disabled account rejects durable preference write");
+  localReply = await askOffline("What do you remember about my preferences?");
+  assert.match(localReply, /quiet workspace/i, "The preference remains available in short-term conversation context.");
+  localReply = await askOffline("Actually, change that preference to I prefer a calm workspace");
+  assert.match(localReply, /this conversation only/i);
+  localReply = await askOffline("What do you remember about my preferences?");
+  assert.match(localReply, /calm workspace/i);
+  assert.doesNotMatch(localReply, /quiet workspace/i);
+  localReply = await askOffline("Forget that preference");
+  assert.match(localReply, /this conversation only/i);
+  assert.equal(await db.assistantMemory.count({ where: { userId: otherUser.id } }), 0,
+    "Short-term correction and removal never create durable memory while consent is disabled.");
+  browserControlChecks.push("memory-disabled ephemeral preference save/read/correction/removal; no durable row");
   localReply = await askOffline("Show my backlog");
   assert.match(localReply, new RegExp(accountBTitle));
   assert.doesNotMatch(localReply, new RegExp(accountATitle), "Account B cannot read Account A task data through Skar.");

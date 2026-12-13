@@ -1,5 +1,5 @@
 {
-  "runDate": "2026-12-13T02:40:26.952Z",
+  "runDate": "2026-12-13T02:45:17.908Z",
   "environment": {
     "app": "temporary local Next.js worktree",
     "database": "gitgud_skar_repair_accept",
@@ -113,7 +113,7 @@
         "shuffle": false,
         "duration": 182.021224,
         "repeatMode": "all",
-        "currentTime": 3.372698
+        "currentTime": 3.628118
       }
     }
   ],
@@ -134,7 +134,7 @@
     "provider network failure is disclosed; no task side effect",
     "provider-disabled compound clarification; no request and no persisted mutation",
     "online AI remains disabled until an account-level provider connection exists",
-    "memory-disabled account rejects durable preference write",
+    "memory-disabled ephemeral preference save/read/correction/removal; no durable row",
     "same-browser account switch; assistant backlog remains account-scoped"
   ],
   "provider": "synthetic fixture; no live model call",

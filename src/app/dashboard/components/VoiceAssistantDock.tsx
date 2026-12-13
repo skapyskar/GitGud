@@ -948,7 +948,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; references?: LocalReferences; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
     lastLocalAction?: string;
     lastLocalResponse?: string;
-    moveTarget?: string; offer?: FollowUpOffer; reason?: string }>({});
+    moveTarget?: string; offer?: FollowUpOffer; reason?: string; ephemeralPreferences?: Array<{ content: string; scope: string }> }>({});
   const wakeAvailable = embedded && androidWake.supported();
   const rearmWake = useEffectEvent(() => {
     if ((voiceState === "idle" || voiceState === "error") && !wakeRequested && !busy.current && !stopListenRef.current) {
@@ -1548,7 +1548,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }
       const preferenceCommand = parsePreferenceCommand(phrase);
       if (preferenceCommand) {
-        conversation.current = { accountId: userId };
+        const ephemeralPreferences = conversation.current.accountId === userId ? conversation.current.ephemeralPreferences ?? [] : [];
+        conversation.current = { accountId: userId, ephemeralPreferences };
         let reply = "I couldn’t load saved preferences. No preferences or tasks were changed.";
         try {
           const response = await fetch("/api/assistant/memory", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
@@ -1558,9 +1559,28 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             typeof row.content === "string" && typeof row.scope === "string" ? [{ id: row.id, content: row.content, scope: row.scope }] : []; });
           if (preferenceCommand.kind === "read") {
             const terms = preferenceCommand.query?.toLocaleLowerCase().split(/\s+/).filter(word => word.length > 2) ?? [];
-            const matches = preferenceCommand.query ? memories.filter(item => terms.some(term => item.content.toLocaleLowerCase().includes(term))) : memories;
-            reply = matches.length ? `${data.enabled ? "Saved preferences" : "Saved preferences (memory is currently off)"}:\n${matches.map(item => `• ${item.content}`).join("\n")}`
-              : data.enabled ? "I couldn’t find a matching saved preference." : "Skar memory is off, so no preferences are currently available to use.";
+            const available = data.enabled ? memories : ephemeralPreferences;
+            const matches = preferenceCommand.query ? available.filter(item => terms.some(term => item.content.toLocaleLowerCase().includes(term))) : available;
+            reply = matches.length ? `${data.enabled ? "Saved preferences" : "Preferences for this conversation only (memory is off)"}:\n${matches.map(item => `• ${item.content}`).join("\n")}`
+              : data.enabled ? "I couldn’t find a matching saved preference." : "Skar memory is off, and there is no matching preference in this conversation.";
+          } else if (!data.enabled) {
+            const target = preferenceCommand.target.toLocaleLowerCase();
+            const refersToPriorPreference = isContextualPreferenceTarget(target);
+            const priorAssistantText = [...messages].reverse().find(item => item.role === "assistant")?.text.toLocaleLowerCase() ?? "";
+            const matches = ephemeralPreferences.filter(item => refersToPriorPreference
+              ? priorAssistantText.includes(item.content.toLocaleLowerCase()) || ephemeralPreferences.length === 1
+              : item.content.toLocaleLowerCase() === target || item.content.toLocaleLowerCase().includes(target));
+            if (matches.length !== 1) reply = matches.length
+              ? `I found ${matches.length} preferences in this conversation. Tell me which wording to change or remove.`
+              : "I can’t identify that preference in this conversation, so nothing was changed.";
+            else if (preferenceCommand.kind === "remove") {
+              conversation.current.ephemeralPreferences = ephemeralPreferences.filter(item => item !== matches[0]);
+              reply = `Removed that preference from this conversation only: “${matches[0].content}”. No saved memory or task was changed.`;
+            } else {
+              conversation.current.ephemeralPreferences = ephemeralPreferences.map(item => item === matches[0]
+                ? { ...item, content: preferenceCommand.content } : item);
+              reply = `Updated the preference for this conversation only to “${preferenceCommand.content}”. No saved memory or task was changed.`;
+            }
           } else {
             const target = preferenceCommand.target.toLocaleLowerCase();
             const refersToPriorPreference = isContextualPreferenceTarget(target);
@@ -1607,8 +1627,13 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             const savedMemory = jsonObject(result?.memory);
             reply = response.ok && typeof savedMemory?.id === "string" && savedMemory.content === preference
               ? `Saved that preference: “${savedMemory.content}”. I’ll use it in relevant requests when Skar memory is enabled.` : response.status === 409 ?
-              "Skar memory is off, so I didn’t save that preference. I can still use it during this conversation; it won’t be carried into future chats." :
+              "Skar memory is off, so I didn’t save that preference. I can use it only in this conversation; it won’t be carried into future chats." :
               typeof result?.error === "string" ? result.error : "Could not save that preference.";
+            if (response.status === 409) {
+              const current = conversation.current.accountId === userId ? conversation.current.ephemeralPreferences ?? [] : [];
+              conversation.current = { ...conversation.current, accountId: userId,
+                ephemeralPreferences: [...current.filter(item => item.content.toLocaleLowerCase() !== preference.toLocaleLowerCase()), { content: preference, scope }] };
+            }
           } catch { reply = "Could not reach GitGud to save that preference."; }
         }
         setMessages(prev => [...prev, { role: "assistant", text: reply }]);
