@@ -154,6 +154,28 @@ test("a mismatched later priority prevents earlier writes in the same provider p
   assert.equal(creates, 0, "Whole-plan intent validation runs before any independent write step.");
 });
 
+test("priority grounding permits a compound plan that also renames a different task", async () => {
+  globalThis.fetch = async () => completion({ tool_calls: [toolCall("execute_workflow_plan", {
+    version: 1,
+    objective: "Raise one task priority and rename another",
+    userConstraints: ["Use high priority for Compiler revision", "Rename Software Engineering"],
+    constraints: { maxSteps: 8, validateAllBeforeExecution: true },
+    steps: [
+      { id: "find-priority", capabilityId: "tasks.search", input: { query: "Compiler revision", list: "all", status: "open" }, dependsOn: [] },
+      { id: "priority", capabilityId: "tasks.update", input: { taskId: { $result: { stepId: "find-priority", path: "tasks.0.id" } }, tier: "A" }, dependsOn: ["find-priority"] },
+      { id: "find-rename", capabilityId: "tasks.search", input: { query: "Software Engineering", list: "all", status: "open" }, dependsOn: [] },
+      { id: "rename", capabilityId: "tasks.update", input: { taskId: { $result: { stepId: "find-rename", path: "tasks.0.id" } }, title: "Software Engineering review" }, dependsOn: ["find-rename"] },
+    ],
+  })] });
+
+  const result = await runAssistantTurn("account",
+    "Raise my Compiler revision task to high priority and rename my Software Engineering task to Software Engineering review",
+    scene, [], personal);
+
+  assert.notEqual(result.issue, "invalid-action-plan",
+    "The explicit priority is checked against the one tier-changing step without rejecting an unrelated rename step.");
+});
+
 test("free-form completion claims without a verified receipt are rejected", async () => {
   globalThis.fetch = async () => completion({ content: "Done! I saved your reminder and paused your music. You have 9999 XP." });
   const result = await runAssistantTurn("account", "Remind me to Read in one hour", scene, [], personal);

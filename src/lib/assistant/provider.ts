@@ -264,10 +264,11 @@ function validateProviderPlanIntent(plan: { steps: Array<{ capability: Assistant
     }
     if (requestSupportsWriteTool("update_task", item.clause)) directiveCount++;
   }
-  if (updates.length !== 1 || directiveCount !== 1) {
+  const tierUpdates = updates.filter(step => Object.hasOwn(step.input, "tier"));
+  if (tierUpdates.length !== 1 || directiveCount !== 1) {
     return { valid: false as const, error: "I need to clarify which task should receive each requested priority before proposing changes." };
   }
-  if (updates[0].input.tier !== expectedTier) {
+  if (tierUpdates[0].input.tier !== expectedTier) {
     return { valid: false as const, error: `The proposed priority does not match your requested ${expectedTier} tier. Please clarify before I prepare the change.` };
   }
   return { valid: true as const };
