@@ -166,6 +166,27 @@ test("a task absent from the local snapshot is surfaced for online entity resolu
   await dbMod.clearAccountData(userId);
 });
 
+test("an ambiguous generated task abbreviation asks before any offline completion", async () => {
+  const userId = "ambiguous_task_abbreviation_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "dsa-course", title: "Data Structures and Algorithms", type: "BACKLOG", version: 1, isCompleted: false },
+    { id: "dsa-notes", title: "Data Science Assignments", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const command = localCommands.parseLocalCommand("Mark DSA done");
+  const reply = await localAssistant.runLocalTaskCommand(userId, command);
+  assert.match(reply.text, /which task|did you mean/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  const tasks = (await syncMod.getOfflineSnapshot(userId)).tasks;
+  assert.equal(tasks.find(task => task.id === "dsa-course").isCompleted, false);
+  assert.equal(tasks.find(task => task.id === "dsa-notes").isCompleted, false);
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
 test("compound metadata updates with a non-exact cached target request online resolution without partial writes", async () => {
   const userId = "compound_metadata_cache_miss_user";
   await dbMod.clearAccountData(userId);

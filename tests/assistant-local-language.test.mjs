@@ -316,11 +316,20 @@ test("offline task search recognizes clear requests and filters the local task p
     { id: "2", title: "Networks project", type: "BACKLOG", venue: "SJT423", isCompleted: false },
     { id: "3", title: "Networks habit", type: "WEEKLY", isCompleted: false },
     { id: "4", title: "Done networks", type: "DAILY", isCompleted: true },
+    { id: "5", title: "Data Structures and Algorithms", type: "BACKLOG", isCompleted: false },
+    { id: "6", title: "Software Engineering Lab", type: "BACKLOG", isCompleted: false },
+    { id: "7", title: "Network Engineering", type: "BACKLOG", isCompleted: false },
   ];
   assert.deepEqual(searchOfflineTasks(tasks, "networks", "all").matches.map(task => task.id), ["1", "3", "2"]);
   assert.deepEqual(searchOfflineTasks(tasks, "networks", "backlog").matches.map(task => task.id), ["2"]);
   assert.deepEqual(searchOfflineTasks(tasks, "networks", "habits").matches.map(task => task.id), ["3"]);
   assert.deepEqual(searchOfflineTasks(tasks, "networks sjt423", "all").matches.map(task => task.id), ["2"]);
+  assert.deepEqual(searchOfflineTasks(tasks, "DSA", "all").matches.map(task => task.id), ["5"]);
+  assert.equal(searchOfflineTasks(tasks, "DSA", "today").total, 0, "Fuzzy candidates must still honor list scope.");
+  assert.deepEqual(searchOfflineTasks(tasks, "softwre engneering", "all").matches.map(task => task.id), ["6", "7"],
+    "The closest title ranks first while related fallback candidates remain visible for user disambiguation.");
+  assert.deepEqual(searchOfflineTasks(tasks, "networks", "all").matches.map(task => task.id), ["1", "3", "2"],
+    "Literal results take precedence over similar fallback candidates.");
   assert.equal(searchOfflineTasks(tasks, "missing", "all").total, 0);
 });
 
@@ -356,6 +365,15 @@ test("lightweight title synonyms improve clarification candidates without exact-
   const task = { id: "revision", title: "Compiler revision", version: 2 };
   assert.deepEqual(rankOfflineTaskTitleCandidates([task], "review"), [task]);
   assert.deepEqual(rankOfflineTaskTitleCandidates([task], "change"), []);
+});
+
+test("generated title initials and single-token recognition slips only suggest candidates", () => {
+  const tasks = [
+    { id: "dsa", title: "Data Structures and Algorithms" },
+    { id: "software", title: "Software Engineering Lab" },
+  ];
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "DSA"), [tasks[0]]);
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "softwre engneering"), [tasks[1]]);
 });
 
 test("offline task detail requests resolve to a read-only task inspection intent", () => {

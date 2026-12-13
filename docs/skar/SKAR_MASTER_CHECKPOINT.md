@@ -51,3 +51,10 @@ The latest local source, browser, database, web-test and build work is checkpoin
 - Focused local language/routing/assistant suites passed 73/73. Closure verification: `npm test` 324/324, `npm run lint -- --quiet`, `npx tsc --noEmit --pretty false`, `npm run build` (43 static pages), and `git diff --check` all passed. This regression tests the resolver handoff signal; it is not a live-model/provider E2E for that compound request.
 - Browser acceptance used an already-running disposable PostgreSQL 16 CI container and headless Chromium. After adding the browser regression, `npm test` passed 324/324, targeted fixture/runner ESLint and `git diff --check` passed. No live model or Android hardware was used.
 - Persistent diagnostic entry S05 records this issue and the distinction between provider-boundary coverage and actual provider entity resolution. Preserve `android/app/build.gradle`, `.env.local`, `.hallmark/`, `output/`, the supplied master prompt and release/remote-testing notes outside commits.
+
+## Latest source correction — offline task aliases
+- Root: local clarification ranking lacked generated title initials and one-character token tolerance, despite master §7.3 requiring abbreviations/natural aliases.
+- Change: title-derived acronym and one-edit matching; offline reads prefer literal matches then use the candidate ranker, while task mutations still require explicit choice.
+- Verification: 68 focused assistant/offline/search tests, TypeScript, targeted ESLint and `git diff --check` pass. IndexedDB test proves ambiguous acronym asks and makes no write; search tests cover list filters and literal-match precedence.
+- Commit pending: `src/lib/assistant/localTaskSearch.ts`, the two focused test files, and progress/diagnostic/checkpoint docs only. Keep user Gradle edit, `.env.local`, `.hallmark/`, `output/`, root master spec, release and remote-testing artifacts out of staging.
+- Next action: continue Phase C/D from a reproduced issue; preserve blocked live-provider, hosted Realtime, hardware and production-release gates.

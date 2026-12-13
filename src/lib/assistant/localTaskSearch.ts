@@ -38,6 +38,38 @@ function canonicalTitleTerms(value: string) {
   return entityTerms(value).map(term => TITLE_TERM_CANONICAL.get(term) ?? term);
 }
 
+function oneEditApart(left: string, right: string) {
+  const a = Array.from(left);
+  const b = Array.from(right);
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return edits + Number(i < a.length || j < b.length) <= 1;
+}
+
+function titleTokensMatch(left: string, right: string) {
+  return left === right || oneEditApart(left, right);
+}
+
+function titleAcronym(terms: readonly string[]) {
+  return terms.length > 1 ? terms.map(term => Array.from(term)[0] ?? "").join("") : "";
+}
+
 /** Suggest title candidates for clarification only; callers must not execute fuzzy matches directly. */
 export function rankOfflineTaskTitleCandidates<T extends OfflineSearchTask>(tasks: readonly T[], spokenTitle: string, limit = 5) {
   const queryTerms = new Set(canonicalTitleTerms(spokenTitle));
@@ -45,10 +77,23 @@ export function rankOfflineTaskTitleCandidates<T extends OfflineSearchTask>(task
   return tasks.flatMap(task => {
     if (task.isSkipped === true) return [];
     const titleTerms = new Set(canonicalTitleTerms(task.title));
+    const unmatchedTitleTerms = new Set(titleTerms);
     let overlap = 0;
-    for (const term of queryTerms) if (titleTerms.has(term)) overlap++;
-    if (!overlap) return [];
-    const similarity = overlap / (queryTerms.size + titleTerms.size - overlap);
+    for (const term of queryTerms) {
+      const exact = [...unmatchedTitleTerms].find(candidate => candidate === term);
+      const match = exact ?? [...unmatchedTitleTerms].find(candidate => titleTokensMatch(candidate, term));
+      if (match) {
+        overlap++;
+        unmatchedTitleTerms.delete(match);
+      }
+    }
+    const baseSimilarity = overlap / (queryTerms.size + titleTerms.size - overlap);
+    const query = [...queryTerms];
+    const title = [...titleTerms];
+    const acronymMatch = query.length === 1 && titleAcronym(title) === query[0] ||
+      title.length === 1 && titleAcronym(query) === title[0];
+    if (!overlap && !acronymMatch) return [];
+    const similarity = acronymMatch ? Math.max(baseSimilarity, 0.7) : baseSimilarity;
     return similarity >= 0.3 ? [{ task, similarity }] : [];
   }).sort((a, b) => b.similarity - a.similarity || a.task.title.localeCompare(b.task.title)).slice(0, limit).map(result => result.task);
 }
@@ -183,7 +228,7 @@ export function searchOfflineTasks<T extends OfflineSearchTask>(tasks: readonly 
     const scheduled = timestamp(task.scheduledDate);
     return scheduled >= start.getTime() && scheduled < end.getTime() && typeof task.templateId === "string";
   }).map(task => task.templateId));
-  const matches = tasks.filter(task => {
+  const eligible = tasks.filter(task => {
     if (task.isSkipped === true) return false;
     if (!terms.length && !options.status && !options.tier && !options.category && !options.sortBy) return false;
     if (options.status !== "all" && (task.isCompleted === true) !== (options.status === "completed")) return false;
@@ -201,11 +246,19 @@ export function searchOfflineTasks<T extends OfflineSearchTask>(tasks: readonly 
     }
     if (options.tier && task.tier !== options.tier) return false;
     if (options.category && task.category !== options.category) return false;
+    return true;
+  });
+  const literalMatches = terms.length ? eligible.filter(task => {
     const text = [task.title, task.description, task.venue, task.category]
       .filter((value): value is string => typeof value === "string")
       .join(" ").normalize("NFKC").toLocaleLowerCase();
     return terms.every(term => text.includes(term));
-  }).sort((a, b) => {
+  }) : eligible;
+  // Prefer literal hits. When they are absent, use the same bounded title
+  // candidate matcher as mutation clarification; search remains read-only.
+  const usedCandidates = terms.length > 0 && literalMatches.length === 0;
+  const matches = usedCandidates ? rankOfflineTaskTitleCandidates(eligible, query, 8) : literalMatches;
+  const orderedMatches = usedCandidates && !options.sortBy ? matches : matches.sort((a, b) => {
     const compareDate = (left: number, right: number) => left - right;
     const priority = (task: T) => ({ S: 0, A: 1, B: 2, C: 3 } as Record<string, number>)[String(task.tier)] ?? 4;
     if (options.sortBy === "priority" && priority(a) !== priority(b)) return priority(a) - priority(b);
@@ -223,5 +276,5 @@ export function searchOfflineTasks<T extends OfflineSearchTask>(tasks: readonly 
     }
     return a.title.localeCompare(b.title);
   });
-  return { matches: matches.slice(0, 8), total: matches.length };
+  return { matches: orderedMatches.slice(0, 8), total: orderedMatches.length };
 }
