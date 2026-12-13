@@ -64,3 +64,9 @@ The latest local source, browser, database, web-test and build work is checkpoin
 - Change: distinct “previous” target; requires exactly one fresh account-scoped reference; otherwise asks which task before writes.
 - Verification: 83 local-language/routing/offline/search tests pass; targeted typecheck/lint; persisted in-memory outbox assertions cover unique, ambiguous, and selected-task mismatch cases.
 - Commit pending: `src/lib/assistant/localCommands.ts`, `src/app/dashboard/components/localAssistant.ts`, focused tests and progress/diagnostic/checkpoint docs. Keep user config/build and release artifacts out of staging.
+
+## Consolidated resolver verification
+- Full repository tests: 330/330 pass after both resolver checkpoints.
+- Existing browser acceptance rerun passed with synthetic transcript/provider, isolated PostgreSQL and real browser device handlers; verifies the supplied natural task phrase, explicit selection, persisted task completion, linked Focus timer, music pause and durable workflow receipts. Trace: `docs/skar/DEVICE_BROWSER_ACCEPTANCE_TRACE.json`.
+- New abbreviation/recognition-slip and previous-task clarification cases are deterministic unit/IndexedDB tests only. Do not describe them as browser, acoustic or live-model acceptance.
+- External gates remain live provider, hosted Supabase Realtime, physical Android/JDK and approved production release.
