@@ -523,9 +523,10 @@ export function parseLocalCommand(input: string): LocalCommand | null {
 
 export type TaskCommand = Extract<LocalCommand, { target: string }>;
 
-export function taskReference(text: string) {
+export function taskReference(text: string): "current" | "previous" | number | null {
   const value = normalizeUtterance(text).toLowerCase();
   if (/^(?:it|this|that)(?: (?:task|quest|one))?$/.test(value)) return "current";
+  if (/^(?:the )?previous(?: (?:task|quest|one))?$/.test(value)) return "previous";
   if (/^(?:(?:the )?(?:one(?: (?:task|quest))?|task|quest)(?: (?:that|which))?(?: (?:you|i|we))?(?: just)? (?:found|created|mentioned|showed|selected)(?: me)?|that (?:one(?: (?:task|quest))?|task|quest)(?: (?:you|i|we))?(?: just)? (?:found|created|mentioned|showed|selected))$/.test(value)) return "current";
   if (/^(?:(?:the )?first(?: one)?|(?:option|number) (?:1|one))$/.test(value)) return 0;
   if (/^(?:(?:the )?second(?: one)?|(?:option|number) (?:2|two))$/.test(value)) return 1;

@@ -234,6 +234,40 @@ test("task-title follow-up is grounded in the immediately preceding local list I
   await dbMod.clearAccountData(userId);
 });
 
+test("previous-task follow-ups use one fresh reference and clarify when the prior turn named several", async () => {
+  const userId = "previous_task_reference_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "previous-task", title: "Compiler revision", type: "BACKLOG", version: 1, isCompleted: false },
+    { id: "other-task", title: "Database lab", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const command = localCommands.parseLocalCommand("Mark the previous task done");
+  assert.deepEqual(command, { kind: "complete", target: "the previous task" });
+  const oneReference = { userId, expiresAt: Date.now() + 60_000, results: [
+    { taskId: "previous-task", title: "Compiler revision", version: 1 },
+  ] };
+  const completed = await localAssistant.runLocalTaskCommand(userId, command, undefined, undefined, oneReference);
+  assert.match(completed.text, /Compiler revision/);
+  assert.equal((await dbMod.getOutbox(userId)).filter(item => item.entityId === "previous-task").length, 1);
+
+  const freshTasks = (await syncMod.getOfflineSnapshot(userId)).tasks;
+  const twoReferences = { userId, expiresAt: Date.now() + 60_000, results: freshTasks.map(task => ({
+    taskId: task.id, title: task.title, version: task.version,
+  })) };
+  const ambiguous = await localAssistant.runLocalTaskCommand(userId, command, undefined, undefined, twoReferences);
+  assert.match(ambiguous.text, /which (?:previous )?task/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "other-task").isCompleted, false);
+  const staleSelection = await localAssistant.runLocalTaskCommand(userId, command, "other-task", undefined, twoReferences);
+  assert.match(staleSelection.text, /which (?:previous )?task/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 1, "An unrelated UI selection cannot resolve an ambiguous conversational reference.");
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
 test("local ordinal task references are account-scoped, expiring, and version-checked", async () => {
   const userId = "ordinal_task_reference_user";
   const today = new Date();

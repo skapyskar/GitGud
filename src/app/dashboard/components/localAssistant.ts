@@ -222,21 +222,24 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   if (!("target" in command)) return { text: COMMAND_HELP };
   const target = normalized(command.target);
   const reference = taskReference(target);
-  const useSelection = reference === "current" || typeof reference === "number";
+  const useSelection = reference === "current" || reference === "previous" || typeof reference === "number";
   let referencedTaskId: string | undefined;
   if (reference !== null && !choice) {
     if (references && (references.userId !== userId || Date.now() >= references.expiresAt)) {
       return { text: "That task reference expired. Ask me to list the tasks again before changing anything." };
     }
+    if (reference === "previous" && references?.results.length !== 1) {
+      return { text: "Which previous task do you mean? Ask me to list the tasks again, then choose one." };
+    }
     const referenced = typeof reference === "number" ? references?.results[reference] :
-      reference === "current" && references?.results.length === 1 ? references.results[0] : undefined;
+      (reference === "current" || reference === "previous") && references?.results.length === 1 ? references.results[0] : undefined;
     if (referenced) {
       const current = tasks.find(task => task.id === referenced.taskId);
       if (!current || current.version !== referenced.version || current.title !== referenced.title) {
         return { text: "That task changed since I listed it. Ask me to list the tasks again before changing anything." };
       }
       referencedTaskId = current.id;
-    } else if (typeof reference === "number" || !selectedId) {
+    } else if (typeof reference === "number" || reference === "previous" || !selectedId) {
       return { text: "Which task do you mean? Ask me to list the tasks again, then choose one." };
     }
   }

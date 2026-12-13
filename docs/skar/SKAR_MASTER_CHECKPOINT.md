@@ -58,3 +58,9 @@ The latest local source, browser, database, web-test and build work is checkpoin
 - Verification: 68 focused assistant/offline/search tests, TypeScript, targeted ESLint and `git diff --check` pass. IndexedDB test proves ambiguous acronym asks and makes no write; search tests cover list filters and literal-match precedence.
 - Commit pending: `src/lib/assistant/localTaskSearch.ts`, the two focused test files, and progress/diagnostic/checkpoint docs only. Keep user Gradle edit, `.env.local`, `.hallmark/`, `output/`, root master spec, release and remote-testing artifacts out of staging.
 - Next action: continue Phase C/D from a reproduced issue; preserve blocked live-provider, hosted Realtime, hardware and production-release gates.
+
+## Latest source correction — previous-task reference safety
+- Root: prior-task phrasing was unsupported, and ambiguous conversation references could be replaced by an unrelated selected UI task.
+- Change: distinct “previous” target; requires exactly one fresh account-scoped reference; otherwise asks which task before writes.
+- Verification: 83 local-language/routing/offline/search tests pass; targeted typecheck/lint; persisted in-memory outbox assertions cover unique, ambiguous, and selected-task mismatch cases.
+- Commit pending: `src/lib/assistant/localCommands.ts`, `src/app/dashboard/components/localAssistant.ts`, focused tests and progress/diagnostic/checkpoint docs. Keep user config/build and release artifacts out of staging.
