@@ -526,7 +526,7 @@ try {
     `local_${randomUUID()}`, undefined, scheduleFixtureDay);
   assert.equal(skippedScheduleOccurrence.task.isSkipped, true);
   const scheduleSnapshot = await executeAssistantTool(user.id, "get_scene", {}, {
-    screen: "assistant", contextDomains: ["schedule"], activeDate: new Date().toISOString(), timeZone: "Asia/Kolkata",
+    screen: "assistant", contextDomains: ["tasks", "schedule"], activeDate: new Date().toISOString(), timeZone: "Asia/Kolkata",
   });
   assert.equal(scheduleSnapshot.ok, true);
   assert.equal(scheduleSnapshot.result.scheduledCommitments.some(item => item.title === completedScheduleFixture.title), false,
@@ -534,6 +534,9 @@ try {
   assert.deepEqual(scheduleSnapshot.result.scheduledCommitments
     .filter(item => item.title === skippedScheduleOccurrence.task.title).map(item => item.type).sort(), ["WEEKLY"],
   "The recurring template remains visible, but its skipped one-off occurrence must not appear as an active commitment.");
+  assert.deepEqual(scheduleSnapshot.result.pendingTasks
+    .filter(item => item.title === skippedScheduleOccurrence.task.title).map(item => item.type).sort(), ["WEEKLY"],
+  "The skipped one-off occurrence must not appear in the open-task context either.");
 
   const skipHabit = await create("Skip occurrence probe", { type: "WEEKLY", repeatDays: String(new Date().getDay()) });
   await seedTodayLog(user.id);

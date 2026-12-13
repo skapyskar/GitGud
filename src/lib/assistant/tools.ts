@@ -480,7 +480,7 @@ export async function executeAssistantTool(
           select: { xp: true, level: true, coins: true, streakDays: true },
         }) : Promise.resolve(null),
         domains.has("tasks") ? prisma.task.findMany({
-          where: { userId, isCompleted: false },
+          where: { userId, isCompleted: false, isSkipped: false },
           orderBy: [{ plannedDate: "asc" }, { id: "asc" }],
           select: { id: true, title: true, description: true, venue: true, category: true, tier: true, type: true, deadline: true,
             scheduledDate: true, plannedStartTime: true, plannedEndTime: true, deadlineTime: true, allocatedDuration: true,
