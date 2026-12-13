@@ -62,6 +62,15 @@ test("provider parser recognizes modern tool calls, legacy calls, structured tex
   assert.deepEqual(malformed.calls, []);
 });
 
+test("OpenAI-compatible parser rejects a malformed sibling tool type before any call can execute", () => {
+  const response = readCompletion({ choices: [{ message: { tool_calls: [
+    { id: "call-valid", type: "function", function: { name: "create_task", arguments: '{"title":"Read"}' } },
+    { id: "call-invalid", type: "computer", function: { name: "delete_task", arguments: '{"taskId":"task-1"}' } },
+  ] } }] });
+  assert.equal(response.malformed, true);
+  assert.deepEqual(response.calls, []);
+});
+
 test("Gemini parser rejects an entire candidate when any sibling part is malformed", () => {
   const response = readGeminiCompletion({ candidates: [{ content: { role: "model", parts: [
     { functionCall: { name: "create_task", args: { title: "Read" } } }, null,

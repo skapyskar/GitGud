@@ -31,17 +31,19 @@ export function readCompletion(json: unknown) {
     const name = string(payload?.name);
     const args = readToolArguments(payload?.arguments);
     const id = string(call?.id) || `gitgud_call_${index}`;
-    return name && args ? { id, name, args } : undefined;
+    const validType = call?.type === undefined || call.type === "function";
+    return validType && name && args ? { id, name, args } : undefined;
   });
+  const malformed = calls.length > 8 || parsed.some(call => !call) ||
+    new Set(parsed.map(call => call?.id)).size !== parsed.length;
   return {
     content: content.trim(),
     refusal: string(message?.refusal),
     reason: string(first?.finish_reason),
     errorCode: typeof error?.code === "string" || typeof error?.code === "number" ? error.code : undefined,
     hasError: !!error || first?.finish_reason === "error",
-    malformed: calls.length > 8 || parsed.some(call => !call) ||
-      new Set(parsed.map(call => call?.id)).size !== parsed.length,
-    calls: parsed.filter(call => call !== undefined),
+    malformed,
+    calls: malformed ? [] : parsed.filter(call => call !== undefined),
     reasoningDetails: list(message?.reasoning_details),
   };
 }
