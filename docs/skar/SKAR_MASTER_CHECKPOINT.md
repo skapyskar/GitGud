@@ -25,6 +25,7 @@ Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` 
 - Current native source review: Vosk wake result → one-shot account/session-scoped token → assistant session → WebView bridge remains guarded; dictation waits for `GitGudWakeService.onDestroy()` to release the microphone, rejects duplicate listening calls, and ignores late permission/recognition callbacks for a superseded `PluginCall`. No additional source-level defect was established, so no uncompiled Android change was made.
 - Current machine gate: Android SDK is present, but `java` is absent and `adb devices -l` is empty. Android unit/build and physical acceptance cannot run here.
 - Credential/config availability was checked by name only: live-model key/model/endpoint and Supabase Realtime variables are absent from the shell and `.env.local`. No provider request was sent.
+- Realtime authorization source review: authenticated route binds the request header to the current account, validates HTTPS Supabase origin and public key, and returns a five-minute HMAC token; RLS scopes private receive topics by the signed `app_user_id`. Focused `tests/realtime-token.test.mjs` passed 3/3. No hosted Supabase test occurred.
 - Prior same-source milestone evidence: full suite 322/322, full lint, TypeScript, production web build and disposable PostgreSQL task-transaction integration passed. These were run before `689bede`; they are not claimed as a rerun after it.
 
 ## Consolidation decisions
@@ -40,4 +41,4 @@ No authorized live-provider credentials or Supabase Realtime config, no attached
 
 ## Next executable action
 
-Continue Phase C on the canonical web/server path: inspect remaining concrete conversational/entity-resolution gaps and reproduce one against authenticated disposable state before changing it. Reuse the passing task/provider integration; do not rerun it absent a relevant code change. Keep native, live-model, hosted Realtime and production gates explicit. Do not import dirty worktrees wholesale or the single-PCM candidate without AEC, compilation and false-positive mitigation.
+Continue with the remaining current-source requirements where local evidence is possible; refresh only stale equivalent architecture/acceptance documentation, then run a final relevant regression once if source changes occur. Live-model, hosted Realtime, Java/native build, physical Android, signing compatibility, and production approval remain external gates. Do not import dirty worktrees wholesale or the single-PCM candidate without AEC, compilation and false-positive mitigation.

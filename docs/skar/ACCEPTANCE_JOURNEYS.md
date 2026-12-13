@@ -2,7 +2,7 @@
 
 > Current authoritative requirement matrix and acceptance evidence: [CONSOLIDATION_AND_ACCEPTANCE.md](./CONSOLIDATION_AND_ACCEPTANCE.md). This file is a chronological implementation ledger; older row notes below predate the 2026-12-06 consolidation and are not the current status. Current result: 0/12 fully passed E2E.
 
-Updated 2026-12-06. This ledger separates implementation evidence from a fully verified end-to-end result. A journey is complete only after its required UI/voice path, persisted state, platform adapter, and recovery behavior have been exercised together. Current result: **0/12 complete**. Unit tests and successful builds do not change that count.
+Updated 2026-12-13. This ledger separates implementation evidence from a fully verified end-to-end result. A journey is complete only after its required UI/voice path, persisted state, platform adapter, and recovery behavior have been exercised together. Current result: **0/12 fully complete**. Unit tests and successful builds do not change that count. The table below is the prior journey ledger; the current-source evidence overlay immediately below it supersedes older environment and checkpoint notes.
 
 | # | Journey | Source status | End-to-end status / evidence still needed |
 |---|---|---|---|
@@ -21,10 +21,18 @@ Updated 2026-12-06. This ledger separates implementation evidence from a fully v
 
 ## Cross-cutting blockers
 
-- An Android device is connected over USB; microphone, wake, OCR, notification and playback journeys have not yet been verified on it.
+- No Android device is attached to ADB in the current environment (rechecked 2026-12-13); native microphone, wake, OCR, notification and playback journeys remain physically unverified.
 - A separate disposable local PostgreSQL instance passed all 27 migrations and `tests/task-transactions.integration.mjs`, including a contention check on the database claim operation. It does not exercise the complete routine HTTP handoff.
 - Routine device handoff now claims the waiting step on the server and uses a browser lock for attempts in the same profile. Client tests cover interrupted execution markers and rejected claims. Route-level concurrency, interrupted claims, and physical-device behavior remain unverified; browsers without Web Locks cannot execute the device action.
 - The stale-run timeout currently uses the run's original creation time. A run resumed after a long device wait can therefore appear stale immediately; its timeout needs a durable last-activity timestamp before concurrent status checks are safe.
 - No live OpenRouter key/model probe was performed in this continuation.
 - The current debug APK was built with a reserved placeholder API origin and is not a user-ready release. It is debug-signed only.
 - No commit, push, production migration, release signing or deployment was performed.
+
+## Current-source evidence overlay — 2026-12-13
+
+- The supplied task-reference failure (“Mark my software engineering task done”) now has an authenticated browser acceptance against disposable PostgreSQL: Skar offers the matching task, persisted state is asserted unchanged before the user selects it, and exactly the selected row is then completed. This is one partial subjourney; it does not reproduce the user's production cache or physical speech.
+- A second browser subjourney completes a local task and asks “What exactly did you change in your previous response?”; the answer is grounded in that latest local result, and PostgreSQL confirms the task state. This does not establish full conversational journey completion.
+- Synthetic provider task-search/clarification and malformed Gemini response checks passed through `tests/task-transactions.integration.mjs`; no live model was used.
+- Current consolidated web checks recorded at `239e2a1`: Node tests 323/323, lint, TypeScript and Next production build (43 static pages) passed. Disposable task transaction integration passed after the source checkpoint.
+- Android native build is unavailable because no Java runtime is installed; physical tests are unavailable because `adb devices -l` is empty. Live provider credentials and hosted Supabase Realtime configuration are absent. Therefore the master journey count remains 0/12 fully complete despite the newer partial browser evidence.
