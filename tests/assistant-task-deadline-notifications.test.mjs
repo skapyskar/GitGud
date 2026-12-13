@@ -60,6 +60,7 @@ test("stale delivered deadline alerts are still cleaned when pending notificatio
     { isNative: true, notifications, storage });
 
   assert.equal(result.ok, false);
+  assert.equal(result.cancelled, 2);
   assert.deepEqual(removed, [2100000091, 2100000092]);
 });
 

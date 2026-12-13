@@ -122,13 +122,17 @@ export async function reconcileTaskDeadlineAlerts(accountId: string, tasks: Dead
     } catch {
       // Pending state is required before scheduling, but it must not prevent
       // stale delivered alerts from being removed after task/account changes.
+      let deliveredCancelled = 0;
       try {
         const delivered = await notifications.getDeliveredNotifications();
         const staleDelivered = delivered.notifications.filter(item => item.extra && typeof item.extra === "object" &&
           item.extra.skarDeadlineAlert === true && (item.extra.skarAccountId !== accountId || !wantedIds.has(item.id)));
-        if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
+        if (staleDelivered.length) {
+          await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
+          deliveredCancelled = staleDelivered.length;
+        }
       } catch { /* Preserve the pending-query failure; the next reconciliation retries both collections. */ }
-      return { ok: false, scheduled: 0, cancelled: 0, reason: "Android could not reconcile task deadline alerts." };
+      return { ok: false, scheduled: 0, cancelled: deliveredCancelled, reason: "Android could not reconcile task deadline alerts." };
     }
     const ours = pending.notifications.filter(item => item.extra && typeof item.extra === "object" &&
       (item.extra as Record<string, unknown>).skarDeadlineAlert === true);
