@@ -36,6 +36,12 @@ public final class WakeHandoffTest {
         assertFalse(WakeHandoff.acknowledge("unrelated", otherScope, 2003L));
     }
 
+    @Test public void missingSessionScopeDiscardsPendingWakeInsteadOfBlockingRearm() {
+        WakeHandoff.Payload pending = WakeHandoff.publish("show my tasks", null, SCOPE, 2500L);
+        assertNull(WakeHandoff.peek(pending.token, null, 2501L));
+        assertFalse(WakeHandoff.isPending(2502L));
+    }
+
     @Test public void expiredWakeCannotBeReadOrAcknowledged() {
         WakeHandoff.Payload pending = WakeHandoff.publish("start focus", 0.8f, SCOPE, 3000L);
         assertNotNull(pending);

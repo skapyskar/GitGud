@@ -24,7 +24,15 @@ public final class SkarSessionService extends VoiceInteractionSessionService {
                 }
                 Intent launch = new Intent(getContext(), MainActivity.class);
                 if (input != null && input.containsKey(GitGudWakeService.WAKE_TOKEN)) {
-                    launch.putExtras(input);
+                    launch.putExtra(GitGudWakeService.WAKE_TOKEN, input.getString(GitGudWakeService.WAKE_TOKEN));
+                    launch.putExtra(GitGudWakeService.WAKE_CORRELATION_ID, input.getString(GitGudWakeService.WAKE_CORRELATION_ID));
+                    launch.putExtra(GitGudWakeService.WAKE_COMMAND, input.getString(GitGudWakeService.WAKE_COMMAND));
+                    boolean hasConfidence = input.getBoolean(GitGudWakeService.WAKE_HAS_CONFIDENCE, false);
+                    launch.putExtra(GitGudWakeService.WAKE_HAS_CONFIDENCE, hasConfidence);
+                    if (hasConfidence) launch.putExtra(GitGudWakeService.WAKE_CONFIDENCE,
+                        input.getFloat(GitGudWakeService.WAKE_CONFIDENCE, Float.NaN));
+                    launch.putExtra(GitGudWakeService.WAKE_OWNER_SCOPE, input.getString(GitGudWakeService.WAKE_OWNER_SCOPE));
+                    launch.putExtra(GitGudWakeService.WAKE_EXPIRES_AT, input.getLong(GitGudWakeService.WAKE_EXPIRES_AT, 0L));
                 }
                 try {
                     startAssistantActivity(launch);

@@ -74,7 +74,11 @@ public final class GitGudWakeService extends Service implements RecognitionListe
 
     static WakeHandoff.Payload peekWake(Intent intent, Context context, String accountId, String sessionNonce) {
         String currentScope = setWakeSession(context, accountId, sessionNonce);
-        if (currentScope == null || intent == null) return null;
+        if (currentScope == null) {
+            clearWake();
+            return null;
+        }
+        if (intent == null) return null;
         long now = System.currentTimeMillis();
         String token = intent.getStringExtra(WAKE_TOKEN);
         WakeHandoff.Payload pending = WakeHandoff.peek(token, currentScope, now);
