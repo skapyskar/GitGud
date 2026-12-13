@@ -55,6 +55,47 @@ test("a read-only cross-domain request cannot enable direct reminder creation", 
   assert.equal(writes.length, 0);
 });
 
+test("provider write tools are scoped to the requested action", async () => {
+  let body;
+  globalThis.fetch = async (_url, init) => {
+    body = JSON.parse(init.body);
+    return completion({ content: "Which task do you mean?" });
+  };
+
+  await runAssistantTurn("account", "Mark my software engineering task done", scene, [], personal);
+  const completionTools = body.tools.map(tool => tool.function.name);
+  assert.ok(completionTools.includes("complete_task"));
+  assert.ok(!completionTools.includes("delete_task"));
+  assert.ok(!completionTools.includes("create_task"));
+  assert.ok(!completionTools.includes("update_task"));
+
+  await runAssistantTurn("account", "Don't delete my task, but change my task's priority to B", scene, [], personal);
+  const correctionTools = body.tools.map(tool => tool.function.name);
+  assert.ok(correctionTools.includes("update_task"));
+  assert.ok(!correctionTools.includes("delete_task"));
+  assert.ok(!correctionTools.includes("create_task"));
+
+  await runAssistantTurn("account", "Create a task called read, but don't create a reminder", scene, [], personal);
+  const mixedTools = body.tools.map(tool => tool.function.name);
+  assert.ok(mixedTools.includes("create_task"));
+  assert.ok(!mixedTools.includes("create_reminder"));
+
+  await runAssistantTurn("account", "Remind me to read in one hour", scene, [], personal);
+  const reminderTools = body.tools.map(tool => tool.function.name);
+  assert.ok(reminderTools.includes("create_reminder"));
+  assert.ok(!reminderTools.includes("create_task"));
+
+  await runAssistantTurn("account", "Start a 25-minute focus session and create a task called read", scene, [], personal);
+  const focusTools = body.tools.map(tool => tool.function.name);
+  assert.ok(focusTools.includes("start_focus_session"));
+  assert.ok(!focusTools.includes("control_music"));
+
+  await runAssistantTurn("account", "Mark that task not done", scene, [], personal);
+  const reopenTools = body.tools.map(tool => tool.function.name);
+  assert.ok(reopenTools.includes("uncomplete_task"));
+  assert.ok(!reopenTools.includes("complete_task"));
+});
+
 test("free-form completion claims without a verified receipt are rejected", async () => {
   globalThis.fetch = async () => completion({ content: "Done! I saved your reminder and paused your music. You have 9999 XP." });
   const result = await runAssistantTurn("account", "Remind me to Read in one hour", scene, [], personal);

@@ -135,26 +135,56 @@ async function retryTransientProviderFailure(response: Response | null, status: 
   return !signal?.aborted && Date.now() < deadline;
 }
 
-const EXPLICIT_MUTATION = /\b(?:add|create|make|save|set up|log|complete|finish|check off|mark|delete|remove|cancel|update|change|edit|move|reschedule|rename|skip|restore|unskip|undo|invite|propose|vote|accept|decline|contribute|start|begin|pause|resume|stop|play|select|turn on|turn off|enable|disable|adjust|extend|shorten|increase|decrease|lower|raise|remind me)\b/i;
-const NEGATED_MUTATION = /\b(?:do not|don't|never|avoid|without|no changes|just show|only show|just list|only list|read only)\b/i;
 const DEVICE_REFERENCE = /\b(?:focus|timer|music|song|track|playlist|volume|ambience|ambient|rain|ocean|wind|fire)\b/i;
 const DEVICE_OPERATION = /\b(?:start|begin|run|pause|resume|stop|play|select|skip|next|previous|shuffle|repeat|turn on|turn off|enable|disable|adjust|extend|shorten|add|remove|increase|decrease|raise|lower|volume|status|playing|remaining|left|search|find)\b/i;
 
+const REQUEST_CLAUSE_SPLIT = /\b(?:and then|then|but|instead|however|also|and)\b|[;.!?]+/i;
+const ACTION_NEGATION = /\b(?:do not|don't|never|avoid|without|no changes|just show|only show|just list|only list|read only)\b/i;
+
+function positiveRequestClauses(message: string) {
+  return message.split(REQUEST_CLAUSE_SPLIT)
+    .filter(clause => clause.trim() && !ACTION_NEGATION.test(clause));
+}
+
+function requestSupportsWriteTool(tool: string, clause: string) {
+  const intentByTool: Record<string, RegExp> = {
+    create_task: /\b(?:add|create|make|save|set up|log)\b/i,
+    create_reminder: /\b(?:remind me|(?:create|add|set up|schedule)\s+(?:a\s+)?reminder|set a reminder)\b/i,
+    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e|raise|lower|increase|decrease|set)\b/i,
+    preview_bulk_move: /\b(?:move|reschedule|bulk move|shift)\b/i,
+    delete_task: /\b(?:delete|remove|cancel)\b/i,
+    uncomplete_task: /\b(?:uncomplete|reopen|mark\b.{0,60}\b(?:not done|incomplete|unfinished)|undo\b.{0,40}\b(?:completion|completing|marking done))\b/i,
+    complete_task: /\b(?:complete|finish|check off|mark\b(?:(?!\bnot\b).){0,60}\b(?:done|complete|finished))\b/i,
+    set_habit_occurrence: /\b(?:skip|unskip|restore)\b/i,
+    apply_schedule_plan: /\b(?:apply|approve|confirm|use)\b.{0,60}\b(?:schedule|plan)\b/i,
+    undo_last_action: /\b(?:undo|reverse|revert)\b/i,
+  };
+  if (!intentByTool[tool]?.test(clause)) return false;
+  if (["create_task", "update_task", "preview_bulk_move", "delete_task", "complete_task", "uncomplete_task", "set_habit_occurrence"].includes(tool) &&
+      !/\b(?:task|tasks|quest|quests|habit|habits|backlog|todo|to-do|priority|priorities)\b/i.test(clause)) return false;
+  if (tool === "complete_task" && intentByTool.uncomplete_task.test(clause)) return false;
+  return true;
+}
+
 function providerCapabilitiesForRequest(capabilities: typeof PROVIDER_CAPABILITIES, message: string) {
-  const device = DEVICE_REFERENCE.test(message) && DEVICE_OPERATION.test(message) && !NEGATED_MUTATION.test(message);
-  const mutation = !NEGATED_MUTATION.test(message) && message
-    .split(/\b(?:and then|then|and|but|also)\b|[;.!?]+/i)
-    .some(clause => !/^\s*(?:how|what|why|explain|describe|compare|show|list|tell me about|which|when)\b/i.test(clause) &&
-      (EXPLICIT_MUTATION.test(clause) || /^\s*(?:schedule\b|can you|could you|would you|please|i want you to|i need you to)\s+schedule\b/i.test(clause)));
+  const clauses = positiveRequestClauses(message);
   return capabilities.filter(capability => {
     if (capability.tool.name === "start_focus_session") {
-      return !NEGATED_MUTATION.test(message) && /\b(?:start|begin|launch|run|set)\b.{0,60}\b(?:focus|timer)\b|\b(?:focus|timer)\b.{0,60}\b(?:start|begin|launch|run)\b/i.test(message);
+      return clauses.some(clause => /\b(?:start|begin|launch|run|set)\b.{0,60}\b(?:focus|timer)\b|\b(?:focus|timer)\b.{0,60}\b(?:start|begin|launch|run)\b/i.test(clause));
     }
     if (capability.tool.name === "schedule_focus_break_cue") {
-      return !NEGATED_MUTATION.test(message) && /\b(?:remind|notify|alert|cue)\b/i.test(message) && /\bfocus\b/i.test(message);
+      return clauses.some(clause => /\b(?:remind|notify|alert|cue)\b/i.test(clause) && /\bfocus\b/i.test(clause));
     }
-    if (capability.target === "device") return device;
-    if (capability.policy === "direct" || capability.policy === "approval") return mutation;
+    if (capability.target === "device") {
+      if (capability.tool.name === "control_music") {
+        return clauses.some(clause => DEVICE_REFERENCE.test(clause) && DEVICE_OPERATION.test(clause) &&
+          !/\b(?:start|begin|launch|run|set)\b.{0,60}\b(?:focus|timer)\b/i.test(clause));
+      }
+      return clauses.some(clause => DEVICE_REFERENCE.test(clause) && DEVICE_OPERATION.test(clause));
+    }
+    if (capability.policy === "direct" || capability.policy === "approval") {
+      return clauses.some(clause => requestSupportsWriteTool(capability.tool.name, clause));
+    }
     return true;
   });
 }
