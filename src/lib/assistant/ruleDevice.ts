@@ -3,6 +3,8 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 
 type RuleSchedule = { id: string; accountId: string; triggerType: "DAY_START" | "DAY_END" | "WEEK_REVIEW"; title: string; body: string; renderBody?: (occursAt: Date) => string; triggerTime: string; weekdays: number[]; timeZone: string; quietHoursStart: string | null; quietHoursEnd: string | null; enabled: boolean; expiresAt: string | null };
 type RuleNotice = { ruleId: string; eventKey: string; title: string; body: string };
+type RuleNotificationCleanupAdapter = Pick<typeof LocalNotifications, "getPending" | "cancel" | "getDeliveredNotifications" | "removeDeliveredNotificationsById">;
+export type RuleNotificationCleanupDependencies = { isNative?: boolean; notifications?: RuleNotificationCleanupAdapter };
 const NOTIFICATION_BASE = 1_300_000_000;
 
 export function supportsAssistantRuleNotifications() { return Capacitor.isNativePlatform(); }
@@ -44,17 +46,23 @@ export async function synchronizeScheduledRule(rule: RuleSchedule): Promise<{ ok
   } catch { return { ok: false, error: "Android could not schedule this rule. Check notification and battery settings." }; }
 }
 
-export async function cancelStaleRuleNotifications(accountId: string, activeRuleIds: Set<string>) {
-  if (!Capacitor.isNativePlatform()) return;
+export async function cancelStaleRuleNotifications(accountId: string, activeRuleIds: Set<string>, dependencies: RuleNotificationCleanupDependencies = {}) {
+  if (!accountId || !(dependencies.isNative ?? Capacitor.isNativePlatform())) return;
+  const notifications = dependencies.notifications ?? LocalNotifications;
+  const isStaleRuleNotification = (item: { extra?: unknown }) => {
+    const extra = item.extra && typeof item.extra === "object" ? item.extra as Record<string, unknown> : {};
+    return typeof extra.skarRuleId === "string" && (extra.skarAccountId !== accountId || !activeRuleIds.has(extra.skarRuleId));
+  };
   try {
-    const pending = await LocalNotifications.getPending();
-    const stale = pending.notifications.filter(item => {
-      const extra = item.extra && typeof item.extra === "object" ? item.extra as Record<string, unknown> : {};
-      if (typeof extra.skarRuleId !== "string") return false;
-      return extra.skarAccountId !== accountId || !activeRuleIds.has(extra.skarRuleId);
-    }).map(item => ({ id: item.id }));
-    if (stale.length) await LocalNotifications.cancel({ notifications: stale });
-  } catch { /* Keep pending notifications when reconciliation is temporarily unavailable. */ }
+    const pending = await notifications.getPending();
+    const stale = pending.notifications.filter(isStaleRuleNotification).map(item => ({ id: item.id }));
+    if (stale.length) await notifications.cancel({ notifications: stale });
+  } catch { /* Continue delivered cleanup when pending reconciliation is temporarily unavailable. */ }
+  try {
+    const delivered = await notifications.getDeliveredNotifications();
+    const stale = delivered.notifications.filter(isStaleRuleNotification).map(item => ({ id: item.id }));
+    if (stale.length) await notifications.removeDeliveredNotificationsById({ ids: stale.map(item => item.id) });
+  } catch { /* Rule cleanup is retried on the next sync or app resume. */ }
 }
 
 function clockMinutes(value: string) { return Number(value.slice(0, 2)) * 60 + Number(value.slice(3)); }
