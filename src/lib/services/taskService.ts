@@ -49,6 +49,7 @@ export interface UpdateTaskInput {
   repeatDays?: string | null;
   allocatedDuration?: number | null;
   frequency?: number;
+  timeZone?: string;
 }
 
 export class VersionConflictError extends Error {
@@ -106,7 +107,7 @@ function assertValidTimeZone(timeZone?: string): void {
   try {
     new Intl.DateTimeFormat("en", { timeZone }).format(new Date(0));
   } catch {
-    throw new TaskDomainError("Enter a valid IANA time zone before changing task progress.", 400, "INVALID_TIME_ZONE");
+    throw new TaskDomainError("Enter a valid IANA time zone before changing task data.", 400, "INVALID_TIME_ZONE");
   }
 }
 
@@ -188,17 +189,31 @@ function taskCreationData(userId: string, input: CreateTaskInput) {
   } satisfies Prisma.TaskCreateManyInput;
 }
 
-export async function createTaskForUser(userId: string, input: CreateTaskInput, transaction?: TaskTransaction): Promise<Task> {
-  const [task] = await createTasksForUser(userId, [input], transaction);
+export async function createTaskForUser(
+  userId: string,
+  input: CreateTaskInput,
+  transaction?: TaskTransaction,
+  timeZone?: string,
+  now: Date = new Date(),
+): Promise<Task> {
+  const [task] = await createTasksForUser(userId, [input], transaction, timeZone, now);
   return task;
 }
 
-export function createTasksForUser(userId: string, inputs: CreateTaskInput[], transaction?: TaskTransaction) {
+export function createTasksForUser(
+  userId: string,
+  inputs: CreateTaskInput[],
+  transaction?: TaskTransaction,
+  timeZone?: string,
+  now: Date = new Date(),
+) {
+  assertValidTimeZone(timeZone);
   const data = inputs.map(input => taskCreationData(userId, input));
+  const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
+  const today = timeZone ? dateForCalendarKey(todayKey) : dayStart(now);
   return withTaskTransaction(userId, async tx => {
-    if (data.some(task => task.type === "WEEKLY")) await seedTodayLog(userId, tx);
+    if (data.some(task => task.type === "WEEKLY")) await seedTodayLog(userId, tx, today);
     const tasks = data.length === 1 ? [await tx.task.create({ data: data[0] })] : await tx.task.createManyAndReturn({ data });
-    const today = dayStart();
     const increments = new Map<number, number>();
     for (const task of data) {
       const dueToday = task.type === "WEEKLY" && task.repeatDays?.split(",").includes(String(today.getDay()));
@@ -219,11 +234,13 @@ export function createTasksForUser(userId: string, inputs: CreateTaskInput[], tr
   }, transaction);
 }
 
-async function possibleXPDate(tx: TaskTransaction, task: Task): Promise<Date | null> {
+async function possibleXPDate(tx: TaskTransaction, task: Task, timeZone?: string, now: Date = new Date()): Promise<Date | null> {
   if (task.type === "DAILY" && task.scheduledDate) return dayStart(task.scheduledDate);
-  if (task.type !== "WEEKLY" || !task.repeatDays?.split(",").map(Number).includes(todayDayIndex())) return null;
-  const today = dayStart();
-  const tomorrow = dayStart();
+  const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
+  const weekday = timeZone ? weekdayForCalendarKey(todayKey) : now.getDay();
+  if (task.type !== "WEEKLY" || !task.repeatDays?.split(",").map(Number).includes(weekday)) return null;
+  const today = dateForCalendarKey(todayKey);
+  const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const instance = await tx.task.findFirst({ where: { userId: task.userId, templateId: task.id,
     scheduledDate: { gte: today, lt: tomorrow } }, select: { id: true } });
@@ -242,7 +259,13 @@ async function adjustPossibleXP(tx: TaskTransaction, userId: string, date: Date,
   }
 }
 
-export async function updateTaskForUser(userId: string, input: UpdateTaskInput, transaction?: TaskTransaction): Promise<Task> {
+export async function updateTaskForUser(
+  userId: string,
+  input: UpdateTaskInput,
+  transaction?: TaskTransaction,
+  now: Date = new Date(),
+): Promise<Task> {
+  assertValidTimeZone(input.timeZone);
   if (input.venue != null && (typeof input.venue !== "string" || input.venue.trim().length > 200)) {
     throw new TaskDomainError("Venue must be 200 characters or fewer");
   }
@@ -260,7 +283,9 @@ export async function updateTaskForUser(userId: string, input: UpdateTaskInput, 
     const adjustsPossible = !existing.isCompleted &&
       [input.type, input.tier, input.allocatedDuration, input.plannedDate, input.scheduledDate, input.repeatDays]
         .some(value => value !== undefined);
-    if (adjustsPossible && (existing.type === "WEEKLY" || input.type === "WEEKLY")) await seedTodayLog(userId, tx);
+    const todayKey = input.timeZone ? calendarDateKeyInTimeZone(now, input.timeZone) : dayKey(now);
+    const today = dateForCalendarKey(todayKey);
+    if (adjustsPossible && (existing.type === "WEEKLY" || input.type === "WEEKLY")) await seedTodayLog(userId, tx, today);
 
     const nextTier = input.tier ?? existing.tier;
     const basePoints = tierBaseXP(nextTier);
@@ -322,8 +347,8 @@ export async function updateTaskForUser(userId: string, input: UpdateTaskInput, 
     const task = await tx.task.findUniqueOrThrow({ where: { id: existing.id } });
 
     if (adjustsPossible) {
-      const oldDate = await possibleXPDate(tx, existing);
-      const newDate = await possibleXPDate(tx, task);
+      const oldDate = await possibleXPDate(tx, existing, input.timeZone, now);
+      const newDate = await possibleXPDate(tx, task, input.timeZone, now);
       const oldXP = possibleXPForTask(existing.tier, !!existing.allocatedDuration);
       const newXP = possibleXPForTask(task.tier, !!task.allocatedDuration);
       if (oldDate && newDate && oldDate.getTime() === newDate.getTime()) {

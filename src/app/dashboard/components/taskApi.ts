@@ -24,6 +24,7 @@ async function call<T>(
   body: Record<string, unknown>, entityId: string, pendingResult: T
 ): Promise<(T & { syncState: "queued" }) | null> {
   body = { ...body,
+    timeZone: typeof body.timeZone === "string" ? body.timeZone : (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
     ...(Object.hasOwn(body, "scheduledDate") && { scheduledDate: calendarDateInput(body.scheduledDate) }),
     ...(Object.hasOwn(body, "plannedDate") && { plannedDate: calendarDateInput(body.plannedDate) }),
   };
@@ -73,6 +74,7 @@ export async function createTasks(payloads: Record<string, unknown>[]) {
   const tasks = payloads.map(payload => {
     const id = typeof payload.id === "string" ? payload.id : `local_${generateMutationId()}`;
     return { id, payload: { ...payload, id,
+      timeZone: typeof payload.timeZone === "string" ? payload.timeZone : (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
       ...(Object.hasOwn(payload, "scheduledDate") && { scheduledDate: calendarDateInput(payload.scheduledDate) }),
       ...(Object.hasOwn(payload, "plannedDate") && { plannedDate: calendarDateInput(payload.plannedDate) }),
     } };

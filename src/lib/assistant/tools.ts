@@ -467,7 +467,8 @@ export async function executeAssistantTool(
       break;
     }
     case "preview_timetable":
-      return { ok: true, result: await proposeTimetable(userId, args.items, { operationId, requestId, workflowId, toolName, arguments: args }) };
+      return { ok: true, result: await proposeTimetable(userId, args.items,
+        { operationId, requestId, workflowId, toolName, arguments: args, timeZone: scene.timeZone }) };
     case "get_scene": {
       const domains = new Set(scene.contextDomains ?? []);
       const today = localCalendarDateStart(new Date(scene.activeDate ?? Date.now()), scene.timeZone ?? "UTC");
@@ -630,7 +631,7 @@ export async function executeAssistantTool(
       const created = await executeLoggedMutation(userId, toolName, args, async tx => {
         const task = await createTaskForUser(userId, {
           ...input, type, ...(type === "DAILY" && !input.scheduledDate && { scheduledDate: localCalendarDateStart(new Date(scene.activeDate ?? Date.now()), scene.timeZone ?? "UTC") }),
-        }, tx);
+        }, tx, scene.timeZone);
         return { result: task, undoJson: { operation: "DELETE_TASK", taskId: task.id } };
       }, operationId, requestId, workflowId);
       if ("cancelled" in created && created.cancelled) return { ok: false, result: created.result };
@@ -645,7 +646,8 @@ export async function executeAssistantTool(
       }
       const before = await prisma.task.findFirst({ where: { id: args.taskId, userId } });
       if (!before) return { ok: false, result: { error: "Task not found" } };
-      result = await proposeChanges(userId, [{ kind: "update", taskId: before.id, input: args as unknown as UpdateTaskInput }], undefined, undefined,
+      result = await proposeChanges(userId, [{ kind: "update", taskId: before.id,
+        input: { ...args, timeZone: scene.timeZone } as unknown as UpdateTaskInput }], undefined, undefined,
         { operationId, requestId, workflowId, toolName, arguments: args });
       break;
     }

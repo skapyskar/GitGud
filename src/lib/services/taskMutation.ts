@@ -72,7 +72,8 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
       const conflict = pasteScheduleConflict(p, tasks);
       if (conflict) throw new TaskDomainError(conflict);
     }
-    return createTaskForUser(userId, { ...p, id } as CreateTaskInput, tx);
+    return createTaskForUser(userId, { ...p, id } as CreateTaskInput, tx,
+      typeof p.timeZone === "string" ? p.timeZone : undefined);
   }
   if (p.expectedVersion !== undefined) {
     const task = await tx.task.findFirst({ where: { id, userId } });

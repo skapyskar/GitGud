@@ -251,7 +251,8 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
         const items = expandVelloreImport(vellore, destination, tier, tiers, courseCodes, new Date());
         if (!items.length) return { ok: false, result: { error: "No matching class sessions for that destination." } };
         if (signal?.aborted) return { ok: false, result: { error: "Request cancelled before the preview was created" } };
-        return { ok: true, result: await proposeTimetable(userId, items, { operationId, requestId, workflowId, toolName: tool, arguments: args }) };
+        return { ok: true, result: await proposeTimetable(userId, items,
+          { operationId, requestId, workflowId, toolName: tool, arguments: args, timeZone: scopedScene.timeZone }) };
       }
       const executed = await executeAssistantTool(userId, tool, args, scopedScene, signal, operationId, requestId, workflowId);
       if (tool === "search_tasks" && executed.ok) {

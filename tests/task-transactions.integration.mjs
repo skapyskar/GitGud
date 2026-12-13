@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
@@ -20,7 +21,7 @@ const { PrismaClient } = await jiti.import("../prisma/generated/client.ts");
 const pool = new Pool({ connectionString: url.href });
 const db = new PrismaClient({ adapter: new PrismaPg(pool) });
 globalThis.prisma = db;
-const { TaskDomainError, createTaskForUser, completeTaskForUser, uncompleteTaskForUser, deleteTaskForUser, updateTaskForUser,
+const { TaskDomainError, createTaskForUser, createTasksForUser, completeTaskForUser, uncompleteTaskForUser, deleteTaskForUser, updateTaskForUser,
   seedTodayLog, setHabitOccurrenceSkippedForUser } = await jiti.import("../src/lib/services/taskService.ts");
 const { possibleXPForTask } = await jiti.import("../src/lib/gamification.ts");
 const { calendarDateKeyInTimeZone } = await jiti.import("../src/lib/dates.ts");
@@ -62,6 +63,66 @@ try {
   assert.deepEqual((await db.assistantSettings.findUniqueOrThrow({ where: { userId: user.id } })).availabilityProfile,
     availabilityProfile);
   console.log("Verified account-scoped weekly availability persists with date overrides");
+
+  const createCalendarUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+  try {
+    const accountMonday = new Date("2026-12-14T00:00:00.000Z");
+    const [mondayHabit] = await createTasksForUser(createCalendarUser.id, [{ title: "Monday habit", type: "WEEKLY", repeatDays: "1", tier: "C" }],
+      undefined, "Asia/Kolkata", new Date("2026-12-13T20:00:00.000Z"));
+    const mondayLog = await db.dayLog.findUnique({ where: { userId_date: { userId: createCalendarUser.id, date: accountMonday } } });
+    assert.equal(mondayLog?.possibleXP, possibleXPForTask("C", false),
+      "creating a weekly task at UTC Sunday / account Monday must seed potential XP on the account-local Monday");
+    const { proposeChanges: proposeCalendarUpdate, approveChanges: approveCalendarUpdate } =
+      await jiti.import("../src/lib/assistant/approval.ts");
+    let calendarUpdateId;
+    mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-13T20:00:00.000Z") });
+    try {
+      const calendarUpdate = await proposeCalendarUpdate(createCalendarUser.id, [{ kind: "update", taskId: mondayHabit.id,
+        input: { taskId: mondayHabit.id, tier: "A", timeZone: "Asia/Kolkata" } }]);
+      assert.equal(calendarUpdate.requiresConfirmation, true);
+      calendarUpdateId = calendarUpdate.approvalId;
+      await approveCalendarUpdate(createCalendarUser.id, calendarUpdate.approvalId);
+    } finally {
+      mock.timers.reset();
+    }
+    const updatedMondayLog = await db.dayLog.findUnique({ where: { userId_date: { userId: createCalendarUser.id, date: accountMonday } } });
+    assert.equal(updatedMondayLog?.possibleXP, possibleXPForTask("A", false),
+      "editing a weekly habit at UTC Sunday / account Monday must update potential XP on the account-local Monday");
+    const approvedCalendarUpdate = await db.assistantActionLog.findUniqueOrThrow({ where: { id: calendarUpdateId } });
+    const savedUndo = approvedCalendarUpdate.undoJson;
+    assert.equal(savedUndo.tasks[0].input.timeZone, "Asia/Kolkata",
+      "the approved update's undo receipt must preserve the calendar context");
+    mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-13T20:00:00.000Z") });
+    try {
+      const undoProposal = await proposeCalendarUpdate(createCalendarUser.id, savedUndo.tasks.map(task => ({
+        kind: "update", taskId: task.taskId, input: task.input,
+      })), approvedCalendarUpdate.id);
+      await approveCalendarUpdate(createCalendarUser.id, undoProposal.approvalId);
+    } finally {
+      mock.timers.reset();
+    }
+    const undoneMondayLog = await db.dayLog.findUnique({ where: { userId_date: { userId: createCalendarUser.id, date: accountMonday } } });
+    assert.equal(undoneMondayLog?.possibleXP, possibleXPForTask("C", false),
+      "undoing a weekly habit edit must restore potential XP on the same account-local date");
+    const { proposeTimetable: proposeCalendarTimetable, approveChanges: approveCalendarTimetable } =
+      await jiti.import("../src/lib/assistant/approval.ts");
+    mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-13T20:00:00.000Z") });
+    try {
+      const timetable = await proposeCalendarTimetable(createCalendarUser.id, [{ title: "Imported Monday class", destination: "WEEKLY",
+        tier: "C", start: "2026-12-14T09:00:00+05:30", end: "2026-12-14T10:00:00+05:30" }],
+      { toolName: "preview_timetable", timeZone: "Asia/Kolkata" });
+      await approveCalendarTimetable(createCalendarUser.id, timetable.approvalId);
+    } finally {
+      mock.timers.reset();
+    }
+    const afterTimetableLog = await db.dayLog.findUnique({ where: { userId_date: { userId: createCalendarUser.id, date: accountMonday } } });
+    assert.equal(afterTimetableLog?.possibleXP, possibleXPForTask("C", false) + possibleXPForTask("C", true),
+      "approving an imported weekly timetable entry must add potential XP to the account-local Monday");
+  } finally {
+    await db.user.delete({ where: { id: createCalendarUser.id } });
+  }
+  console.log("Verified weekly task creation seeds potential XP on the account-local date");
+
   const { beginAssistantWorkflow, beginAssistantWorkflowStep, claimAssistantDeviceStep, finishAssistantWorkflowStep,
     transitionAssistantWorkflow, requestAssistantWorkflowCancellation, classifyAssistantWorkflowOutcome,
     retryFailedAssistantWorkflowStep } = await jiti.import("../src/lib/assistant/workflow.ts");
