@@ -4,10 +4,34 @@ export function jsonObject(value: unknown): JsonObject | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : undefined;
 }
 
+function safeProviderValue(value: unknown, ancestors = new Set<object>(), depth = 0): boolean {
+  if (depth > 16) return false;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (!value || typeof value !== "object") return true;
+  if (ancestors.has(value)) return false;
+  if (Array.isArray(value)) {
+    if (value.length > 500) return false;
+    ancestors.add(value);
+    const safe = value.every(item => safeProviderValue(item, ancestors, depth + 1));
+    ancestors.delete(value);
+    return safe;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  const entries = Object.entries(value);
+  if (entries.length > 500 || entries.some(([key]) => ["__proto__", "prototype", "constructor"].includes(key))) return false;
+  ancestors.add(value);
+  const safe = entries.every(([, item]) => safeProviderValue(item, ancestors, depth + 1));
+  ancestors.delete(value);
+  return safe;
+}
+
 export function readToolArguments(value: unknown) {
-  if (value == null || value === "") return {};
-  if (typeof value !== "string") return jsonObject(value);
-  try { return jsonObject(JSON.parse(value)); } catch { return undefined; }
+  if (value == null || value === "") return undefined;
+  try {
+    const args = jsonObject(typeof value === "string" ? JSON.parse(value) : value);
+    return args && safeProviderValue(args) ? args : undefined;
+  } catch { return undefined; }
 }
 
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -32,9 +56,11 @@ export function readCompletion(json: unknown) {
     const payload = jsonObject(call?.function);
     const name = string(payload?.name);
     const args = readToolArguments(payload?.arguments);
-    const id = string(call?.id) || `gitgud_call_${index}`;
+    const explicitId = call?.id;
+    const validId = explicitId === undefined || (typeof explicitId === "string" && /^[!-~]{1,256}$/.test(explicitId));
+    const id = typeof explicitId === "string" && explicitId.length > 0 ? explicitId : `gitgud_call_${index}`;
     const validType = call?.type === undefined || call.type === "function";
-    return validType && name && args ? { id, name, args } : undefined;
+    return validType && validId && /^[a-zA-Z0-9_-]{1,64}$/.test(name) && args ? { id, name, args } : undefined;
   });
   const malformed = malformedEnvelope || calls.length > 8 || parsed.some(call => !call) ||
     new Set(parsed.map(call => call?.id)).size !== parsed.length;

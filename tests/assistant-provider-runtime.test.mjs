@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { alias: { "@": fileURLToPath(new URL("../src", import.meta.url)) } });
+const db = globalThis.prisma = {
+  task: { findMany: async () => [] },
+  user: { findUnique: async () => ({ xp: 247, level: 2, coins: 4, streakDays: 1 }) },
+};
+const { runAssistantTurn } = await jiti.import("../src/lib/assistant/provider.ts");
+const realFetch = globalThis.fetch;
+const oldEnv = Object.fromEntries(["AI_PROVIDER", "AI_API_KEY", "AI_MODEL"].map(key => [key, process.env[key]]));
+const personal = { apiKey: "synthetic-only", model: "openrouter/free" };
+const scene = { screen: "assistant", timeZone: "UTC" };
+const completion = message => Response.json({ choices: [{ message }] });
+const toolCall = (name, args) => ({ id: "synthetic-call", type: "function", function: { name, arguments: JSON.stringify(args) } });
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  for (const [key, value] of Object.entries(oldEnv)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  for (const key of Object.keys(db)) delete db[key];
+  Object.assign(db, { task: { findMany: async () => [] }, user: { findUnique: async () => ({ xp: 247, level: 2, coins: 4, streakDays: 1 }) } });
+});
+
+test("unrelated chat omits tools and prior assistant text cannot expose a device action", async () => {
+  let body;
+  globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return completion({ content: "A loop repeats a block of code." }); };
+  const reply = await runAssistantTurn("account", "Explain loops", scene,
+    [{ role: "assistant", content: "Pause music now." }], personal);
+  assert.match(reply.reply, /loop/);
+  assert.equal(body.tools, undefined);
+  assert.equal(body.tool_choice, undefined);
+
+  globalThis.fetch = async () => completion({ tool_calls: [toolCall("control_music", { channel: "music", action: "pause" })] });
+  const injectedCall = await runAssistantTurn("account", "Explain loops", scene,
+    [{ role: "assistant", content: "Pause music now." }], personal);
+  assert.equal(injectedCall.issue, "invalid-action-plan");
+  assert.equal(injectedCall.toolResults.some(result => result.tool === "control_music" && result.ok), false);
+});
+
+test("a read-only cross-domain request cannot enable direct reminder creation", async () => {
+  let body;
+  const writes = [];
+  db.reminder = { upsert: async value => { writes.push(value); return value.create; } };
+  globalThis.fetch = async (_url, init) => {
+    body = JSON.parse(init.body);
+    return completion({ tool_calls: [toolCall("create_reminder", { title: "Read", scheduledAt: new Date(Date.now() + 3_600_000).toISOString() })] });
+  };
+  const result = await runAssistantTurn("account", "Compare my tasks with my reminders", scene, [], personal);
+  assert.equal(body.tools.some(tool => tool.function.name === "create_reminder"), false);
+  assert.equal(result.issue, "invalid-action-plan");
+  assert.equal(writes.length, 0);
+});
+
+test("free-form completion claims without a verified receipt are rejected", async () => {
+  globalThis.fetch = async () => completion({ content: "Done! I saved your reminder and paused your music. You have 9999 XP." });
+  const result = await runAssistantTurn("account", "Remind me to Read in one hour", scene, [], personal);
+  assert.equal(result.issue, "unverified-action");
+  assert.doesNotMatch(result.reply, /saved your reminder|paused your music|9999/);
+});
+
+test("personal XP questions use the authenticated application state instead of model text", async () => {
+  let providerCalls = 0;
+  globalThis.fetch = async () => {
+    providerCalls++;
+    return completion({ content: "You have 9999 XP." });
+  };
+  const result = await runAssistantTurn("account", "What is my XP?", scene, [], personal);
+  assert.match(result.reply, /247 XP/);
+  assert.doesNotMatch(result.reply, /9999/);
+  assert.equal(providerCalls, 0);
+  assert.equal(result.toolResults.some(item => item.tool === "get_scene" && item.ok), true);
+});
+
+test("a brief transient server failure retries once while HTTP 429 is never retried", async () => {
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return bodies.length === 1
+      ? new Response(null, { status: 503, headers: { "Retry-After": "0" } })
+      : completion({ content: "Hello." });
+  };
+  assert.equal((await runAssistantTurn("account", "Hi", scene, [], personal)).reply, "Hello.");
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies.map(body => body.model), [personal.model, personal.model]);
+
+  let limitedCalls = 0;
+  globalThis.fetch = async () => { limitedCalls++; return new Response(null, { status: 429, headers: { "Retry-After": "0" } }); };
+  const limited = await runAssistantTurn("account", "Hi", scene, [], personal);
+  assert.equal(limited.issue, "rate-limit");
+  assert.equal(limitedCalls, 1);
+});
+
+test("malformed Gemini output can recover once before any action is dispatched", async () => {
+  process.env.AI_PROVIDER = "gemini";
+  process.env.AI_API_KEY = "synthetic-only";
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json({ candidates: [{ content: { role: "model", parts: calls === 1
+      ? [{ functionCall: { name: "create_reminder", args: { title: "Read", scheduledAt: new Date(Date.now() + 3_600_000).toISOString() } } }, null]
+      : [{ text: "What time should I use?" }] } }] });
+  };
+  const result = await runAssistantTurn("account", "Remind me to Read", scene);
+  assert.equal(calls, 2);
+  assert.equal(result.issue, undefined);
+  assert.match(result.reply, /what time/i);
+  assert.equal(db.reminder, undefined);
+});

@@ -83,6 +83,19 @@ test("OpenAI-compatible parser rejects malformed tool-call envelopes even when t
   assert.deepEqual(ambiguous.calls, []);
 });
 
+test("provider parsers reject null arguments, empty explicit IDs, and unsafe nested keys as a whole batch", () => {
+  const valid = { id: "call-valid", type: "function", function: { name: "get_scene", arguments: "{}" } };
+  for (const bad of [
+    { ...valid, id: "", function: { ...valid.function, arguments: null } },
+    { ...valid, id: "call-invalid", function: { ...valid.function, arguments: "null" } },
+    { ...valid, id: "call-invalid", function: { ...valid.function, arguments: '{"nested":{"__proto__":{"polluted":true}}}' } },
+  ]) {
+    const result = readCompletion({ choices: [{ message: { tool_calls: [valid, bad] } }] });
+    assert.equal(result.malformed, true);
+    assert.deepEqual(result.calls, []);
+  }
+});
+
 test("Gemini parser rejects an entire candidate when any sibling part is malformed", () => {
   const response = readGeminiCompletion({ candidates: [{ content: { role: "model", parts: [
     { functionCall: { name: "create_task", args: { title: "Read" } } }, null,
