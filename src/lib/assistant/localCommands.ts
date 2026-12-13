@@ -292,7 +292,13 @@ export function parseNavigationCommand(input: string): NavigationDestination | n
   const phrase = normalizeUtterance(input).toLowerCase().replace(/[.!?]+$/, "").trim();
   const request = phrase.match(/^(?:open|show(?: me)?|go to|take me to|navigate to|switch to|bring up|let me see)\s+(.+)$/);
   if (!request) return null;
+  const explicitPageCue = /\s+(?:tab|page|screen)$/.test(request[1]);
   const destination = request[1].replace(/\s+(?:tab|page|screen)$/, "").replace(/^(?:my|the)\s+/, "").trim();
+  // “Show my task(s)” is a content request, and speech recognition often
+  // drops the final plural marker. Require an explicit navigation verb or a
+  // page cue before treating task aliases as navigation.
+  if (["task", "tasks", "quest", "quests"].includes(destination) &&
+      /^(?:show(?: me)?|let me see)\s+/.test(phrase) && !explicitPageCue) return null;
   const matches = (Object.entries(navigationAliases) as Array<[NavigationDestination, string[]]>)
     .filter(([, aliases]) => aliases.includes(destination));
   return matches.length === 1 ? matches[0][0] : null;
@@ -420,7 +426,7 @@ export function parseLocalCommand(input: string): LocalCommand | null {
     if (!query || query.length > 100) return null;
     return { kind: "search", query, list: listText === "backlog" ? "backlog" : listText === "habits" ? "habits" : "all" };
   }
-  const list = command.match(/^(?:show|list) (?:me )?(?:my )?(tomorrow['’]s tasks|tasks (?:for )?tomorrow|overdue tasks|backlog|(?:all )?tasks)$/i);
+  const list = command.match(/^(?:show|list) (?:me )?(?:my )?(tomorrow['’]s tasks?|tasks? (?:for )?tomorrow|overdue tasks?|backlog|(?:all )?tasks?)$/i);
   if (list) {
     const key = list[1].toLowerCase();
     return { kind: "list", list: key.includes("tomorrow") ? "tomorrow" : key.startsWith("overdue") ? "overdue" : key === "backlog" ? "backlog" : "all" };

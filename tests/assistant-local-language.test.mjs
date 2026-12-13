@@ -462,6 +462,15 @@ test("navigation intent does not absorb ordinary task and agenda requests", () =
   assert.deepEqual(parseLocalCommand("show my tasks today"), { kind: "list", list: "today" });
 });
 
+test("singular task-list speech transcripts remain reads instead of becoming navigation", () => {
+  for (const phrase of ["Show my task", "Show me my task", "List my task"]) {
+    assert.deepEqual(parseLocalCommand(phrase), { kind: "list", list: "all" }, phrase);
+    assert.equal(parseNavigationCommand(phrase), null, phrase);
+  }
+  assert.equal(parseNavigationCommand("open my task"), "tasks");
+  assert.equal(parseNavigationCommand("show me the tasks page"), "tasks");
+});
+
 test("offline theme commands resolve every shipped theme by full name or ID", () => {
   for (const theme of themes) {
     const byName = themes.find(item => item.name === theme.name);

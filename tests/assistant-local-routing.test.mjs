@@ -35,6 +35,13 @@ test("complete single-action commands stay on the offline fast path", () => {
   assert.equal(route("create a habit called reading every Monday and Wednesday").route, "local");
 });
 
+test("a recognition-dropped plural still routes task listing as a read, not navigation", () => {
+  for (const text of ["Show my task", "Show my tasks", "List my task"]) {
+    assert.deepEqual(interpretedCommand(text), { kind: "list", list: "all" }, text);
+    assert.equal(route(text).route, "local", text);
+  }
+});
+
 test("explicit timetable day reads use the cached offline schedule instead of provider routing", () => {
   for (const text of ["What classes do I have Monday?", "What is on my timetable Monday?", "Show my schedule Friday"]) {
     const command = interpretedCommand(text);
