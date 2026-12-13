@@ -39,6 +39,7 @@ import { cancelDeviceReminder, reminderDeviceId, scheduleDeviceReminder, support
 import { mergeAssistantSessions, normalizeAssistantSessions, type SyncedAssistantSession } from "@/lib/assistant/sessionSync";
 import { THEME_CATALOG, useTheme } from "@/app/components/theme";
 import { extractTimetableDocument, type ExtractedTimetableDocument } from "@/lib/assistant/documentExtractor";
+import { createSkarDiagnostics, type SkarDiagnosticCode, type SkarDiagnosticEvent } from "@/lib/voice/diagnostics";
 
 interface Approval {
   approvalId: string;
@@ -633,6 +634,61 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const [speechPaused, setSpeechPaused] = useState(false);
   const [onlineAI, setOnlineAI] = useState(false);
   const [onlineAIError, setOnlineAIError] = useState("");
+  const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
+  const [diagnosticsAccountId, setDiagnosticsAccountId] = useState(userId);
+  const [diagnosticEvents, setDiagnosticEvents] = useState<SkarDiagnosticEvent[]>([]);
+  const [diagnosticSyncState, setDiagnosticSyncState] = useState<string | null>(null);
+  const [lastWakeOutcome, setLastWakeOutcome] = useState("not observed");
+  const [lastRecognitionFailure, setLastRecognitionFailure] = useState<string | null>(null);
+  const pendingWakeCorrelationId = useRef<string | null>(null);
+  const diagnostics = (() => {
+    try { return typeof window !== "undefined" && userId ? createSkarDiagnostics(window.localStorage, userId) : null; }
+    catch { return null; }
+  })();
+  const logDiagnostic = (event: Omit<SkarDiagnosticEvent, "at">) => {
+    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+    try {
+      diagnostics.record(event);
+      setDiagnosticEvents(diagnostics.read());
+    } catch { /* Diagnostic storage failure must not interrupt assistant behavior. */ }
+  };
+  useEffect(() => {
+    setDiagnosticsEnabled(false);
+    setDiagnosticEvents([]);
+    setDiagnosticsAccountId(userId);
+    setDiagnosticSyncState(null);
+    setLastWakeOutcome("not observed");
+    setLastRecognitionFailure(null);
+    pendingWakeCorrelationId.current = null;
+    try {
+      const scoped = createSkarDiagnostics(window.localStorage, userId);
+      setDiagnosticsEnabled(scoped.enabled());
+      setDiagnosticEvents(scoped.read());
+    } catch { /* Diagnostics are optional and must not affect app startup. */ }
+  }, [userId]);
+  const setDiagnosticConsent = (enabled: boolean) => {
+    try {
+      const scoped = createSkarDiagnostics(window.localStorage, userId);
+      scoped.setEnabled(enabled);
+      setDiagnosticsAccountId(userId);
+      setDiagnosticsEnabled(enabled);
+      setDiagnosticEvents(scoped.read());
+    } catch { setDiagnosticsEnabled(false); }
+  };
+  const refreshDiagnosticStatus = async () => {
+    try {
+      const status = await getSyncStatus(userId);
+      setDiagnosticSyncState(`${status.state}; ${status.pendingCount} pending; ${status.conflicts.length} conflicts`);
+      logDiagnostic({ kind: "sync", outcome: status.state === "synced" ? "succeeded" : status.state === "error" ? "failed" : "pending" });
+    } catch { setDiagnosticSyncState("unavailable"); logDiagnostic({ kind: "sync", outcome: "unknown" }); }
+  };
+  const exportDiagnostics = () => {
+    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+    const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), events: diagnostics.read() }, null, 2);
+    const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "skar-diagnostics.json"; anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const [followUp, setFollowUp] = useState(true);
   const [followUpTimeout, setFollowUpTimeout] = useState(DEFAULT_FOLLOW_UP_TIMEOUT);
   const [recognitionTimeoutMs, setRecognitionTimeoutMs] = useState(30_000);
@@ -962,6 +1018,9 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       return;
     }
     onWake?.();
+    pendingWakeCorrelationId.current = correlationId ?? null;
+    setLastWakeOutcome(command?.trim() ? "wake phrase and command captured" : "wake phrase opened assistant");
+    logDiagnostic({ kind: "wake", outcome: command?.trim() ? "succeeded" : "pending", correlationId });
     if (command?.trim()) { setWakeConfidence(confidence); setWakeCommand(command.trim()); }
     else setWakeRequested(true);
     if (correlationId) {
@@ -1406,6 +1465,9 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     const history = contextMessages.slice(-ASSISTANT_HISTORY_MAX_MESSAGES).map((m) => ({ role: m.role,
       content: routineDraftHistoryContent(m.text, m.routineDraft) }));
     const requestId = crypto.randomUUID();
+    const wakeCorrelationId = pendingWakeCorrelationId.current ?? undefined;
+    pendingWakeCorrelationId.current = null;
+    logDiagnostic({ kind: "chat", outcome: "started", requestId, correlationId: wakeCorrelationId });
     let requestSent = false;
     const promptMessage: Message = { role: "user", text: importedDocument ? `${trimmed}\n[Timetable document: ${importedDocument.name}]` : trimmed, requestId };
     const latestAssistant = [...messages].reverse().find(message => message.role === "assistant");
@@ -1942,6 +2004,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           availabilityWindows, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, pendingSyncCount }, history }),
       });
       const data = jsonObject(await res.json().catch(() => null));
+      logDiagnostic({ kind: "chat", outcome: res.ok ? "succeeded" : "failed", requestId,
+        correlationId: wakeCorrelationId, ...(!res.ok ? { code: res.status >= 500 ? "provider" as const : "other" as const } : {}) });
       const reply = typeof data?.reply === "string" ? data.reply : typeof data?.error === "string" ? data.error
         : res.ok ? "GitGud received an empty or unreadable response. Try again." : `GitGud couldn’t finish the request (HTTP ${res.status}).`;
       let issue = typeof data?.issue === "string" ? data.issue :
@@ -2060,6 +2124,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }
       const workflowId = typeof data?.workflowId === "string" ? data.workflowId : undefined;
       let workflowStatus = typeof data?.workflowStatus === "string" ? data.workflowStatus : typeof data?.status === "string" ? data.status : undefined;
+      if (workflowStatus) logDiagnostic({ kind: "workflow", outcome:
+        ["COMMITTED", "COMPLETED", "SUCCEEDED"].includes(workflowStatus) ? "succeeded" :
+          ["FAILED", "CANCELLED", "OUTCOME_UNKNOWN"].includes(workflowStatus) ? "failed" : "pending",
+        requestId, correlationId: wakeCorrelationId });
       let deviceReceiptText: string | undefined;
       const pendingDeviceAction = results.flatMap(({ ok, result }) => {
         const action = jsonObject(result?.pendingDeviceAction);
@@ -2098,6 +2166,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         deviceConfirmed: Boolean(pendingDeviceAction && ["COMMITTED", "COMPLETED"].includes(workflowStatus ?? "")),
       }), spoken, !issue && approvals.length === 0);
     } catch {
+      logDiagnostic({ kind: "chat", outcome: requestSent ? "unknown" : "failed", requestId, correlationId: wakeCorrelationId,
+        code: navigator.onLine ? "provider" : "network" });
       if (onlineRequest.current?.signal.aborted) {
         if (!requestSent) {
           setMessages(previous => [...previous.filter(message => message !== promptMessage), {
@@ -2221,12 +2291,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     if (!speechPaused) stopSpeaking();
     const sessionId = voiceSession.current.startListening();
     if (sessionId === null) return;
+    logDiagnostic({ kind: "recognition", outcome: "started", correlationId: pendingWakeCorrelationId.current ?? undefined });
     liveTranscriptRef.current = "";
     setLiveTranscript("");
     setVoiceState("listening");
     stopListenRef.current = startListening(
       (transcript, confidence) => {
         stopListenRef.current = null;
+        logDiagnostic({ kind: "recognition", outcome: "succeeded", correlationId: pendingWakeCorrelationId.current ?? undefined });
         liveTranscriptRef.current = "";
         setLiveTranscript("");
         if (!voiceSession.current.acceptTranscript(sessionId, transcript)) {
@@ -2242,6 +2314,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       },
       (err) => {
         stopListenRef.current = null;
+        const code: SkarDiagnosticCode = /permission/i.test(err) ? "permission" : /timeout/i.test(err) ? "timeout" :
+          err === "no-speech" ? "no-speech" : /network/i.test(err) ? "network" : "other";
+        setLastRecognitionFailure(code);
+        logDiagnostic({ kind: "recognition", outcome: "failed", code, correlationId: pendingWakeCorrelationId.current ?? undefined });
         const partial = reviewablePartialTranscript(liveTranscriptRef.current);
         liveTranscriptRef.current = "";
         setLiveTranscript("");
@@ -2318,6 +2394,43 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       </button>
     );
   }
+
+  const diagnosticsPanel = <details className="px-3 py-2 text-xs" onToggle={event => {
+    const expanded = (event.currentTarget as HTMLDetailsElement).open;
+    if (expanded) void refreshDiagnosticStatus();
+  }}>
+    <summary>Privacy-safe Skar diagnostics</summary>
+    <label className="my-2 flex items-center gap-2">
+      <input type="checkbox" checked={diagnosticsAccountId === userId && diagnosticsEnabled} disabled={diagnosticsAccountId !== userId}
+        onChange={event => setDiagnosticConsent(event.target.checked)} />
+      Opt in to local diagnostic events
+    </label>
+    <p className="text-ink3">Off by default. When enabled, keeps up to 200 events for 7 days on this device. It stores status codes and random correlation IDs only—no transcripts, task text, prompts, account IDs or credentials. You can export or clear it here.</p>
+    <dl className="my-2 grid grid-cols-2 gap-x-2 gap-y-1">
+      <dt>Speech recognition</dt><dd>{isSpeechRecognitionSupported() ? "available" : "unavailable"}</dd>
+      <dt>Microphone session</dt><dd>{voiceState === "listening" ? "active" : "not currently active"}</dd>
+      <dt>Wake detector</dt><dd>{wakeAvailable ? (wakeEnabled ? wakeState : "off") : "unsupported here"}</dd>
+      <dt>Last wake</dt><dd>{lastWakeOutcome}</dd>
+      <dt>Last recognition failure</dt><dd>{lastRecognitionFailure ?? "none recorded"}</dd>
+      <dt>Online AI</dt><dd>{onlineAI ? "enabled; availability checked per request" : "disabled"}</dd>
+      <dt>Sync/outbox</dt><dd>{diagnosticSyncState ?? "open this panel to check"}</dd>
+      <dt>Assistant role / notification permission / installed model</dt><dd>Not exposed to this screen</dd>
+      <dt>Realtime connection / last successful sync</dt><dd>Not exposed by the current sync status API</dd>
+    </dl>
+    {diagnosticsAccountId === userId && diagnosticsEnabled && <div className="flex flex-wrap gap-2">
+      <button type="button" className="chip r-md min-h-9 px-2" onClick={exportDiagnostics}>Export safe log</button>
+      <button type="button" className="chip r-md min-h-9 px-2" onClick={() => {
+        diagnostics?.clear(); setDiagnosticEvents([]);
+      }}>Clear log</button>
+    </div>}
+    {diagnosticsAccountId === userId && diagnosticsEnabled && <ol className="mt-2 max-h-36 overflow-auto rounded border border-line p-2 text-[10px]" aria-label="Recent diagnostic events">
+      {diagnosticEvents.slice(-20).reverse().map((event, index) => <li key={`${event.at}-${index}`}>
+        {new Date(event.at).toLocaleTimeString()} · {event.kind} · {event.outcome}{event.code ? ` · ${event.code}` : ""}
+        {event.requestId ? ` · req …${event.requestId.slice(-6)}` : ""}{event.correlationId ? ` · wake …${event.correlationId.slice(-6)}` : ""}
+      </li>)}
+      {!diagnosticEvents.length && <li>No diagnostic events recorded.</li>}
+    </ol>}
+  </details>;
 
   return (
     <div className={embedded ? "mobile-chat flex flex-col h-full min-h-0" : "mobile-chat fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-50 flex w-80 max-w-[calc(100%_-_2rem)] flex-col lg:bottom-6"}>
@@ -2611,6 +2724,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           </div>}
         </div>
       </details>}
+      {embedded && diagnosticsPanel}
       {!embedded && <label className="flex items-center gap-2 px-3 py-2 text-xs">
         <input type="checkbox" checked={sessionSyncEnabled} disabled={!sessionSyncLoaded} onChange={event => void changeSessionSync(event.target.checked)} /> Sync saved chats across devices
       </label>}
@@ -2678,6 +2792,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         <label className="flex items-center gap-2 px-3 py-2 text-xs"><input type="checkbox" checked={onlineAI} onChange={event => void setOnlineAIEnabled(event.target.checked)} /> Use online AI for other requests</label>
         {onlineAIError && <p role="alert" className="px-3 text-xs text-rosy">{onlineAIError}</p>}
         <OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} />
+        {!embedded && diagnosticsPanel}
       </div>)}
       <div className="field-chat-draft-tools">
         <span role="status">{chatNotice}</span>
