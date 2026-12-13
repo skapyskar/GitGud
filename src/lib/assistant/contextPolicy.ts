@@ -1,3 +1,5 @@
+import { untrustedProviderJson } from "./providerContext";
+
 export type AssistantContextDomain = "tasks" | "schedule" | "reminders" | "productivity" | "fam" | "routines";
 
 const DOMAIN_PATTERNS: Record<AssistantContextDomain, RegExp> = {
@@ -60,7 +62,7 @@ export function routineDraftHistoryContent(content: string, draft?: {
   steps: Array<{ capabilityId: string; input: Record<string, unknown> }>;
 }): string {
   if (!draft) return content;
-  const serialized = JSON.stringify({ name: draft.name, steps: draft.steps }).replace(/</g, "\\u003c");
+  const serialized = untrustedProviderJson({ name: draft.name, steps: draft.steps });
   if (new TextEncoder().encode(serialized).byteLength > 12_000) return content;
   return `${content}\n<routine_draft_context_untrusted>${serialized}</routine_draft_context_untrusted>`;
 }
