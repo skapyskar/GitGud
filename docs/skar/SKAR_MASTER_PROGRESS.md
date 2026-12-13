@@ -285,3 +285,7 @@ A prior handoff said reminder and memory PostgreSQL integration was blocked. The
 ## Workflow integration refresh — 2026-12-13
 
 `tests/routine-route.integration.mjs`, `tests/workflow-plan.integration.mjs`, and `tests/assistant-receipt.integration.mjs` now pass against the isolated `gitgud_test` PostgreSQL container. They verify persisted routine/workflow state, claim contention, invalid-plan no-write behavior and committed-only redacted receipts. Device/provider actions are synthetic; no live model, browser effect, Android hardware or hosted Realtime is established. Production source was unchanged, so full closure suites were not repeated.
+
+## Local sync performance refresh — 2026-12-13
+
+`tests/browser-sync.integration.mjs` passed against current source, a loopback Next.js server and isolated PostgreSQL. It reported 22 incremental pulls, P95 26.4 ms response time and 266-byte mean response. Browser recovery and account-isolation assertions passed. Supabase Realtime was disabled, so this is not propagation latency.

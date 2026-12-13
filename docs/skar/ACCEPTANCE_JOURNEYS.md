@@ -44,3 +44,5 @@ Updated 2026-12-13. This ledger separates implementation evidence from a fully v
 ## Current workflow database verification — 2026-12-13
 
 The later isolated PostgreSQL rerun passed `routine-route.integration.mjs`, `workflow-plan.integration.mjs`, and `assistant-receipt.integration.mjs`. This strengthens approval/receipt and dependency-plan integration evidence for journeys 4 and 8, and confirms prevalidation/account-scope behavior. Device callbacks and provider proposals are synthetic. The overall 0/12 full journey result remains unchanged because these tests are not physical Android, live-model or hosted cross-device acceptance.
+
+The latest `tests/browser-sync.integration.mjs` run passed local browser recovery and account-isolation checks with 22 incremental pull requests (P95 response 26.4 ms, mean response 266 bytes). Supabase Realtime was disabled, so journey 7 still lacks hosted event-to-visible cross-device evidence and physical offline/reconnect acceptance.

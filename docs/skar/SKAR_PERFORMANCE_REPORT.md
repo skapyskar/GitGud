@@ -10,10 +10,10 @@ The master specification asks for a baseline before performance-sensitive change
 
 | Area | Observed evidence | Interpretation |
 |---|---|---|
-| Synthetic wake recognition candidate | The isolated sibling candidate recorded 20/24 generated positive clips accepted and 5/96 generated negative clips falsely accepted. | Synthetic-only, small sample, candidate not integrated; not Android wake accuracy and does not meet the zero-false-activation safety bar. |
+| Synthetic wake recognition candidate | The isolated sibling candidate recorded 20/24 generated positive clips accepted and 5/96 generated negative clips falsely accepted. | Synthetic-only, small sample; not Android wake accuracy. The false positives need mitigation and physical evaluation before integrating the candidate. |
 | Browser workflow | A local authenticated browser run completed task lookup/follow-up and persisted the selected task completion in disposable PostgreSQL. | One successful synthetic-provider workflow; the trace contains no request timing, so it cannot establish response latency or a percentile. |
 | Device workflow | The same browser acceptance records a 25-minute Focus timer and music pause with durable receipts. | The 1500-second timer duration is an application setting, not execution latency. Browser effects are not Android hardware measurements. |
-| Synchronization | Existing implementation and tests exercise local API/outbox behavior; no hosted Supabase Realtime two-client timing sample is retained. | Cross-device propagation P95 and event-delivery latency are unmeasured. Existing fallback polling can delay passive discovery; it is not evidence for the under-two-second target. |
+| Synchronization | Refreshed `tests/browser-sync.integration.mjs` against the current source, loopback Next.js server, and disposable PostgreSQL: 22 incremental pull requests, P95 26.4 ms response time, mean response body 266 bytes. Browser recovery and account-isolation assertions passed. The endpoint reported Supabase Realtime disabled. | This is local HTTP pull latency and payload size, not event-to-visible cross-device propagation. Hosted Realtime delivery and foreground cross-device P95 remain unmeasured; fallback polling can delay passive discovery and does not prove the under-two-second target. |
 | Automated checks | Latest recorded closure: `npm test` 333/333, TypeScript no-emit, ESLint, browser runner syntax checks, and `npm run build` passed; 43 static pages generated. | Correctness/build evidence only. Test counts and static generation are not performance measurements. |
 | Live provider | No authorized live-provider run is recorded for this checkpoint. | Provider latency, token use, request count and live-model accuracy are unmeasured. |
 | Native resource use | No current physical device, Android runtime session, battery trace, memory sample, or acoustic test is recorded. | Wake latency, first-word loss, voice completion, battery and native memory remain unmeasured. |
@@ -40,5 +40,6 @@ Live model credentials/quota, hosted Supabase Realtime configuration, Android Ja
 - `SKAR_MASTER_REPAIR.md` §18, performance targets and measurement requirements.
 - `SKAR_MASTER_CHECKPOINT.md`, current verification and evidence boundaries.
 - `DEVICE_BROWSER_ACCEPTANCE_TRACE.json`, sanitized browser effect and workflow trace.
+- `tests/browser-sync.integration.mjs`, current local pull response sample and browser recovery/account-isolation assertions; this is not hosted Realtime evidence.
 - `SKAR_DIAGNOSTIC_LEDGER.md`, user observations and reproduced regressions.
 - `PROJECT_HANDOVER.md`, operational blockers and resumption instructions.

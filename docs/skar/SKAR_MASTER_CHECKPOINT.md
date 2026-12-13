@@ -89,4 +89,5 @@ At checkpoint `0eb445b` on `repair/skar-master-repair`, latest source/test/brows
 
 - Added `SKAR_PERFORMANCE_REPORT.md` to satisfy the master deliverable using only retained measurements. It records the isolated wake-candidate clip counts (20/24 positive, 5/96 false positives), explains why browser effect durations are not latency, and marks unmeasured response, sync, and resource metrics as open.
 - No performance test or device run was added in this documentation checkpoint. The 333-test suite/build results remain source checkpoint evidence; they are not performance measurements.
+- Current-source local sync refresh: `tests/browser-sync.integration.mjs` passed on loopback and disposable PostgreSQL, reporting 22 pull requests, P95 26.4 ms response time, and 266-byte mean response. Realtime was disabled; this is not cross-device propagation latency.
 - Next: resume the first acceptance-critical implementation or deterministic integration gap. Do not rerun unchanged closure checks. External live-provider, hosted Realtime, physical Android/JDK and production-approval gates remain as documented.
