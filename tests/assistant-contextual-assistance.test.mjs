@@ -13,6 +13,31 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 } });
 
 const { buildContextualSuggestion } = await import("../src/lib/assistant/contextualAssistance.ts");
+const { cancelOtherAccountContextSuggestions } = await import("../src/lib/assistant/contextualAssistanceDevice.ts");
+
+test("account switch removes pending and delivered Skar suggestions from other accounts only", async () => {
+  const cancelled = [];
+  const removed = [];
+  const notifications = {
+    getPending: async () => ({ notifications: [
+      { id: 31, extra: { skarContextSuggestion: true, skarAccountId: "acct-b" } },
+      { id: 32, extra: { skarContextSuggestion: true, skarAccountId: "acct-a" } },
+      { id: 33, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b" } },
+    ] }),
+    cancel: async options => { cancelled.push(...options.notifications.map(item => item.id)); },
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 41, extra: { skarContextSuggestion: true, skarAccountId: "acct-b" } },
+      { id: 42, extra: { skarContextSuggestion: true, skarAccountId: "acct-a" } },
+      { id: 43, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+  };
+
+  await cancelOtherAccountContextSuggestions("acct-a", { isNative: true, notifications });
+
+  assert.deepEqual(cancelled, [31]);
+  assert.deepEqual(removed, [41]);
+});
 
 test("Focus completion suggests a short next step without applying it", () => {
   const suggestion = buildContextualSuggestion({ event: "focus-completed", now: Date.parse("2026-12-10T10:00:00Z"), timeZone: "UTC", focusTaskId: "a", tasks: [

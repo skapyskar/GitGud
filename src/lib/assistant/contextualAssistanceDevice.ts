@@ -6,12 +6,20 @@ import type { DeadlineAlertSettings } from "./taskDeadlineNotifications";
 type SuggestionLog = { day: string; keys: string[] };
 const fallbackLogs = new Map<string, SuggestionLog>();
 
-export async function cancelOtherAccountContextSuggestions(accountId: string) {
-  if (!Capacitor.isNativePlatform()) return;
+type ContextSuggestionNotificationAdapter = Pick<typeof LocalNotifications,
+  "getPending" | "cancel" | "getDeliveredNotifications" | "removeDeliveredNotificationsById">;
+export type ContextSuggestionCleanupDependencies = { isNative?: boolean; notifications?: ContextSuggestionNotificationAdapter };
+
+export async function cancelOtherAccountContextSuggestions(accountId: string, dependencies: ContextSuggestionCleanupDependencies = {}) {
+  if (!accountId || !(dependencies.isNative ?? Capacitor.isNativePlatform())) return;
+  const notifications = dependencies.notifications ?? LocalNotifications;
   try {
-    const pending = await LocalNotifications.getPending();
-    const stale = pending.notifications.filter(item => item.extra?.skarContextSuggestion === true && item.extra?.skarAccountId !== accountId);
-    if (stale.length) await LocalNotifications.cancel({ notifications: stale.map(item => ({ id: item.id })) });
+    const pending = await notifications.getPending();
+    const stalePending = pending.notifications.filter(item => item.extra?.skarContextSuggestion === true && item.extra?.skarAccountId !== accountId);
+    if (stalePending.length) await notifications.cancel({ notifications: stalePending.map(item => ({ id: item.id })) });
+    const delivered = await notifications.getDeliveredNotifications();
+    const staleDelivered = delivered.notifications.filter(item => item.extra?.skarContextSuggestion === true && item.extra?.skarAccountId !== accountId);
+    if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
   } catch { /* Account switching should not make dashboard startup fail. */ }
 }
 
