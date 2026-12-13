@@ -499,7 +499,13 @@ try {
   assert.match(localReply, /this conversation only/i);
   assert.equal(await db.assistantMemory.count({ where: { userId: otherUser.id } }), 0,
     "Short-term correction and removal never create durable memory while consent is disabled.");
-  browserControlChecks.push("memory-disabled ephemeral preference save/read/correction/removal; no durable row");
+  await askOffline("Remember that I prefer a quiet workspace");
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  localReply = await askOffline("What do you remember about my preferences?");
+  assert.match(localReply, /no matching preference in this conversation/i,
+    "Starting a new assistant session clears the prior session's ephemeral preferences.");
+  assert.equal(await db.assistantMemory.count({ where: { userId: otherUser.id } }), 0);
+  browserControlChecks.push("memory-disabled ephemeral preference lifecycle; correction/removal and new-session expiry, no durable row");
   localReply = await askOffline("Show my backlog");
   assert.match(localReply, new RegExp(accountBTitle));
   assert.doesNotMatch(localReply, new RegExp(accountATitle), "Account B cannot read Account A task data through Skar.");
