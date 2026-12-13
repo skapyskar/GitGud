@@ -17,6 +17,7 @@ const pool = new Pool({ connectionString: url.href });
 const db = new PrismaClient({ adapter: new PrismaPg(pool) });
 globalThis.prisma = db;
 const user = await db.user.create({ data: { email: `${randomUUID()}@example.invalid` } });
+let secondUser;
 globalThis.routineTestUser = user;
 
 try {
@@ -35,6 +36,19 @@ try {
     inputFingerprint: "f".repeat(64), status: "EXECUTING", updatedAt: stale } });
   await db.assistantWorkflowStep.create({ data: { workflowId: workflow.id, ordinal: 0, operationId,
     capabilityId: "tasks.create", inputFingerprint: "e".repeat(64), state: "RUNNING", createdAt: stale, updatedAt: stale } });
+
+  const mismatchedAccount = await GET({ nextUrl: new URL(`http://localhost/api/assistant/workflow?requestId=${requestId}`),
+    headers: new Headers({ "X-GitGud-Account": randomUUID() }) });
+  assert.equal(mismatchedAccount.status, 403, "The session account must match the requested account header.");
+  secondUser = await db.user.create({ data: { email: `${randomUUID()}@example.invalid` } });
+  globalThis.routineTestUser = secondUser;
+  try {
+    const foreignWorkflow = await GET({ nextUrl: new URL(`http://localhost/api/assistant/workflow?requestId=${requestId}`),
+      headers: new Headers({ "X-GitGud-Account": secondUser.id }) });
+    assert.equal(foreignWorkflow.status, 404, "A different authenticated account cannot inspect this workflow by request ID.");
+  } finally {
+    globalThis.routineTestUser = user;
+  }
 
   const first = await status(requestId);
   assert.equal(first.status, "OUTCOME_UNKNOWN", "A missing receipt after timeout is uncertainty, not proof of failure.");
@@ -134,6 +148,7 @@ try {
   console.log("Verified workflow status preserves uncertain outcomes, avoids duplicate recovery events, and reconciles a late committed receipt without replay.");
 } finally {
   await db.user.delete({ where: { id: user.id } });
+  if (secondUser) await db.user.delete({ where: { id: secondUser.id } });
   await db.$disconnect();
   await pool.end();
 }
