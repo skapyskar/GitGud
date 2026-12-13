@@ -193,10 +193,17 @@ function unverifiedMutationClaim(text: string) {
   return /\b(?:i(?:'ve| have| just)? (?:created|saved|completed|finished|deleted|updated|moved|paused|started|resumed|stopped|scheduled|sent|delivered)|successfully (?:created|saved|completed|finished|deleted|updated|moved|paused|started|resumed|stopped|scheduled|sent|delivered)|your .{0,80} (?:has been|was) (?:created|saved|completed|finished|deleted|updated|moved|paused|started|resumed|stopped|scheduled|sent|delivered))\b|(?:^|[.!?]\s*)done\b/i.test(text);
 }
 
-function finalTextReply(text: string, toolResults: AssistantResponse["toolResults"]): AssistantResponse {
-  if (unverifiedMutationClaim(text) && !verifiedMutationSummary(toolResults)) {
-    return { reply: "I can’t verify that any change was saved. Review the action status before relying on that statement.",
-      issue: "unverified-action", toolResults };
+export function finalTextReply(text: string, toolResults: AssistantResponse["toolResults"]): AssistantResponse {
+  if (unverifiedMutationClaim(text)) {
+    const verified = verifiedMutationSummary(toolResults);
+    if (!verified) {
+      return { reply: "I can’t verify that any change was saved. Review the action status before relying on that statement.",
+        issue: "unverified-action", toolResults };
+    }
+    // A receipt for one action cannot substantiate additional claims in the
+    // model's final text. For mutation-shaped replies, speak only the facts
+    // that the committed receipts themselves support.
+    return { reply: verified, toolResults };
   }
   return { reply: text, toolResults };
 }

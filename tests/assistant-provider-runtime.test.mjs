@@ -8,7 +8,7 @@ const db = globalThis.prisma = {
   task: { findMany: async () => [] },
   user: { findUnique: async () => ({ xp: 247, level: 2, coins: 4, streakDays: 1 }) },
 };
-const { runAssistantTurn } = await jiti.import("../src/lib/assistant/provider.ts");
+const { runAssistantTurn, finalTextReply } = await jiti.import("../src/lib/assistant/provider.ts");
 const realFetch = globalThis.fetch;
 const oldEnv = Object.fromEntries(["AI_PROVIDER", "AI_API_KEY", "AI_MODEL"].map(key => [key, process.env[key]]));
 const personal = { apiKey: "synthetic-only", model: "openrouter/free" };
@@ -60,6 +60,16 @@ test("free-form completion claims without a verified receipt are rejected", asyn
   const result = await runAssistantTurn("account", "Remind me to Read in one hour", scene, [], personal);
   assert.equal(result.issue, "unverified-action");
   assert.doesNotMatch(result.reply, /saved your reminder|paused your music|9999/);
+});
+
+test("one verified mutation receipt cannot ground unrelated provider success claims", () => {
+  const result = finalTextReply("I created Read and paused your music.", [{
+    tool: "create_task", ok: true, logId: "synthetic-receipt",
+    result: { title: "Read", type: "DAILY" },
+  }]);
+  assert.equal(result.reply, "Created daily “Read”.");
+  assert.doesNotMatch(result.reply, /paused|music/i);
+  assert.equal(result.issue, undefined);
 });
 
 test("personal XP questions use the authenticated application state instead of model text", async () => {
