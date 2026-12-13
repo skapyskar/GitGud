@@ -537,6 +537,11 @@ try {
   assert.deepEqual(scheduleSnapshot.result.pendingTasks
     .filter(item => item.title === skippedScheduleOccurrence.task.title).map(item => item.type).sort(), ["WEEKLY"],
   "The skipped one-off occurrence must not appear in the open-task context either.");
+  const selectedSkippedSnapshot = await executeAssistantTool(user.id, "get_scene", {}, {
+    screen: "tasks", contextDomains: ["tasks"], selectedTaskId: skippedScheduleOccurrence.task.id,
+  });
+  assert.equal(selectedSkippedSnapshot.result.selectedTask.isSkipped, true,
+    "Selected task context must distinguish a skipped occurrence from ordinary open work.");
 
   const skipHabit = await create("Skip occurrence probe", { type: "WEEKLY", repeatDays: String(new Date().getDay()) });
   await seedTodayLog(user.id);

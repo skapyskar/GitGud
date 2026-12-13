@@ -489,7 +489,7 @@ export async function executeAssistantTool(
         }) : Promise.resolve([]),
         domains.has("tasks") && scene.selectedTaskId ? prisma.task.findFirst({
           where: { userId, id: scene.selectedTaskId },
-          select: { id: true, title: true, description: true, venue: true, category: true, type: true, tier: true, isCompleted: true,
+          select: { id: true, title: true, description: true, venue: true, category: true, type: true, tier: true, isCompleted: true, isSkipped: true,
             scheduledDate: true, plannedStartTime: true, plannedEndTime: true, deadline: true, deadlineTime: true,
             allocatedDuration: true, frequency: true, completedFrequency: true },
         }) : Promise.resolve(null),
