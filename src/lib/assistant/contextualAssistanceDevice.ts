@@ -17,6 +17,8 @@ export async function cancelOtherAccountContextSuggestions(accountId: string, de
     const pending = await notifications.getPending();
     const stalePending = pending.notifications.filter(item => item.extra?.skarContextSuggestion === true && item.extra?.skarAccountId !== accountId);
     if (stalePending.length) await notifications.cancel({ notifications: stalePending.map(item => ({ id: item.id })) });
+  } catch { /* Continue to delivered cleanup even if pending cleanup fails. */ }
+  try {
     const delivered = await notifications.getDeliveredNotifications();
     const staleDelivered = delivered.notifications.filter(item => item.extra?.skarContextSuggestion === true && item.extra?.skarAccountId !== accountId);
     if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });

@@ -39,6 +39,22 @@ test("account switch removes pending and delivered Skar suggestions from other a
   assert.deepEqual(removed, [41]);
 });
 
+test("delivered account cleanup still runs when pending notification cleanup fails", async () => {
+  const removed = [];
+  const notifications = {
+    getPending: async () => { throw new Error("pending notification query failed"); },
+    cancel: async () => { throw new Error("unreachable"); },
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 51, extra: { skarContextSuggestion: true, skarAccountId: "acct-b" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+  };
+
+  await cancelOtherAccountContextSuggestions("acct-a", { isNative: true, notifications });
+
+  assert.deepEqual(removed, [51]);
+});
+
 test("Focus completion suggests a short next step without applying it", () => {
   const suggestion = buildContextualSuggestion({ event: "focus-completed", now: Date.parse("2026-12-10T10:00:00Z"), timeZone: "UTC", focusTaskId: "a", tasks: [
     { id: "a", title: "Current", tier: "S", deadline: null, allocatedDuration: 30 },
