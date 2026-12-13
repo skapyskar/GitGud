@@ -1109,7 +1109,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       if (!response.ok || typeof record?.id !== "string" || typeof record.title !== "string" || typeof record.scheduledAt !== "string") {
         throw new Error(typeof data?.error === "string" ? data.error : "Could not save the reminder.");
       }
-      const scheduled = await scheduleDeviceReminder({ reminderId: record.id, title: record.title, scheduledAt: record.scheduledAt, repeatDays: typeof record.repeatDays === "string" ? record.repeatDays : undefined });
+      const scheduled = await scheduleDeviceReminder({ accountId: userId, reminderId: record.id, title: record.title, scheduledAt: record.scheduledAt, repeatDays: typeof record.repeatDays === "string" ? record.repeatDays : undefined });
       const receiptResponse = await fetch(`/api/assistant/reminders/${encodeURIComponent(record.id)}/delivery`, {
         method: "POST", headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
         body: JSON.stringify({ deviceId: scheduled.deviceId, notificationId: scheduled.notificationId, notificationIds: scheduled.notificationIds, status: scheduled.ok ? "scheduled" : "failed" }),
@@ -1192,7 +1192,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       save({ reminderId: reminderRecord.id });
 
       if (!workflow.reminderScheduled) {
-        const scheduled = await scheduleDeviceReminder({ reminderId: reminderRecord.id, title: reminderRecord.title,
+        const scheduled = await scheduleDeviceReminder({ accountId: userId, reminderId: reminderRecord.id, title: reminderRecord.title,
           scheduledAt: reminderRecord.scheduledAt, repeatDays: workflow.repeatDays, notificationIds: workflow.notificationIds });
         if (!scheduled.ok) throw new Error(`${scheduled.error} The habit is saved; the reminder and Sunday exception can be retried from this plan.`);
         workflow = { ...workflow, reminderScheduled: true, reminderDeviceId: scheduled.deviceId,
