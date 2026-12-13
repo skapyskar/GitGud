@@ -55,6 +55,24 @@ test("delivered reminder cleanup still runs if pending notification lookup fails
   assert.deepEqual(removed, [31]);
 });
 
+test("delivered reminder cleanup still runs if pending cancellation fails", async () => {
+  const removed = [];
+  const notifications = {
+    getPending: async () => ({ notifications: [
+      { id: 41, extra: { skarReminder: true, skarAccountId: "acct-b" } },
+    ] }),
+    cancel: async () => { throw new Error("pending cancel failed"); },
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 42, extra: { skarReminder: true, skarAccountId: "acct-b" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+  };
+
+  await cancelOtherAccountReminderNotifications("acct-a", { isNative: true, notifications });
+
+  assert.deepEqual(removed, [42]);
+});
+
 test("reminder account cleanup is skipped without an account or on web", async () => {
   let called = false;
   const notifications = {
