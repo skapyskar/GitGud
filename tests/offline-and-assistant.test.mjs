@@ -525,6 +525,29 @@ test("offline habit exceptions keep the selected future day and preserve occurre
   assert.equal(restoredOccurrence.completedFrequency, 1);
 });
 
+test("queued habit occurrence changes preserve the device calendar time zone", async () => {
+  const userId = "timezone_habit_outbox_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "habit-timezone", title: "Walk", type: "WEEKLY", repeatDays: "1,2,3,4,5,6,0", tier: "C", version: 1 },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+  try {
+    const result = await taskApi.setHabitOccurrenceSkipped({
+      taskId: "habit-timezone", instanceId: "local_timezone_occurrence", skipped: true,
+      occurrenceDate: new Date(2035, 0, 2, 12),
+    });
+    assert.equal(result.syncState, "queued");
+    const [mutation] = await dbMod.getOutbox(userId);
+    assert.equal(mutation.operation, "SKIP_HABIT_OCCURRENCE");
+    assert.equal(mutation.payload.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    assert.equal(mutation.payload.scheduledDate, "2035-01-02");
+  } finally {
+    taskApi.setActiveOfflineUserId(null);
+    await dbMod.clearAccountData(userId);
+  }
+});
+
 test("synchronizeNow coalesces concurrent calls, handles conflicts, and applies tombstones", async () => {
   const userId = "user_sync";
   await dbMod.clearAccountData(userId);

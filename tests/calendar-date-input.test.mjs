@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 
-const { calendarDateInput } = await import("../src/lib/dates.ts");
+const { calendarDateInput, calendarDateKeyInTimeZone, calendarDaysBetween } = await import("../src/lib/dates.ts");
 const { localCalendarDateStart } = await import("../src/lib/assistant/taskSearch.ts");
 
 test("client calendar dates stay on the intended local day when queued for sync", () => {
@@ -36,4 +36,14 @@ test("client calendar dates stay on the intended local day when queued for sync"
     if (originalTimeZone === undefined) delete process.env.TZ;
     else process.env.TZ = originalTimeZone;
   }
+});
+
+test("account-local date boundaries and date arithmetic do not depend on the server timezone", () => {
+  const instant = new Date("2026-12-13T19:00:00.000Z");
+  assert.equal(calendarDateKeyInTimeZone(instant, "Asia/Kolkata"), "2026-12-14");
+  assert.equal(calendarDateKeyInTimeZone(instant, "UTC"), "2026-12-13");
+  assert.equal(calendarDaysBetween("2026-12-13", "2026-12-14"), 1);
+  assert.equal(calendarDaysBetween("2026-12-14", "2026-12-13"), -1);
+  assert.throws(() => calendarDaysBetween("2026-02-30", "2026-03-02"), /calendar date/i);
+  assert.throws(() => calendarDateKeyInTimeZone(instant, "Not/A_Time_Zone"), /time zone/i);
 });

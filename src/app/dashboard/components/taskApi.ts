@@ -185,5 +185,6 @@ export function setHabitOccurrenceSkipped(payload: { taskId: string; instanceId:
   return call(payload.skipped ? "SKIP_HABIT_OCCURRENCE" : "RESTORE_HABIT_OCCURRENCE", {
     taskId: payload.taskId, instanceId: payload.instanceId, skipped: payload.skipped,
     scheduledDate: dayKey(dayStart(payload.occurrenceDate)),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }, payload.taskId, { success: true });
 }

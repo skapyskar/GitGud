@@ -96,8 +96,9 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
       const skip = m.operation === "SKIP_HABIT_OCCURRENCE";
       if (p.skipped !== skip) throw new TaskDomainError("Occurrence action does not match its operation");
       const scheduledDate = parseOccurrenceDate(p.scheduledDate);
+      const timeZone = typeof p.timeZone === "string" ? p.timeZone : undefined;
       return setHabitOccurrenceSkippedForUser(userId, id, skip, p.instanceId,
-        typeof p.expectedVersion === "number" ? p.expectedVersion : undefined, scheduledDate, tx);
+        typeof p.expectedVersion === "number" ? p.expectedVersion : undefined, scheduledDate, tx, timeZone);
     }
     default: throw new TaskDomainError("Unknown operation");
   }

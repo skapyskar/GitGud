@@ -743,7 +743,7 @@ export async function executeAssistantTool(
       const stableInstanceId = `local_${assistantOperationFingerprint(toolName, args).slice(0, 32)}`;
       const changed = await executeLoggedMutation(userId, toolName, args, async tx => {
         const outcome = await setHabitOccurrenceSkippedForUser(userId, taskId, args.skipped as boolean,
-          stableInstanceId, expectedVersion, occurrenceDate, tx);
+          stableInstanceId, expectedVersion, occurrenceDate, tx, scene.timeZone);
         return { result: { success: outcome.success, alreadyApplied: outcome.alreadyApplied,
           task: { id: outcome.task.id, title: outcome.task.title, scheduledDate: outcome.task.scheduledDate,
             isSkipped: outcome.task.isSkipped, version: outcome.task.version } }, undoJson: null };

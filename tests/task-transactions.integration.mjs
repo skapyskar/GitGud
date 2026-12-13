@@ -23,6 +23,7 @@ globalThis.prisma = db;
 const { createTaskForUser, completeTaskForUser, uncompleteTaskForUser, deleteTaskForUser, updateTaskForUser,
   seedTodayLog, setHabitOccurrenceSkippedForUser } = await jiti.import("../src/lib/services/taskService.ts");
 const { possibleXPForTask } = await jiti.import("../src/lib/gamification.ts");
+const { calendarDateKeyInTimeZone } = await jiti.import("../src/lib/dates.ts");
 const { processTaskMutation } = await jiti.import("../src/lib/services/taskMutation.ts");
 const { withFamContributionReceipt } = await jiti.import("../src/lib/famContributionReceipt.ts");
 const user = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
@@ -571,6 +572,56 @@ try {
   assert.equal(futureSkip.task.scheduledDate.toDateString(), futureOccurrenceDate.toDateString());
   await setHabitOccurrenceSkippedForUser(user.id, skipHabit.id, false, futureOccurrenceId, undefined, futureOccurrenceDate);
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: futureOccurrenceId } })).isSkipped, false);
+
+  // A user-local date may already be tomorrow while the UTC server is still
+  // on the prior day. The skip, weekday check and XP seed must agree on that key.
+  const timezoneNow = new Date("2035-01-01T19:00:00.000Z");
+  const timezoneDateKey = calendarDateKeyInTimeZone(timezoneNow, "Asia/Kolkata");
+  const [timezoneYear, timezoneMonth, timezoneDay] = timezoneDateKey.split("-").map(Number);
+  const timezoneDate = new Date(timezoneYear, timezoneMonth - 1, timezoneDay, 12);
+  const timezoneWeekday = new Date(Date.UTC(timezoneYear, timezoneMonth - 1, timezoneDay)).getUTCDay();
+  const timezoneHabit = await create(`Timezone skip fixture ${randomUUID()}`, {
+    type: "WEEKLY", repeatDays: String(timezoneWeekday),
+  });
+  const timezoneLogDate = new Date(timezoneYear, timezoneMonth - 1, timezoneDay);
+  assert.equal(await db.dayLog.findUnique({ where: { userId_date: { userId: user.id, date: timezoneLogDate } } }), null);
+  const weeklyBeforeTimezoneSkip = await db.task.findMany({ where: { userId: user.id, type: "WEEKLY" } });
+  const expectedUnskippedXP = weeklyBeforeTimezoneSkip
+    .filter(task => task.repeatDays?.split(",").map(Number).includes(timezoneWeekday))
+    .reduce((total, task) => total + possibleXPForTask(task.tier, !!task.allocatedDuration), 0);
+  const timezoneOccurrenceId = `local_${randomUUID()}`;
+  const timezoneSkip = await setHabitOccurrenceSkippedForUser(user.id, timezoneHabit.id, true,
+    timezoneOccurrenceId, undefined, timezoneDate, undefined, "Asia/Kolkata", timezoneNow);
+  assert.equal(timezoneSkip.task.isSkipped, true);
+  assert.equal(timezoneSkip.task.scheduledDate.toDateString(), timezoneLogDate.toDateString());
+  const timezoneDayLog = await db.dayLog.findUniqueOrThrow({
+    where: { userId_date: { userId: user.id, date: timezoneLogDate } },
+  });
+  assert.equal(timezoneDayLog.weeklySeeded, true);
+  assert.equal(timezoneDayLog.possibleXP, expectedUnskippedXP - possibleXPForTask(timezoneHabit.tier, false));
+  await setHabitOccurrenceSkippedForUser(user.id, timezoneHabit.id, false, timezoneOccurrenceId,
+    undefined, timezoneDate, undefined, "Asia/Kolkata", timezoneNow);
+  assert.equal((await db.dayLog.findUniqueOrThrow({
+    where: { userId_date: { userId: user.id, date: timezoneLogDate } },
+  })).possibleXP, expectedUnskippedXP);
+
+  const syncTimezoneNow = new Date();
+  const syncTimezoneKey = calendarDateKeyInTimeZone(syncTimezoneNow, "Asia/Kolkata");
+  const syncTimezoneWeekday = new Date(`${syncTimezoneKey}T00:00:00.000Z`).getUTCDay();
+  const syncTimezoneHabit = await create(`Synced timezone fixture ${randomUUID()}`, {
+    type: "WEEKLY", repeatDays: String(syncTimezoneWeekday),
+  });
+  const syncTimezoneInstanceId = `local_${randomUUID()}`;
+  const syncTimezoneMutation = await processTaskMutation(user.id, {
+    clientMutationId: randomUUID(), operation: "SKIP_HABIT_OCCURRENCE", entityType: "TASK",
+    entityId: syncTimezoneHabit.id,
+    payload: { taskId: syncTimezoneHabit.id, instanceId: syncTimezoneInstanceId, skipped: true,
+      scheduledDate: syncTimezoneKey, timeZone: "Asia/Kolkata" },
+  });
+  assert.equal(syncTimezoneMutation.status, "APPLIED");
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: syncTimezoneInstanceId } })).isSkipped, true);
+  await deleteTaskForUser(user.id, syncTimezoneHabit.id);
+  await deleteTaskForUser(user.id, timezoneHabit.id);
 
   // Exercise the assistant capability contract as well as the lower-level service:
   // a skip followed by a restore must address the same persisted occurrence and

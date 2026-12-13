@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { dayStart, daysBetween, todayAt, todayDayIndex } from "@/lib/dates";
+import { calendarDateKeyInTimeZone, calendarDaysBetween, dayKey, dayStart, daysBetween, todayAt, todayDayIndex } from "@/lib/dates";
 import {
   coinsForXP,
   computeTaskReward,
@@ -95,9 +95,9 @@ export function withTaskTransaction<T>(
   }, { isolationLevel: "ReadCommitted", timeout });
 }
 
-export function seedTodayLog(userId: string, transaction?: TaskTransaction) {
+export function seedTodayLog(userId: string, transaction?: TaskTransaction, targetDate: Date = dayStart()) {
   return withTaskTransaction(userId, async tx => {
-    const date = dayStart();
+    const date = dayStart(targetDate);
     const key = { userId_date: { userId, date } };
     if ((await tx.dayLog.findUnique({ where: key }))?.weeklySeeded) return;
     const templates = await tx.task.findMany({ where: { userId, type: "WEEKLY" },
@@ -613,19 +613,29 @@ export async function setHabitOccurrenceSkippedForUser(
   expectedVersion?: number,
   scheduledDate?: Date,
   transaction?: TaskTransaction,
+  timeZone?: string,
+  now: Date = new Date(),
 ) {
   return withTaskTransaction(userId, async tx => {
     const template = await tx.task.findFirst({ where: { id: taskId, userId } });
     if (!template) throw new TaskNotFoundError(taskId);
     if (template.type !== "WEEKLY") throw new TaskDomainError("Only a recurring habit occurrence can be skipped.");
     if (expectedVersion !== undefined && template.version !== expectedVersion) throw new VersionConflictError(template);
-    const today = dayStart();
-    const occurrenceDay = dayStart(scheduledDate ?? today);
-    const dayOffset = daysBetween(today, occurrenceDay);
+    const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
+    const occurrenceKey = scheduledDate ? dayKey(scheduledDate) : todayKey;
+    const dayOffset = timeZone
+      ? calendarDaysBetween(todayKey, occurrenceKey)
+      : daysBetween(dayStart(now), dayStart(scheduledDate ?? now));
     if (dayOffset < 0 || dayOffset > 90) throw new TaskDomainError("Choose a scheduled occurrence within the next 90 days.");
-    if (!template.repeatDays?.split(",").map(Number).includes(occurrenceDay.getDay())) {
+    const [year, month, day] = occurrenceKey.split("-").map(Number);
+    const occurrenceWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    if (!template.repeatDays?.split(",").map(Number).includes(occurrenceWeekday)) {
       throw new TaskDomainError("This habit is not scheduled for that date.");
     }
+    // Task calendar dates are persisted as server-local midnight. Keep that
+    // representation while deriving the target day from the account timezone.
+    const occurrenceDay = new Date(year, month - 1, day);
+    occurrenceDay.setHours(0, 0, 0, 0);
     const endDay = new Date(occurrenceDay);
     endDay.setDate(endDay.getDate() + 1);
     const occurrence = await tx.task.findFirst({ where: { userId, templateId: taskId, scheduledDate: { gte: occurrenceDay, lt: endDay } } });
@@ -634,9 +644,9 @@ export async function setHabitOccurrenceSkippedForUser(
     if (skipped && Number(occurrence?.completedFrequency ?? 0) > 0) throw new TaskDomainError("This occurrence already has progress and cannot be skipped.");
     if (!skipped && occurrence?.isCompleted) throw new TaskDomainError("This occurrence is already completed.");
     if (occurrence?.isSkipped === skipped) return { success: true, task: occurrence, alreadyApplied: true };
-    const isToday = occurrenceDay.getTime() === today.getTime();
+    const isToday = occurrenceKey === todayKey;
     const logKey = { userId_date: { userId, date: occurrenceDay } };
-    if (skipped && isToday) await seedTodayLog(userId, tx);
+    if (skipped && isToday) await seedTodayLog(userId, tx, occurrenceDay);
     const dayLog = isToday ? null : await tx.dayLog.findUnique({ where: logKey, select: { weeklySeeded: true } });
     const savedTask = occurrence
       ? await tx.task.update({ where: { id: occurrence.id }, data: { isSkipped: skipped, version: { increment: 1 } } })
