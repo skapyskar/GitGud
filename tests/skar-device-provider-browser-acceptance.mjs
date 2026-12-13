@@ -104,7 +104,7 @@ try {
   await createTaskForUser(user.id, { title: accountATitle, type: "BACKLOG", tier: "C", category: "LIFE" });
   await createTaskForUser(otherUser.id, { title: accountBTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
 
-  fixture = createSkarDeviceProviderServer({ holdPlan: true, onContextSearch: async () => {
+  fixture = createSkarDeviceProviderServer({ holdPlan: true, holdMetadataOnSecondRequest: true, onContextSearch: async () => {
     providerOnlyTask = await createTaskForUser(user.id, { title: "Server-only compiler review", type: "BACKLOG", tier: "B", category: "ACADEMICS" });
   } });
   await new Promise((resolve, reject) => { fixture.server.once("error", reject); fixture.server.listen(0, "127.0.0.1", resolve); });
@@ -426,6 +426,45 @@ try {
     "The unresolved rename is not written before confirmation.");
   browserControlChecks.push("compound metadata cache miss reaches provider; no task mutation before confirmation");
 
+  // Cancel an online request while the provider is still returning its
+  // proposal. The UI must bind cancellation to this request and show the
+  // persisted workflow outcome, not merely stop waiting in the browser.
+  const repliesBeforeCancel = await page.locator(".field-assistant-messages .mobile-chat-reply").count();
+  const cancellationChatPost = page.waitForRequest(request => request.url().endsWith("/api/assistant/chat") &&
+    request.method() === "POST" && request.postDataJSON()?.message === SKAR_METADATA_REQUEST, { timeout: 60_000 });
+  await compose(SKAR_METADATA_REQUEST);
+  await send();
+  const cancellationChatRequest = await cancellationChatPost;
+  const cancellationRequestId = cancellationChatRequest.postDataJSON()?.requestId;
+  assert.ok(cancellationRequestId, "The cancellable chat request has its own idempotency key.");
+  const cancellationFixtureDeadline = Date.now() + 10_000;
+  while (!fixture.trace.metadataHeld && Date.now() < cancellationFixtureDeadline) await delay(50);
+  assert.equal(fixture.trace.metadataHeld, true,
+    "The request-specific provider fixture holds its reply so the real UI cancellation control can run first.");
+  const cancellationResponsePromise = page.waitForResponse(response => response.url().endsWith("/api/assistant/workflow/cancel") &&
+    response.request().method() === "POST", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Cancel request" }).click();
+  const cancellationResponse = await cancellationResponsePromise;
+  assert.equal(cancellationResponse.status(), 200, "The authenticated browser action records workflow cancellation.");
+  assert.equal((await cancellationResponse.json()).status, "CANCELLED");
+  fixture.releaseMetadata();
+  await page.waitForFunction(previous => document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > previous,
+    repliesBeforeCancel, { timeout: 15_000 });
+  const cancellationReply = (await page.locator(".field-assistant-messages .mobile-chat-reply").last().innerText())
+    .replace(/Copy assistant message Delete assistant message/g, "").trim();
+  assert.match(cancellationReply, /confirms it was cancelled before a change was committed/i,
+    "The UI reports the saved cancellation outcome instead of implying only a local abort.");
+  const cancelledWorkflow = await db.assistantWorkflow.findUniqueOrThrow({ where: { userId_requestId: {
+    userId: user.id, requestId: cancellationRequestId,
+  } }, include: { steps: true } });
+  assert.equal(cancelledWorkflow.status, "CANCELLED");
+  assert.equal(cancelledWorkflow.steps.length, 0, "A late provider reply cannot start steps after cancellation.");
+  assert.equal(await db.assistantActionLog.count({ where: { userId: user.id, workflowId: cancelledWorkflow.id } }), 0,
+    "Cancellation before execution leaves no mutation receipt.");
+  assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: compilerTitle } })).tier, "C");
+  assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: fuzzyTitle } })).title, fuzzyTitle);
+  browserControlChecks.push("real UI cancellation during a held provider reply; cancelled workflow and no-write state verified");
+
   let localReply = await askOffline("How much time is left on my focus session?");
   assert.match(localReply, /remaining/i);
   browserControlChecks.push("Focus remaining-time query");
@@ -606,8 +645,8 @@ try {
   assert.equal(await db.task.count({ where: { userId: otherUser.id, title: accountATitle } }), 0);
   browserControlChecks.push("same-browser account switch; assistant backlog remains account-scoped");
 
-  assert.equal(fixture.trace.requests, fixture.trace.contextFollowupMatched ? 6 : 4,
-    "The fixture covers the device plan, contextual search, and metadata clarification, plus two follow-up calls only when a cache miss reaches the provider. Committed mutations end with their verified receipt instead of another narration round.");
+  assert.equal(fixture.trace.requests, fixture.trace.contextFollowupMatched ? 7 : 5,
+    "The fixture covers the device plan, contextual search, two metadata clarifications (one cancelled), plus two follow-up calls only when a cache miss reaches the provider. Committed mutations end with their verified receipt instead of another narration round.");
   assert.equal(fixture.trace.postMutationNarrationRequests, 0,
     "A committed contextual completion must not trigger another model narration request.");
 
@@ -632,13 +671,17 @@ try {
       return { capability: item.toolName.replace("assistant_device_", ""), state, appliedSeconds: item.resultJson.appliedSeconds };
     }),
     browserControlChecks,
+    workflowCancellation: { status: cancelledWorkflow.status, persistedSteps: cancelledWorkflow.steps.length,
+      mutationReceipts: 0, requestSpecific: true },
     provider: "synthetic fixture; no live model call",
     hardware: "Android not exercised",
   };
   fs.writeFileSync(path.join(root, "docs/skar/DEVICE_BROWSER_ACCEPTANCE_TRACE.json"), `${JSON.stringify(sanitizedTrace, null, 2)}\n`);
   acceptancePassed = true;
-  process.stdout.write("PASS browser acceptance: synthetic speech reached the authenticated chat route; request-specific plan asserted before execution; real claimed-device handlers started linked Focus, paused browser music, and persisted both receipts. No Android hardware.\n");
+  process.stdout.write("PASS browser acceptance: synthetic transcript, authenticated chat, workflow cancellation, browser Focus/music effects and durable receipts verified. No Android hardware.\n");
 } finally {
+  fixture?.releaseMetadata?.();
+  fixture?.releasePlan?.();
   if (!acceptancePassed) {
     const log = `${browserErrors.join("\n")}\n${appOutput.slice(-5000)}`.trim();
     if (log) process.stderr.write(`Temporary acceptance diagnostics (secrets redacted):\n${log.replace(/postgres(?:ql)?:\/\/[^\s'"`]*/gi, "postgresql://[redacted]")}\n`);

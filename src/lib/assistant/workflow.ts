@@ -150,6 +150,21 @@ export async function requestAssistantWorkflowCancellation(userId: string, reque
     });
     if (changed.count) {
       await tx.assistantWorkflowEvent.create({ data: { workflowId: workflow.id, state: "CANCEL_REQUESTED", code: "user_cancel_requested" } });
+      // Provider generation can be active before its first capability step is
+      // created. Once the status update wins the row lock, beginAssistantWorkflowStep
+      // can no longer start a write. In this pre-execution window there is no
+      // in-flight effect to reconcile, so finalize cancellation immediately.
+      if (workflow.status === "EXECUTING") {
+        const [stepCount, actionCount] = await Promise.all([
+          tx.assistantWorkflowStep.count({ where: { workflowId: workflow.id } }),
+          tx.assistantActionLog.count({ where: { userId, workflowId: workflow.id } }),
+        ]);
+        if (stepCount === 0 && actionCount === 0) {
+          const cancelled = await transitionAssistantWorkflowTx(tx, userId, workflow.id, "CANCELLED",
+            "workflow_cancelled_before_first_step");
+          if (cancelled) return { found: true as const, status: "CANCELLED" };
+        }
+      }
       return { found: true as const, status: "CANCEL_REQUESTED" };
     }
     const current = await tx.assistantWorkflow.findFirst({ where: { id: workflow.id, userId }, select: { status: true } });

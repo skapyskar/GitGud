@@ -22,12 +22,15 @@ export const SKAR_DEVICE_PLAN = {
   ],
 };
 
-export function createSkarDeviceProviderServer({ holdPlan = false, onContextSearch } = {}) {
+export function createSkarDeviceProviderServer({ holdPlan = false, holdMetadataOnSecondRequest = false, onContextSearch } = {}) {
   const trace = { fixture: "skar-focus-music-v1", requestMatched: false, metadataRequestMatched: false,
+    metadataRequests: 0, metadataHeld: false,
     contextSearchMatched: false, contextFollowupMatched: false, contextFollowupRequests: 0, contextTaskId: null, requests: 0,
     postMutationNarrationRequests: 0, proposedPlan: null };
   let release;
   const released = new Promise(resolve => { release = resolve; });
+  let releaseMetadata;
+  const metadataReleased = new Promise(resolve => { releaseMetadata = resolve; });
   const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/health") {
       res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true })); return;
@@ -88,6 +91,12 @@ export function createSkarDeviceProviderServer({ holdPlan = false, onContextSear
     }
     if (latestUserMessage.includes(SKAR_METADATA_REQUEST)) {
       trace.metadataRequestMatched = true;
+      trace.metadataRequests++;
+      if (holdMetadataOnSecondRequest && trace.metadataRequests === 2) {
+        trace.metadataHeld = true;
+        await metadataReleased;
+        trace.metadataHeld = false;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "I found those tasks, but I haven’t changed anything. Please review the matches before I continue." }, finish_reason: "stop" }] }));
       return;
@@ -105,7 +114,7 @@ export function createSkarDeviceProviderServer({ holdPlan = false, onContextSear
       id: "fixture-focus-music-plan", type: "function", function: { name: "execute_workflow_plan", arguments: JSON.stringify(SKAR_DEVICE_PLAN) },
     }] }, finish_reason: "tool_calls" }] }));
   });
-  return { server, trace, releasePlan: () => release() };
+  return { server, trace, releasePlan: () => release(), releaseMetadata: () => releaseMetadata() };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
