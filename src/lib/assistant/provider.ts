@@ -10,7 +10,7 @@ import { proposeTimetable, replayAssistantOperation } from "./approval";
 import { expandVelloreImport, velloreTimetableContext } from "./velloreTimetable";
 import { jsonObject, readCompletion, readGeminiCompletion } from "./providerReply";
 import { conversationContextDomains, hasAssistantContext, relevantConversationHistory } from "./contextPolicy";
-import { assistantOperationFingerprint, assistantOperationId } from "./operationReceipt";
+import { assistantOperationFingerprint, assistantOperationId, CONFIRMED_ASSISTANT_ACTION_TOOLS } from "./operationReceipt";
 import { isToolBatchWithinBudget, MAX_PROVIDER_ROUNDS_PER_TURN } from "./providerBudget";
 import { beginAssistantWorkflowStep, finishAssistantWorkflowStep, saveAssistantWorkflowPlan } from "./workflow";
 import { draftAssistantRoutine, routineCapabilities } from "./routinePolicy";
@@ -28,6 +28,37 @@ export interface AssistantResponse {
   reply: string;
   toolResults: Array<{ tool: string; ok: boolean; result: unknown; logId?: string }>;
   issue?: string;
+}
+
+function verifiedMutationSummary(results: AssistantResponse["toolResults"]): string | null {
+  const committed = results.filter(item => item.ok && typeof item.logId === "string" &&
+    (CONFIRMED_ASSISTANT_ACTION_TOOLS as readonly string[]).includes(item.tool));
+  if (!committed.length) return null;
+  return committed.map(item => {
+    const value = jsonObject(item.result);
+    if (!value || value.error || value.outcomeUnknown || value.requiresConfirmation || value.pendingDeviceAction) return null;
+    const title = typeof value.title === "string" ? `“${value.title.slice(0, 200)}”` : "the requested item";
+    if (item.tool === "create_reminder" && value.saved === true) {
+      return `Saved reminder ${title}. Device scheduling and notification delivery are not confirmed.`;
+    }
+    if (item.tool === "create_task" && typeof value.title === "string") {
+      const type = typeof value.type === "string" ? value.type.toLowerCase().replaceAll("_", " ") : "task";
+      return `Created ${type} ${title}.`;
+    }
+    if (item.tool === "complete_task") {
+      const task = jsonObject(value.task);
+      if (typeof task?.title === "string") return task.isCompleted === true
+        ? `Completed “${task.title.slice(0, 200)}”.`
+        : `Updated progress for “${task.title.slice(0, 200)}”.`;
+    }
+    if (item.tool === "set_habit_occurrence") {
+      const task = jsonObject(value.task);
+      if (value.success === true && typeof task?.title === "string") {
+        return `“${task.title.slice(0, 200)}” is ${task.isSkipped === true ? "skipped" : "active"} for this occurrence.`;
+      }
+    }
+    return "The requested change was saved. Its confirmed result is shown below.";
+  }).filter((line): line is string => !!line).join("\n") || null;
 }
 
 const velloreTool = ASSISTANT_CAPABILITIES.find(capability => capability.tool.name === "preview_vellore_timetable")!.tool;
@@ -396,6 +427,8 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
         }
         if (execution.status === "FAILED") return failure("plan-step-failed", "The plan stopped at a failed step. Review completed and pending actions before continuing.");
         if (previewReady() || execution.status === "WAITING_APPROVAL") return { reply: "Your changes are ready to review. Approve them to save.", toolResults };
+        const summary = verifiedMutationSummary(toolResults);
+        if (summary) return { reply: summary, toolResults };
         continue;
       }
       const planned = validateWorkflowPlan({ version: 1, constraints: { maxSteps: 8, validateAllBeforeExecution: true },
@@ -433,6 +466,8 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
       }
       if (execution.status === "FAILED") return failure("plan-step-failed", "I could not complete every action in this request. Review the recorded results before continuing.");
       if (previewReady()) return { reply: "Your changes are ready to review. Approve them to save.", toolResults };
+      const summary = verifiedMutationSummary(toolResults);
+      if (summary) return { reply: summary, toolResults };
     }
   }
 
@@ -526,6 +561,8 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
           }
           if (execution.status === "FAILED") return failure("plan-step-failed", "The plan stopped at a failed step. Review completed and pending actions before continuing.");
           if (previewReady() || execution.status === "WAITING_APPROVAL") return { reply: "Your changes are ready to review. Approve them to save.", toolResults };
+          const summary = verifiedMutationSummary(toolResults);
+          if (summary) return { reply: summary, toolResults };
           continue;
         }
         const planned = validateWorkflowPlan({ version: 1, constraints: { maxSteps: 8, validateAllBeforeExecution: true },
@@ -565,6 +602,8 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
         }
         if (execution.status === "FAILED") return failure("plan-step-failed", "I could not complete every action in this request. Review the recorded results before continuing.");
         if (previewReady()) return { reply: "Your changes are ready to review. Approve them to save.", toolResults };
+        const summary = verifiedMutationSummary(toolResults);
+        if (summary) return { reply: summary, toolResults };
         contents.push({ role: "user", parts: responseParts });
         continue;
       }

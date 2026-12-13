@@ -866,7 +866,10 @@ try {
         function: { name: "complete_task", arguments: JSON.stringify({ taskId: taskSearchTarget.id }) } }] } }] });
     };
     const exactNaturalReference = await runAssistantTurn(user.id, "Mark my software engineering task done", scene);
-    assert.equal(searchTurns, 3);
+    assert.equal(searchTurns, 2, "a committed task completion is summarized from its receipt without another model call");
+    assert.match(exactNaturalReference.reply, /Completed “Software Engineering Lab”/);
+    assert.doesNotMatch(exactNaturalReference.reply, /Marked .* done\./,
+      "the final answer must be generated from the committed receipt, not free-form model text");
     assert.equal(exactNaturalReference.toolResults.find(result => result.tool === "complete_task")?.ok, true);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: taskSearchTarget.id } })).isCompleted, true);
 
