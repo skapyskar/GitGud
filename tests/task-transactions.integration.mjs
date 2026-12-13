@@ -508,6 +508,33 @@ try {
   console.log("Verified Google session handoff challenge, expiry and concurrent replay");
 
   const create = (title, options) => createTaskForUser(user.id, { title, tier: "A", ...options });
+  const scheduleFixtureDay = new Date();
+  scheduleFixtureDay.setDate(scheduleFixtureDay.getDate() + 1);
+  scheduleFixtureDay.setHours(9, 0, 0, 0);
+  const scheduleFixtureEnd = new Date(scheduleFixtureDay);
+  scheduleFixtureEnd.setHours(10, 0, 0, 0);
+  const completedScheduleFixture = await db.task.create({ data: {
+    userId: user.id, title: `Completed schedule fixture ${randomUUID()}`, type: "DAILY", tier: "A", category: "ACADEMICS",
+    plannedDate: scheduleFixtureDay, scheduledDate: scheduleFixtureDay, plannedStartTime: scheduleFixtureDay,
+    plannedEndTime: scheduleFixtureEnd, isCompleted: true, completedAt: new Date(),
+  } });
+  const skippedScheduleTemplate = await create(`Skipped schedule fixture ${randomUUID()}`, {
+    type: "WEEKLY", repeatDays: String(scheduleFixtureDay.getDay()), plannedDate: scheduleFixtureDay,
+    plannedStartTime: scheduleFixtureDay, plannedEndTime: scheduleFixtureEnd,
+  });
+  const skippedScheduleOccurrence = await setHabitOccurrenceSkippedForUser(user.id, skippedScheduleTemplate.id, true,
+    `local_${randomUUID()}`, undefined, scheduleFixtureDay);
+  assert.equal(skippedScheduleOccurrence.task.isSkipped, true);
+  const scheduleSnapshot = await executeAssistantTool(user.id, "get_scene", {}, {
+    screen: "assistant", contextDomains: ["schedule"], activeDate: new Date().toISOString(), timeZone: "Asia/Kolkata",
+  });
+  assert.equal(scheduleSnapshot.ok, true);
+  assert.equal(scheduleSnapshot.result.scheduledCommitments.some(item => item.title === completedScheduleFixture.title), false,
+    "Completed tasks must not be presented as active schedule commitments.");
+  assert.deepEqual(scheduleSnapshot.result.scheduledCommitments
+    .filter(item => item.title === skippedScheduleOccurrence.task.title).map(item => item.type).sort(), ["WEEKLY"],
+  "The recurring template remains visible, but its skipped one-off occurrence must not appear as an active commitment.");
+
   const skipHabit = await create("Skip occurrence probe", { type: "WEEKLY", repeatDays: String(new Date().getDay()) });
   await seedTodayLog(user.id);
   const possibleBeforeSkip = await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: new Date(new Date().setHours(0, 0, 0, 0)) } } });

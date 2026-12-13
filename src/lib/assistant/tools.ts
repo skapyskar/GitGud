@@ -494,7 +494,7 @@ export async function executeAssistantTool(
             allocatedDuration: true, frequency: true, completedFrequency: true },
         }) : Promise.resolve(null),
         domains.has("schedule") ? prisma.task.findMany({
-          where: { userId, OR: [
+          where: { userId, isCompleted: false, isSkipped: false, OR: [
             { type: "WEEKLY", plannedStartTime: { not: null }, plannedEndTime: { not: null } },
             { type: "DAILY", plannedStartTime: { lt: windowEnd }, plannedEndTime: { gt: windowStart } },
           ] },
