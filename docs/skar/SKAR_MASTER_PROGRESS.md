@@ -200,6 +200,13 @@ Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43
 - Targeted `node --test tests/speech-errors.test.mjs`, ESLint on changed TS/MJS, `node --check` and `git diff --check` passed. Full regression remains due after the next coherent implementation batch, not inferred from the browser run.
 - Next executable work: continue the remaining master acceptance gaps using the diagnostic ledger. Physical wake/speech, Android build, live-model evaluation, hosted Realtime and production release remain externally gated; no completion percentage is asserted.
 
+## Conversational memory acceptance continuation — 2026-12-13
+- Extended the existing authenticated browser chat acceptance to save an explicit preference, retrieve it, correct it by conversational reference and remove it. PostgreSQL was queried after each operation to verify the matching row and final deletion.
+- An independent account with memory consent disabled was tested through chat; Skar disclosed it did not save the preference and the database contained zero memory rows for that account.
+- Combined trace also retains the prior synthetic speech-denial, no-provider/offline clarification, network failure, provider-connection guard, account switching and browser device workflow checks. Latest trace: `DEVICE_BROWSER_ACCEPTANCE_TRACE.json`.
+- Result boundary: local synthetic accounts, typed chat, headless Chromium, disposable PostgreSQL; no live-model, physical speech/Android, hosted Realtime or production acceptance. Same-conversation ephemeral use with durable memory disabled remains unverified. Journey completion count stays 0/12.
+- Focused browser acceptance passed after extension. Full tests/lint/typecheck are deferred until the next coherent code batch; do not infer them from this run.
+
 ## CI fixture integration — 2026-12-13
 - Brought forward only the reviewed PostgreSQL health-check and timezone-stable reminder test from `fix/ci-task-transactions-fam-cleanup`; the root already has the isolated Fam analytics fixture and dependent cleanup, so no duplicate fixture patch was imported.
 - Verification: reminder workflow test 5/5 in the current timezone, then 5/5 under both `TZ=UTC` and `TZ=America/Los_Angeles`; full Node suite 321/321. The CI health-check configuration points `pg_isready` at the configured `postgres` user and `gitgud_test` database. This is local verification, not a new hosted Actions run.

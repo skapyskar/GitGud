@@ -1,5 +1,5 @@
 {
-  "runDate": "2026-12-13T02:36:52.026Z",
+  "runDate": "2026-12-13T02:40:26.952Z",
   "environment": {
     "app": "temporary local Next.js worktree",
     "database": "gitgud_skar_repair_accept",
@@ -113,7 +113,7 @@
         "shuffle": false,
         "duration": 182.021224,
         "repeatMode": "all",
-        "currentTime": 3.779048
+        "currentTime": 3.372698
       }
     }
   ],
@@ -128,11 +128,13 @@
     "Focus stop",
     "Music status and volume",
     "Music play, next, previous, and pause",
+    "conversational preference save/read/correction/removal; persisted row verified",
     "Missing Focus handler reports unavailable without starting a timer",
     "Missing audio handler reports unavailable without claiming a pause",
     "provider network failure is disclosed; no task side effect",
     "provider-disabled compound clarification; no request and no persisted mutation",
     "online AI remains disabled until an account-level provider connection exists",
+    "memory-disabled account rejects durable preference write",
     "same-browser account switch; assistant backlog remains account-scoped"
   ],
   "provider": "synthetic fixture; no live model call",

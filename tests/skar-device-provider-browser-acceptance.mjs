@@ -87,7 +87,7 @@ try {
   const { createTaskForUser } = await jiti.import("../src/lib/services/taskService.ts");
   user = await db.user.create({ data: { username: userName, password: await bcrypt.hash(password, 10),
     name: "Skar device browser acceptance", email: `${userName}@example.invalid`, assistantSettings: {
-      create: { onlineEnabled: true, memoryEnabled: false, sessionSyncEnabled: false },
+      create: { onlineEnabled: true, memoryEnabled: true, sessionSyncEnabled: false },
     } } });
   otherUserName = `${userName}b`;
   otherPassword = randomUUID() + "!Aa1";
@@ -386,6 +386,24 @@ try {
   await page.getByRole("button", { name: "Play music" }).waitFor();
   browserControlChecks.push("Music play, next, previous, and pause");
 
+  const preferenceOne = "I prefer studying after 9 AM";
+  const preferenceTwo = "I prefer studying after 8 AM";
+  localReply = await askOffline(`Remember that ${preferenceOne}`);
+  assert.match(localReply, /Saved that preference/i);
+  let savedPreference = await db.assistantMemory.findFirstOrThrow({ where: { userId: user.id, kind: "preference" } });
+  assert.equal(savedPreference.content, preferenceOne, "The conversational save is backed by a persisted preference row.");
+  localReply = await askOffline("What do you remember about my preferences?");
+  assert.match(localReply, new RegExp(preferenceOne));
+  localReply = await askOffline(`Actually, change that preference to ${preferenceTwo}`);
+  assert.match(localReply, /Updated that saved preference/i);
+  savedPreference = await db.assistantMemory.findUniqueOrThrow({ where: { id: savedPreference.id } });
+  assert.equal(savedPreference.content, preferenceTwo, "A contextual correction updates the exact previously surfaced row.");
+  localReply = await askOffline("Forget that preference");
+  assert.match(localReply, /Removed the saved preference/i);
+  assert.equal(await db.assistantMemory.count({ where: { userId: user.id, kind: "preference" } }), 0,
+    "Conversational removal deletes the persisted preference and reports the confirmed result.");
+  browserControlChecks.push("conversational preference save/read/correction/removal; persisted row verified");
+
   await page.evaluate(() => {
     const dispatch = window.dispatchEvent.bind(window);
     window.dispatchEvent = event => event.type === "gitgud:start-focus" ? true : dispatch(event);
@@ -462,6 +480,11 @@ try {
   await page.locator('input[autocomplete="current-password"]').fill(otherPassword);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await page.waitForURL("**/dashboard");
+  localReply = await askOffline("Remember that I prefer a quiet workspace");
+  assert.match(localReply, /memory is off.*didn.t save/i);
+  assert.equal(await db.assistantMemory.count({ where: { userId: otherUser.id } }), 0,
+    "Memory-disabled account receives no durable preference writes.");
+  browserControlChecks.push("memory-disabled account rejects durable preference write");
   localReply = await askOffline("Show my backlog");
   assert.match(localReply, new RegExp(accountBTitle));
   assert.doesNotMatch(localReply, new RegExp(accountATitle), "Account B cannot read Account A task data through Skar.");
