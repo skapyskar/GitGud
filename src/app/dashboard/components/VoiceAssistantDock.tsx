@@ -643,6 +643,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const [wakeRequested, setWakeRequested] = useState(false);
   const [wakeCommand, setWakeCommand] = useState("");
   const [wakeConfidence, setWakeConfidence] = useState<number | undefined>();
+  const acceptedWakeCorrelation = useRef<string | null>(null);
   const [availableFrom, setAvailableFrom] = useState("09:00");
   const [availableUntil, setAvailableUntil] = useState("18:00");
   const [input, setInput] = useState("");
@@ -955,10 +956,18 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       void androidWake.resume().catch(() => {});
     }
   });
-  const landedFromWake = useEffectEvent((command?: string, confidence?: number) => {
+  const landedFromWake = useEffectEvent((command?: string, confidence?: number, correlationId?: string) => {
+    if (correlationId && acceptedWakeCorrelation.current === correlationId) {
+      void androidWake.acknowledge(correlationId, userId, wakeSessionNonce).catch(() => {});
+      return;
+    }
     onWake?.();
     if (command?.trim()) { setWakeConfidence(confidence); setWakeCommand(command.trim()); }
     else setWakeRequested(true);
+    if (correlationId) {
+      acceptedWakeCorrelation.current = correlationId;
+      void androidWake.acknowledge(correlationId, userId, wakeSessionNonce).catch(() => {});
+    }
   });
   const listenFromWake = useEffectEvent(async () => {
     setWakeRequested(false);
@@ -983,7 +992,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       if (!mounted || !status) return;
       setWakeState(status.status);
       setWakeEnabled(status.enabled);
-      if (status.openedFromWake) landedFromWake(status.wakeCommand, status.wakeConfidence);
+      if (status.openedFromWake) landedFromWake(status.wakeCommand, status.wakeConfidence, status.wakeCorrelationId);
       else if (status.enabled && status.status === "handoff") rearmWake();
     };
     void refresh();

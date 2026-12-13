@@ -123,11 +123,23 @@ public class GitGudSpeech extends Plugin {
             var result = new JSObject();
             result.put("status", GitGudWakeService.status);
             result.put("enabled", GitGudWakeService.isEnabled(getContext()) && GitGudWakeService.isSelected(getContext()));
-            String wakeCommand = GitGudWakeService.consumeWakeCommand(getActivity().getIntent(), getContext(), accountId, sessionNonce);
-            result.put("openedFromWake", wakeCommand != null);
-            if (wakeCommand != null && !wakeCommand.isEmpty()) result.put("wakeCommand", wakeCommand);
-            Float confidence = GitGudWakeService.consumeWakeConfidence(getActivity().getIntent());
-            if (confidence != null && Float.isFinite(confidence)) result.put("wakeConfidence", confidence);
+            WakeHandoff.Payload wake = GitGudWakeService.peekWake(getActivity().getIntent(), getContext(), accountId, sessionNonce);
+            result.put("openedFromWake", wake != null);
+            if (wake != null) result.put("wakeCorrelationId", wake.correlationId);
+            if (wake != null && !wake.command.isEmpty()) result.put("wakeCommand", wake.command);
+            if (wake != null && wake.confidence != null && Float.isFinite(wake.confidence)) result.put("wakeConfidence", wake.confidence);
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod
+    public void acknowledgeWake(PluginCall call) {
+        String correlationId = call.getString("correlationId", "").trim();
+        String accountId = call.getString("accountId", "").trim();
+        String sessionNonce = call.getString("sessionNonce", "").trim();
+        getActivity().runOnUiThread(() -> {
+            JSObject result = new JSObject();
+            result.put("acknowledged", GitGudWakeService.acknowledgeWake(getContext(), correlationId, accountId, sessionNonce));
             call.resolve(result);
         });
     }

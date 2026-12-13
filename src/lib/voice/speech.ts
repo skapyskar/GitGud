@@ -16,7 +16,8 @@ const speech = registerPlugin<{
   startWake(): Promise<void>;
   stopWake(): Promise<void>;
   resumeWake(): Promise<void>;
-  wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; enabled: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number }>;
+  wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; enabled: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number; wakeCorrelationId?: string }>;
+  acknowledgeWake(options: { correlationId: string; accountId: string; sessionNonce: string }): Promise<{ acknowledged: boolean }>;
   clearWakeSession(): Promise<void>;
 }>("GitGudSpeech");
 
@@ -42,6 +43,7 @@ export const androidWake = {
   start: () => speech.startWake(),
   stop: () => speech.stopWake(),
   state: (accountId: string, sessionNonce: string) => speech.wakeState({ accountId, sessionNonce }),
+  acknowledge: (correlationId: string, accountId: string, sessionNonce: string) => speech.acknowledgeWake({ correlationId, accountId, sessionNonce }),
   clearSession: () => Capacitor.getPlatform() === "android" ? speech.clearWakeSession() : Promise.resolve(),
   resume: () => speech.resumeWake(),
 };
