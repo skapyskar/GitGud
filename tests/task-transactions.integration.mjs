@@ -899,6 +899,15 @@ try {
   await approveChanges(user.id, preview.result.approvalId);
   assert.deepEqual(await approveChanges(user.id, preview.result.approvalId), { appliedCount: 1 });
   assert.equal(await db.task.count({ where: { id: candidate.entityId } }), 0);
+  const timezoneDeleteCandidate = await createTaskForUser(user.id, {
+    title: `Timezone approval delete ${randomUUID()}`, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6",
+  });
+  const timezoneDeletePreview = await executeAssistantTool(user.id, "delete_task", { taskId: timezoneDeleteCandidate.id },
+    { ...scene, timeZone: "Asia/Kolkata" });
+  assert.equal(timezoneDeletePreview.result.changes[0].timeZone, "Asia/Kolkata",
+    "the user's timezone must remain bound to the exact pending delete approval");
+  await approveChanges(user.id, timezoneDeletePreview.result.approvalId);
+  assert.equal(await db.task.count({ where: { id: timezoneDeleteCandidate.id } }), 0);
   const { runAssistantTurn } = await jiti.import("../src/lib/assistant/provider.ts");
   const originalFetch = globalThis.fetch;
   const oldProvider = process.env.AI_PROVIDER;
@@ -1136,6 +1145,58 @@ try {
   assert.equal(conflictingCopy.status, "REJECTED");
   assert.match(conflictingCopy.error, /Time clash with “Plan A”/);
   assert.equal(await db.task.count({ where: { userId: user.id, title: "Conflicting paste" } }), 0);
+  const deleteDateKey = calendarDateKeyInTimeZone(completionNow, "Asia/Kolkata");
+  const [deleteYear, deleteMonth, deleteDay] = deleteDateKey.split("-").map(Number);
+  const deleteDate = new Date(deleteYear, deleteMonth - 1, deleteDay);
+  const deleteWeekday = new Date(`${deleteDateKey}T00:00:00.000Z`).getUTCDay();
+  const deleteUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+  try {
+    const deleteHabit = await createTaskForUser(deleteUser.id, {
+      title: `Timezone delete fixture ${randomUUID()}`, type: "WEEKLY", repeatDays: String(deleteWeekday), tier: "A",
+    });
+    assert.equal(deleteHabit.type, "WEEKLY");
+    assert.equal(deleteHabit.repeatDays, String(deleteWeekday));
+    const weeklyXP = possibleXPForTask(deleteHabit.tier, !!deleteHabit.allocatedDuration);
+    await db.dayLog.upsert({ where: { userId_date: { userId: deleteUser.id, date: deleteDate } },
+      update: { weeklySeeded: true, possibleXP: weeklyXP },
+      create: { userId: deleteUser.id, date: deleteDate, weeklySeeded: true, possibleXP: weeklyXP } });
+    assert.equal((await deleteTaskForUser(deleteUser.id, deleteHabit.id, undefined, "Asia/Kolkata", completionNow)).deleted, true);
+    const deletedDayLog = await db.dayLog.findUniqueOrThrow({
+      where: { userId_date: { userId: deleteUser.id, date: deleteDate } },
+    });
+    assert.equal(deletedDayLog.possibleXP, 0,
+      "deleting a weekly task active today must remove XP from the account-local day even when UTC is still yesterday");
+  } finally {
+    await db.user.delete({ where: { id: deleteUser.id } });
+  }
+  const currentDeleteInstant = new Date();
+  const currentDeleteKey = calendarDateKeyInTimeZone(currentDeleteInstant, "Asia/Kolkata");
+  const [currentDeleteYear, currentDeleteMonth, currentDeleteDay] = currentDeleteKey.split("-").map(Number);
+  const currentDeleteDate = new Date(currentDeleteYear, currentDeleteMonth - 1, currentDeleteDay);
+  const currentDeleteWeekday = new Date(`${currentDeleteKey}T00:00:00.000Z`).getUTCDay();
+  const syncDeleteUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+  try {
+    const syncDeleteHabit = await createTaskForUser(syncDeleteUser.id, {
+      title: `Timezone sync delete fixture ${randomUUID()}`, type: "WEEKLY", repeatDays: String(currentDeleteWeekday), tier: "A",
+    });
+    const syncDeleteXP = possibleXPForTask(syncDeleteHabit.tier, !!syncDeleteHabit.allocatedDuration);
+    await db.dayLog.upsert({ where: { userId_date: { userId: syncDeleteUser.id, date: currentDeleteDate } },
+      update: { weeklySeeded: true, possibleXP: syncDeleteXP },
+      create: { userId: syncDeleteUser.id, date: currentDeleteDate, weeklySeeded: true, possibleXP: syncDeleteXP } });
+    const syncDelete = await processTaskMutation(syncDeleteUser.id, {
+      clientMutationId: randomUUID(), operation: "DELETE_TASK", entityType: "TASK", entityId: syncDeleteHabit.id,
+      payload: { taskId: syncDeleteHabit.id, timeZone: "Asia/Kolkata" },
+    });
+    assert.equal(syncDelete.status, "APPLIED");
+    assert.ok(await db.taskTombstone.findUnique({ where: {
+      userId_taskId: { userId: syncDeleteUser.id, taskId: syncDeleteHabit.id },
+    } }));
+    assert.equal((await db.dayLog.findUniqueOrThrow({
+      where: { userId_date: { userId: syncDeleteUser.id, date: currentDeleteDate } },
+    })).possibleXP, 0);
+  } finally {
+    await db.user.delete({ where: { id: syncDeleteUser.id } });
+  }
   console.log("Verified assistant deletion approval, expiry, wrong user and single consumption");
   console.log("Verified receipt contention, replay, payload mismatch, ownership and rollback");
   console.log("Concurrent task, weekly instance, partial reward and undo checks passed");

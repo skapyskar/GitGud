@@ -693,7 +693,7 @@ export async function executeAssistantTool(
       }
       const target = await prisma.task.findFirst({ where: { id: args.taskId, userId } });
       if (!target) return { ok: false, result: { error: "Task not found" } };
-      result = await proposeChanges(userId, [{ kind: "delete", taskId: target.id }], undefined, undefined,
+      result = await proposeChanges(userId, [{ kind: "delete", taskId: target.id, timeZone: scene.timeZone }], undefined, undefined,
         { operationId, requestId, workflowId, toolName, arguments: args });
       break;
     }
@@ -1089,10 +1089,10 @@ export async function executeAssistantTool(
         if (tasks.length === 0 || tasks.some(task => typeof task?.id !== "string" || !Number.isSafeInteger(task.version))) {
           return { ok: false, result: { error: "This timetable has no valid rollback receipt." } };
         }
-        result = await proposeChanges(userId, tasks.map(({ id, version }) => ({ kind: "delete", taskId: id, importVersion: version })),
+        result = await proposeChanges(userId, tasks.map(({ id, version }) => ({ kind: "delete", taskId: id, importVersion: version, timeZone: scene.timeZone })),
           last.id, undefined, { operationId, requestId, workflowId, toolName, arguments: args });
       } else if (undo.operation === "DELETE_TASK") {
-        result = await proposeChanges(userId, [{ kind: "delete", taskId: String(undo.taskId) }], last.id, undefined,
+        result = await proposeChanges(userId, [{ kind: "delete", taskId: String(undo.taskId), timeZone: scene.timeZone }], last.id, undefined,
           { operationId, requestId, workflowId, toolName, arguments: args });
       } else if (undo.operation === "UNCOMPLETE_TASK") {
         result = await proposeChanges(userId, [{ kind: "undo_progress", taskId: String(undo.taskId), count: Number(undo.count ?? 1) }], last.id, undefined,

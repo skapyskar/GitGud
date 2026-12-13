@@ -386,8 +386,11 @@ async function reverseTaskRewards(tx: TaskTransaction, task: Task, count: number
 export async function deleteTaskForUser(
   userId: string,
   taskId: string,
-  transaction?: TaskTransaction
+  transaction?: TaskTransaction,
+  timeZone?: string,
+  now: Date = new Date(),
 ): Promise<{ deleted: boolean; taskId: string }> {
+  assertValidTimeZone(timeZone);
   return withTaskTransaction(userId, async (tx) => {
     const task = await tx.task.findFirst({
       where: { id: taskId, userId },
@@ -396,8 +399,10 @@ export async function deleteTaskForUser(
       return { deleted: false, taskId };
     }
 
-    const today = dayStart();
-    const tomorrow = new Date(today.getTime() + 86_400_000);
+    const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
+    const today = timeZone ? dateForCalendarKey(todayKey) : dayStart(now);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
     const possible = possibleXPForTask(task.tier, !!task.allocatedDuration);
 
     // Removing a pending DAILY task removes its potential XP from that day.
@@ -416,7 +421,8 @@ export async function deleteTaskForUser(
 
     // Removing a WEEKLY template active today removes today's potential unless a spawned instance carries it.
     if (task.type === "WEEKLY" && task.repeatDays) {
-      const activeToday = task.repeatDays.split(",").map(Number).includes(todayDayIndex());
+      const weekday = timeZone ? weekdayForCalendarKey(todayKey) : todayDayIndex();
+      const activeToday = task.repeatDays.split(",").map(Number).includes(weekday);
       if (activeToday) {
         const instanceToday = await tx.task.findFirst({
           where: {

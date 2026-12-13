@@ -102,7 +102,8 @@ export function uncompleteTask(taskId: string, count = 1, expectedVersion?: numb
 }
 
 export function deleteTask(taskId: string, expectedVersion?: number) {
-  return call("DELETE_TASK", { taskId, ...(expectedVersion !== undefined && { expectedVersion }) }, taskId, { success: true });
+  return call("DELETE_TASK", { taskId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(expectedVersion !== undefined && { expectedVersion }) }, taskId, { success: true });
 }
 
 export function updateTask(payload: Record<string, unknown> & { taskId: string }) {

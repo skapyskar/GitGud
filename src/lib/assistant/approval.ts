@@ -8,7 +8,7 @@ import { assistantOperationFingerprint } from "./operationReceipt";
 import { transitionAssistantWorkflowTx } from "./workflow";
 
 type Change =
-  | { kind: "delete"; taskId: string; importVersion?: number }
+  | { kind: "delete"; taskId: string; importVersion?: number; timeZone?: string }
   | { kind: "undo_progress"; taskId: string; count: number }
   | { kind: "update"; taskId: string; input: UpdateTaskInput };
 type SavedChange = Change & { version: number; title: string };
@@ -217,7 +217,7 @@ export function approveChanges(userId: string, approvalId: string) {
     }
     const batchUndo: Array<{ taskId: string; expectedVersion: number; input: UpdateTaskInput }> = [];
     for (const c of current) {
-      if (c.kind === "delete") await deleteTaskForUser(userId, c.taskId, tx);
+      if (c.kind === "delete") await deleteTaskForUser(userId, c.taskId, tx, c.timeZone);
       else if (c.kind === "undo_progress") await uncompleteTaskForUser(userId, c.taskId, c.count, tx);
       else {
         const before = await tx.task.findFirst({ where: { userId, id: c.taskId }, select: {

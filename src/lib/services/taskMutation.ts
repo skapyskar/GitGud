@@ -84,7 +84,8 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
   }
   switch (m.operation) {
     case "UPDATE_TASK": return updateTaskForUser(userId, { ...p, taskId: id } as UpdateTaskInput, tx);
-    case "DELETE_TASK": return deleteTaskForUser(userId, id, tx);
+    case "DELETE_TASK": return deleteTaskForUser(userId, id, tx,
+      typeof p.timeZone === "string" ? p.timeZone : undefined);
     case "COMPLETE_TASK": return completeTaskForUser(userId, id, {
       count: p.count as number | undefined, durationMet: p.durationMet === true,
       instanceId: typeof p.instanceId === "string" && p.instanceId.startsWith("local_") ? p.instanceId : undefined,
