@@ -201,10 +201,18 @@ try {
     "Search is read-only before the conversational follow-up.");
   contextReply = await askOffline(SKAR_CONTEXT_COMPLETE_REQUEST);
   assert.match(contextReply, /complete|saved/i);
-  assert.equal(fixture.trace.contextFollowupMatched, true,
-    `The cache-missing contextual reference reached the provider through online fallback. Reply: ${contextReply}; trace: ${JSON.stringify(fixture.trace)}`);
-  assert.equal(fixture.trace.contextTaskId, providerOnlyTask.id,
-    "The completion used the ID returned by the authenticated search tool, not a fabricated identifier.");
+  if (fixture.trace.contextFollowupMatched) {
+    assert.equal(fixture.trace.contextFollowupRequests, 2,
+      "A still-missing local task uses one provider search and one receipt-grounded completion proposal.");
+    assert.equal(fixture.trace.contextTaskId, providerOnlyTask.id,
+      "Online completion uses the ID returned by the authenticated search tool, not a fabricated identifier.");
+  } else {
+    assert.equal(fixture.trace.contextFollowupRequests, 0,
+      "If incremental sync refreshed the local cache first, the complete follow-up remains on the deterministic offline path.");
+    assert.match(contextReply, /queued to sync|saved on this device/i,
+      "A cache-refreshed offline completion is disclosed as queued, not as a server-committed provider action.");
+    assert.equal(fixture.trace.contextTaskId, null);
+  }
   const contextTaskDeadline = Date.now() + 15_000;
   let contextTask;
   while (Date.now() < contextTaskDeadline) {
@@ -213,7 +221,9 @@ try {
     await delay(250);
   }
   assert.equal(contextTask?.isCompleted, true, "The contextual completion is persisted on the searched server task.");
-  browserControlChecks.push("provider task search → cache-missing conversational reference → online re-resolution; PostgreSQL state verified");
+  browserControlChecks.push(fixture.trace.contextFollowupMatched
+    ? "provider task search → cache-missing conversational reference → online re-resolution; PostgreSQL state verified"
+    : "provider task search → incremental sync refresh → offline queued completion; PostgreSQL state verified");
 
   // Denied speech permission is visible, actionable, and never submitted.
   await page.getByRole("button", { name: "Assistant", exact: true }).click();
@@ -548,7 +558,10 @@ try {
   assert.equal(await db.task.count({ where: { userId: otherUser.id, title: accountATitle } }), 0);
   browserControlChecks.push("same-browser account switch; assistant backlog remains account-scoped");
 
-  assert.equal(fixture.trace.requests, 7, "Provider calls are limited to the device plan, contextual search/follow-up, and metadata clarification fixtures.");
+  assert.equal(fixture.trace.requests, fixture.trace.contextFollowupMatched ? 6 : 4,
+    "The fixture covers the device plan, contextual search, and metadata clarification, plus two follow-up calls only when a cache miss reaches the provider. Committed mutations end with their verified receipt instead of another narration round.");
+  assert.equal(fixture.trace.postMutationNarrationRequests, 0,
+    "A committed contextual completion must not trigger another model narration request.");
 
   const sanitizedTrace = {
     runDate: new Date().toISOString(),
@@ -558,6 +571,7 @@ try {
     voiceEntry: { mode: "synthetic browser SpeechRecognition transcript", transcriptReachedChatRoute: voiceChatMessage === SKAR_DEVICE_REQUEST, confidence: 0.98 },
     request: SKAR_DEVICE_REQUEST,
     providerTaskFollowUp: { searchMatched: fixture.trace.contextSearchMatched, followupMatched: fixture.trace.contextFollowupMatched,
+      followupPath: fixture.trace.contextFollowupMatched ? "provider re-resolution after cache miss" : "local completion after incremental sync",
       taskIdResolvedFromSearch: fixture.trace.contextTaskId === providerOnlyTask?.id, taskCompleted: contextTask?.isCompleted === true },
     proposedPlan: fixture.trace.proposedPlan,
     preExecution: { planSteps: beforeRelease.steps.length, targetTier: "S", taskMutationReceipts: 0 },

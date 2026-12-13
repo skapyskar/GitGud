@@ -1,8 +1,8 @@
 {
-  "runDate": "2026-12-13T03:44:50.713Z",
+  "runDate": "2026-12-13T07:08:46.633Z",
   "environment": {
     "app": "temporary local Next.js worktree",
-    "database": "gitgud_skar_repair_accept",
+    "database": "gitgud_test",
     "provider": "request-specific synthetic fixture",
     "browser": "headless Chromium",
     "connectionIndicator": "Playwright supplied synthetic connected/enabled state; authenticated chat API used the local fixture endpoint"
@@ -16,6 +16,7 @@
   "providerTaskFollowUp": {
     "searchMatched": true,
     "followupMatched": true,
+    "followupPath": "provider re-resolution after cache miss",
     "taskIdResolvedFromSearch": true,
     "taskCompleted": true
   },
@@ -120,12 +121,12 @@
         "shuffle": false,
         "duration": 182.021224,
         "repeatMode": "all",
-        "currentTime": 3.329161
+        "currentTime": 3.671655
       }
     }
   ],
   "browserControlChecks": [
-    "provider task search \u2192 cache-missing conversational reference \u2192 online re-resolution; PostgreSQL state verified",
+    "provider task search → cache-missing conversational reference → online re-resolution; PostgreSQL state verified",
     "local task completion and latest-turn follow-up; PostgreSQL state verified",
     "natural task reference clarification and selected completion; PostgreSQL state verified",
     "compound metadata cache miss reaches provider; no task mutation before confirmation",

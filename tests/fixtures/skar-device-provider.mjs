@@ -24,7 +24,8 @@ export const SKAR_DEVICE_PLAN = {
 
 export function createSkarDeviceProviderServer({ holdPlan = false, onContextSearch } = {}) {
   const trace = { fixture: "skar-focus-music-v1", requestMatched: false, metadataRequestMatched: false,
-    contextSearchMatched: false, contextFollowupMatched: false, contextTaskId: null, requests: 0, proposedPlan: null };
+    contextSearchMatched: false, contextFollowupMatched: false, contextFollowupRequests: 0, contextTaskId: null, requests: 0,
+    postMutationNarrationRequests: 0, proposedPlan: null };
   let release;
   const released = new Promise(resolve => { release = resolve; });
   const server = http.createServer(async (req, res) => {
@@ -46,6 +47,7 @@ export function createSkarDeviceProviderServer({ holdPlan = false, onContextSear
     const toolsReturned = Array.isArray(body.messages) ? body.messages.filter(item => item?.role === "tool") : [];
     if (latestUserMessage.includes(SKAR_CONTEXT_COMPLETE_REQUEST)) {
       trace.contextFollowupMatched = true;
+      trace.contextFollowupRequests++;
       if (toolsReturned.length === 0) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{
@@ -65,6 +67,7 @@ export function createSkarDeviceProviderServer({ holdPlan = false, onContextSear
         }] }, finish_reason: "tool_calls" }] }));
         return;
       }
+      trace.postMutationNarrationRequests++;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Marked the task you found complete." }, finish_reason: "stop" }] }));
       return;
