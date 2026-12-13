@@ -521,3 +521,7 @@ Latest source verification checkpoint: `762e003` on `repair/skar-master-repair`;
 ## Master performance evidence — 2026-12-13
 
 See `SKAR_PERFORMANCE_REPORT.md` for the current measurement inventory and exact open metrics. The retained browser trace records state/effects but no response timestamps; the Focus duration is not execution latency. No live-model, hosted Realtime, physical Android, battery, memory or latency result is inferred from the passing test/build checks.
+
+## Isolated reminder and memory integration refresh — 2026-12-13
+
+The documented PostgreSQL-unavailable notes in earlier handover sections are superseded for these checks. `skar-repair-pg16` was live; its database list confirmed the disposable `gitgud_test` database. `tests/reminder-chat.integration.mjs` passed using the real local chat route, executor and PostgreSQL with a synthetic provider. It asserted committed reminder state, durable receipt, pending device reconciliation, account scoping and retry without duplicate state. `tests/memory-route.integration.mjs` also passed with persisted CRUD, consent and account-isolation assertions. Both scripts use synthetic users and cleanup in `finally`. This provides local backend evidence only; Android notification delivery, physical speech, live model, hosted Realtime and production remain unverified.

@@ -277,3 +277,7 @@ Latest local checkpoints: `db598c9` (device cancellation source/tests), `52b8b43
 ## Performance evidence update — 2026-12-13
 
 Added `SKAR_PERFORMANCE_REPORT.md` after confirming no equivalent report existed. It distinguishes the prior synthetic wake-candidate result (20/24 positives, 5/96 false positives), a synthetic-provider browser workflow, and 333 passing automated tests from actual latency, resource, hosted-sync and hardware evidence. No new performance measurement was claimed.
+
+## Integration blocker refresh — 2026-12-13
+
+A prior handoff said reminder and memory PostgreSQL integration was blocked. The isolated `skar-repair-pg16` container was live with `gitgud_test`; the database was verified from inside that container. `tests/reminder-chat.integration.mjs` and `tests/memory-route.integration.mjs` both passed. Reminder creation persisted a committed receipt and idempotent retry without duplicate reminder state; memory assertions covered persisted CRUD, consent-off behavior and cross-account isolation. Synthetic providers/users only; no live model or production DB.
