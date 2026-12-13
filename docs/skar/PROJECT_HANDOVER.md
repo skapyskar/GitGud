@@ -480,7 +480,7 @@ The same transaction suite now includes the user-reported natural task phrase th
 ### Verification after device-cancellation checkpoint — 2026-12-13
 - `npm test` passed 316/316 and `npm run build` passed on Next.js 16.1.0, including TypeScript and all 43 routes/pages. Node emitted `module.register()` deprecation warnings only.
 
-Latest source verification checkpoint: `97053c7` on `repair/skar-master-repair` (code checkpoint `db598c9`; cancellation evidence `52b8b43`). Later commits only update this handover pointer.
+Latest source verification checkpoint: `762e003` on `repair/skar-master-repair`; it includes the provider-only task-reference correction and browser acceptance. Follow-up docs checkpoints: `c8474f4` (performance evidence) and `0eb445b` (acceptance ledger refresh). Preserve the existing uncommitted local user files. Do not treat the source checkpoint's browser/device effects as live model, hosted Realtime or Android hardware evidence.
 
 
 ### Realtime checkpoint — 2026-12-13
