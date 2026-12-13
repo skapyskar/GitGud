@@ -166,6 +166,37 @@ test("a task absent from the local snapshot is surfaced for online entity resolu
   await dbMod.clearAccountData(userId);
 });
 
+test("provider search references are validated and a server-only task falls back online safely", async () => {
+  const userId = "provider_search_reference_user";
+  const now = Date.now();
+  const references = localAssistant.referencesFromTaskSearchResults(userId, [{
+    tool: "search_tasks", ok: true, result: { tasks: [
+      { id: "server-only-task", title: "Compiler revision", version: 4 },
+    ] },
+  }], now);
+  assert.deepEqual(references, { userId, expiresAt: now + 300000, results: [
+    { taskId: "server-only-task", title: "Compiler revision", version: 4 },
+  ] });
+  assert.equal(localAssistant.referencesFromTaskSearchResults(userId, [{
+    tool: "search_tasks", ok: false, result: { tasks: [{ id: "untrusted", title: "No", version: 1 }] },
+  }]), undefined);
+  assert.equal(localAssistant.referencesFromTaskSearchResults(userId, [{
+    tool: "search_tasks", ok: true, result: { tasks: [{ id: "bad", title: "No version" }] },
+  }]), undefined);
+
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [] });
+  taskApi.setActiveOfflineUserId(userId);
+  const command = localCommands.parseLocalCommand("Mark the one you just found done");
+  assert.deepEqual(command, { kind: "complete", target: "the one you just found" });
+  const reply = await localAssistant.runLocalTaskCommand(userId, command, undefined, undefined, references);
+  assert.equal(reply.needsOnlineResolution, true);
+  assert.match(reply.text, /offline cache/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
 test("an ambiguous generated task abbreviation asks before any offline completion", async () => {
   const userId = "ambiguous_task_abbreviation_user";
   await dbMod.clearAccountData(userId);

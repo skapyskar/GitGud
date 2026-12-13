@@ -45,6 +45,34 @@ function referencesFor(userId: string, tasks: TaskRecord[]): LocalReferences {
     results: tasks.slice(0, 8).map(task => ({ taskId: task.id, title: task.title, version: task.version })) };
 }
 
+export function referencesFromTaskSearchResults(userId: string, toolResults: unknown[], now = Date.now()): LocalReferences | undefined {
+  type SearchResult = { rows: unknown[] } | { invalid: true };
+  const searches: SearchResult[] = toolResults.flatMap<SearchResult>(value => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const entry = value as Record<string, unknown>;
+    if (entry.tool !== "search_tasks" || entry.ok !== true || !entry.result || typeof entry.result !== "object" || Array.isArray(entry.result)) return [];
+    const rows = (entry.result as Record<string, unknown>).tasks;
+    return Array.isArray(rows) ? [{ rows }] : [{ invalid: true }];
+  });
+  if (!searches.length || searches.some(search => "invalid" in search)) return undefined;
+  const byId = new Map<string, LocalReferences["results"][number]>();
+  for (const search of searches) {
+    if (!("rows" in search)) continue;
+    for (const value of search.rows) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+      const row = value as Record<string, unknown>;
+      if (typeof row.id !== "string" || !row.id.trim() || typeof row.title !== "string" || !row.title.trim() ||
+        !Number.isSafeInteger(row.version) || Number(row.version) < 0) return undefined;
+      const task = { taskId: row.id, title: row.title, version: Number(row.version) };
+      const existing = byId.get(task.taskId);
+      if (existing && (existing.title !== task.title || existing.version !== task.version)) return undefined;
+      byId.set(task.taskId, task);
+    }
+  }
+  const results = [...byId.values()].slice(0, 8);
+  return results.length ? { userId, expiresAt: now + 5 * 60_000, results } : undefined;
+}
+
 export async function runLocalTaskCommand(userId: string, command: LocalCommand, selectedId?: string, choice?: TaskChoice,
   references?: LocalReferences): Promise<Reply> {
   if (command.kind === "greet") return { text: "Hey! Want to see what’s on your plate today?",
@@ -235,8 +263,11 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
       (reference === "current" || reference === "previous") && references?.results.length === 1 ? references.results[0] : undefined;
     if (referenced) {
       const current = tasks.find(task => task.id === referenced.taskId);
-      if (!current || current.version !== referenced.version || current.title !== referenced.title) {
-        return { text: "That task changed since I listed it. Ask me to list the tasks again before changing anything." };
+      if (!current) return { text: "That task isn’t in the current offline cache. I’ll check the latest server task before changing anything.",
+        needsOnlineResolution: true };
+      if (current.version !== referenced.version || current.title !== referenced.title) {
+        return { text: "That task changed since it was last checked. I’ll verify the latest version before changing anything.",
+          needsOnlineResolution: true };
       }
       referencedTaskId = current.id;
     } else if (typeof reference === "number" || reference === "previous" || !selectedId) {

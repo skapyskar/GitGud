@@ -12,7 +12,8 @@ import { createJiti } from "jiti";
 import { chromium } from "playwright-core";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
-import { createSkarDeviceProviderServer, SKAR_DEVICE_PLAN, SKAR_DEVICE_REQUEST, SKAR_METADATA_REQUEST } from "./fixtures/skar-device-provider.mjs";
+import { createSkarDeviceProviderServer, SKAR_CONTEXT_COMPLETE_REQUEST, SKAR_CONTEXT_SEARCH_REQUEST,
+  SKAR_DEVICE_PLAN, SKAR_DEVICE_REQUEST, SKAR_METADATA_REQUEST } from "./fixtures/skar-device-provider.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const localEnvPath = path.join(root, ".env.local");
@@ -47,6 +48,7 @@ const accountATitle = "Account A private browser marker";
 const accountBTitle = "Account B private browser marker";
 let user;
 let otherUser;
+let providerOnlyTask;
 let otherUserName;
 let otherPassword;
 let browser;
@@ -102,7 +104,9 @@ try {
   await createTaskForUser(user.id, { title: accountATitle, type: "BACKLOG", tier: "C", category: "LIFE" });
   await createTaskForUser(otherUser.id, { title: accountBTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
 
-  fixture = createSkarDeviceProviderServer({ holdPlan: true });
+  fixture = createSkarDeviceProviderServer({ holdPlan: true, onContextSearch: async () => {
+    providerOnlyTask = await createTaskForUser(user.id, { title: "Server-only compiler review", type: "BACKLOG", tier: "B", category: "ACADEMICS" });
+  } });
   await new Promise((resolve, reject) => { fixture.server.once("error", reject); fixture.server.listen(0, "127.0.0.1", resolve); });
   const fixturePort = fixture.server.address().port;
 
@@ -142,6 +146,13 @@ try {
   browser = await chromium.launch({ headless: true, executablePath, args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(15_000);
+  let syntheticConnectionEnabled = true;
+  await page.route("**/api/assistant/connection", route => {
+    if (route.request().method() !== "GET") return route.continue();
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      connected: true, model: "synthetic/request-specific-fixture", enabled: syntheticConnectionEnabled,
+    }) });
+  });
   page.on("pageerror", error => browserErrors.push(error.message));
   page.on("console", message => { if (message.type() === "error") browserErrors.push(message.text()); });
   page.on("request", request => {
@@ -168,6 +179,41 @@ try {
   const send = async () => {
     await page.getByTitle("Send").click();
   };
+  const browserControlChecks = [];
+  async function askOffline(text) {
+    await page.getByRole("button", { name: "Assistant", exact: true }).click();
+    const replies = page.locator(".field-assistant-messages .mobile-chat-reply");
+    const before = await replies.count();
+    await page.getByLabel("Assistant command").fill(text);
+    await page.getByTitle("Send").click();
+    await page.waitForFunction(previous => document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > previous, before);
+    return (await replies.last().innerText()).replace(/Copy assistant message Delete assistant message/g, "").trim();
+  }
+
+  // Create the task only after the dashboard's initial sync. The first
+  // provider search therefore returns a verified result that is not in the
+  // client's current cache; its contextual follow-up must fall back online.
+  let contextReply = await askOffline(SKAR_CONTEXT_SEARCH_REQUEST);
+  assert.match(contextReply, /found the server-only compiler review task/i);
+  assert.equal(fixture.trace.contextSearchMatched, true);
+  assert.ok(providerOnlyTask?.id, "The server-side task fixture was created after initial client sync.");
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: providerOnlyTask.id } })).isCompleted, false,
+    "Search is read-only before the conversational follow-up.");
+  contextReply = await askOffline(SKAR_CONTEXT_COMPLETE_REQUEST);
+  assert.match(contextReply, /complete|saved/i);
+  assert.equal(fixture.trace.contextFollowupMatched, true,
+    `The cache-missing contextual reference reached the provider through online fallback. Reply: ${contextReply}; trace: ${JSON.stringify(fixture.trace)}`);
+  assert.equal(fixture.trace.contextTaskId, providerOnlyTask.id,
+    "The completion used the ID returned by the authenticated search tool, not a fabricated identifier.");
+  const contextTaskDeadline = Date.now() + 15_000;
+  let contextTask;
+  while (Date.now() < contextTaskDeadline) {
+    contextTask = await db.task.findUnique({ where: { id: providerOnlyTask.id }, select: { isCompleted: true } });
+    if (contextTask?.isCompleted) break;
+    await delay(250);
+  }
+  assert.equal(contextTask?.isCompleted, true, "The contextual completion is persisted on the searched server task.");
+  browserControlChecks.push("provider task search → cache-missing conversational reference → online re-resolution; PostgreSQL state verified");
 
   // Denied speech permission is visible, actionable, and never submitted.
   await page.getByRole("button", { name: "Assistant", exact: true }).click();
@@ -264,17 +310,6 @@ try {
   assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: lowerTitle } })).tier, "C");
   assert.equal(await db.assistantActionLog.count({ where: { userId: user.id, workflowId: workflow.id,
     toolName: { in: ["update_task", "delete_task", "create_task"] } } }), 0);
-
-  const browserControlChecks = [];
-  async function askOffline(text) {
-    await page.getByRole("button", { name: "Assistant", exact: true }).click();
-    const replies = page.locator(".field-assistant-messages .mobile-chat-reply");
-    const before = await replies.count();
-    await page.getByLabel("Assistant command").fill(text);
-    await page.getByTitle("Send").click();
-    await page.waitForFunction(previous => document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > previous, before);
-    return (await replies.last().innerText()).replace(/Copy assistant message Delete assistant message/g, "").trim();
-  }
 
   const backlogReply = await askOffline("Show my backlog");
   assert.match(backlogReply, new RegExp(lowerTitle));
@@ -440,6 +475,7 @@ try {
 
   // An unsupported compound request with online AI disabled must be clarified
   // rather than partially applying whichever clause happened to parse first.
+  syntheticConnectionEnabled = false;
   const disableOnline = await page.evaluate(async uid => {
     const response = await fetch("/api/assistant/connection", { method: "PATCH",
       headers: { "Content-Type": "application/json", "X-GitGud-Account": uid }, body: JSON.stringify({ enabled: false }) });
@@ -512,13 +548,17 @@ try {
   assert.equal(await db.task.count({ where: { userId: otherUser.id, title: accountATitle } }), 0);
   browserControlChecks.push("same-browser account switch; assistant backlog remains account-scoped");
 
-  assert.equal(fixture.trace.requests, 2, "Only the initial device plan and explicitly unresolved metadata request reached the provider.");
+  assert.equal(fixture.trace.requests, 7, "Provider calls are limited to the device plan, contextual search/follow-up, and metadata clarification fixtures.");
 
   const sanitizedTrace = {
     runDate: new Date().toISOString(),
-    environment: { app: "temporary local Next.js worktree", database: databaseUrl.pathname.slice(1), provider: "request-specific synthetic fixture", browser: "headless Chromium" },
+    environment: { app: "temporary local Next.js worktree", database: databaseUrl.pathname.slice(1),
+      provider: "request-specific synthetic fixture", browser: "headless Chromium",
+      connectionIndicator: "Playwright supplied synthetic connected/enabled state; authenticated chat API used the local fixture endpoint" },
     voiceEntry: { mode: "synthetic browser SpeechRecognition transcript", transcriptReachedChatRoute: voiceChatMessage === SKAR_DEVICE_REQUEST, confidence: 0.98 },
     request: SKAR_DEVICE_REQUEST,
+    providerTaskFollowUp: { searchMatched: fixture.trace.contextSearchMatched, followupMatched: fixture.trace.contextFollowupMatched,
+      taskIdResolvedFromSearch: fixture.trace.contextTaskId === providerOnlyTask?.id, taskCompleted: contextTask?.isCompleted === true },
     proposedPlan: fixture.trace.proposedPlan,
     preExecution: { planSteps: beforeRelease.steps.length, targetTier: "S", taskMutationReceipts: 0 },
     browserEffects: { focus: "running", durationSeconds: 1500, linkedTaskTitle: targetTitle, music: "paused" },

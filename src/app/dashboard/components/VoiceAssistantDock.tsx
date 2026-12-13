@@ -23,7 +23,7 @@ import { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest
 import { parseAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { parseHabitReminderWorkflow, type HabitReminderWorkflowDraft } from "@/lib/assistant/habitReminderWorkflow";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
-import { approveLocalDelete, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type LocalReferences, type TaskChoice } from "./localAssistant";
+import { approveLocalDelete, referencesFromTaskSearchResults, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type LocalReferences, type TaskChoice } from "./localAssistant";
 import OpenRouterSettings from "./OpenRouterSettings";
 import { runAssistantWorkflowWithDeviceActions, runRoutineWithDeviceActions } from "@/lib/assistant/routineDeviceClient";
 import { habitWeekdayLabel, weekdayOrder } from "@/lib/dates";
@@ -1941,6 +1941,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         const record = jsonObject(value);
         return typeof record?.tool === "string" ? [{ tool: record.tool, ok: record.ok === true, result: jsonObject(record.result) }] : [];
       });
+      const taskSearchReferences = referencesFromTaskSearchResults(userId, results);
       const approvals = results.flatMap(({ ok, result }) => ok && typeof result?.approvalId === "string" && Array.isArray(result.changes)
         ? [{ approvalId: result.approvalId, changes: result.changes as Approval["changes"] }] : []);
       const bulkMoveSummary = results.flatMap(({ ok, result }) => {
@@ -2071,6 +2072,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         } catch {
           deviceReceiptText = "The device handoff could not be confirmed. Check workflow status before retrying; Skar will not replay an uncertain device action.";
         }
+      }
+      if (taskSearchReferences && (!conversation.current.accountId || conversation.current.accountId === userId)) {
+        conversation.current = { accountId: userId, taskIds: taskSearchReferences.results.map(task => task.taskId),
+          references: taskSearchReferences };
       }
       setMessages((prev) => [...prev, { role: "assistant", text: [reply, ...new Set(receipts), deviceReceiptText].filter(Boolean).join("\n"), approvals, bulkMoveSummary, routineDraft, routineRun, famInvite, famGoal, famGoalVote, famGoalContribution, famChallenge, famChallengeResponse, famChallengeContribution, issue,
         requestId, workflowId, workflowStatus,
