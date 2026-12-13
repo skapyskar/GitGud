@@ -20,7 +20,7 @@ const { PrismaClient } = await jiti.import("../prisma/generated/client.ts");
 const pool = new Pool({ connectionString: url.href });
 const db = new PrismaClient({ adapter: new PrismaPg(pool) });
 globalThis.prisma = db;
-const { createTaskForUser, completeTaskForUser, uncompleteTaskForUser, deleteTaskForUser, updateTaskForUser,
+const { TaskDomainError, createTaskForUser, completeTaskForUser, uncompleteTaskForUser, deleteTaskForUser, updateTaskForUser,
   seedTodayLog, setHabitOccurrenceSkippedForUser } = await jiti.import("../src/lib/services/taskService.ts");
 const { possibleXPForTask } = await jiti.import("../src/lib/gamification.ts");
 const { calendarDateKeyInTimeZone } = await jiti.import("../src/lib/dates.ts");
@@ -590,6 +590,13 @@ try {
     .filter(task => task.repeatDays?.split(",").map(Number).includes(timezoneWeekday))
     .reduce((total, task) => total + possibleXPForTask(task.tier, !!task.allocatedDuration), 0);
   const timezoneOccurrenceId = `local_${randomUUID()}`;
+  await assert.rejects(setHabitOccurrenceSkippedForUser(user.id, timezoneHabit.id, true,
+    `local_${randomUUID()}`, undefined, timezoneDate, undefined, "Not/A_Time_Zone", timezoneNow),
+    error => error instanceof TaskDomainError && error.status === 400 && error.code === "INVALID_TIME_ZONE");
+  assert.equal(await db.task.findFirst({ where: { userId: user.id, templateId: timezoneHabit.id, isSkipped: true } }), null,
+    "invalid zones must be rejected before creating a skipped occurrence");
+  assert.equal(await db.dayLog.findUnique({ where: { userId_date: { userId: user.id, date: timezoneLogDate } } }), null,
+    "invalid zones must be rejected before changing the daily XP log");
   const timezoneSkip = await setHabitOccurrenceSkippedForUser(user.id, timezoneHabit.id, true,
     timezoneOccurrenceId, undefined, timezoneDate, undefined, "Asia/Kolkata", timezoneNow);
   assert.equal(timezoneSkip.task.isSkipped, true);
@@ -635,6 +642,15 @@ try {
       title: `Timezone completion fixture ${randomUUID()}`, type: "WEEKLY", repeatDays: String(completionWeekday), tier: "A",
     });
     const completionInstanceId = `local_${randomUUID()}`;
+    const completionRewardsBeforeInvalid = await db.taskReward.count({ where: { task: { userId: completionUser.id } } });
+    const completionLogsBeforeInvalid = await db.dayLog.count({ where: { userId: completionUser.id } });
+    await assert.rejects(completeTaskForUser(completionUser.id, completionHabit.id, {
+      instanceId: `local_${randomUUID()}`, timeZone: "Not/A_Time_Zone", now: completionNow,
+    }), error => error instanceof TaskDomainError && error.status === 400 && error.code === "INVALID_TIME_ZONE");
+    assert.equal(await db.taskReward.count({ where: { task: { userId: completionUser.id } } }), completionRewardsBeforeInvalid,
+      "invalid zones must be rejected before rewards are written");
+    assert.equal(await db.dayLog.count({ where: { userId: completionUser.id } }), completionLogsBeforeInvalid,
+      "invalid zones must be rejected before daily progress is written");
     const timezoneCompletion = await completeTaskForUser(completionUser.id, completionHabit.id, {
       instanceId: completionInstanceId, timeZone: "Asia/Kolkata", now: completionNow,
     });

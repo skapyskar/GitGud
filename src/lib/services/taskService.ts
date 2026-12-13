@@ -101,6 +101,15 @@ function weekdayForCalendarKey(key: string): number {
   return date.getUTCDay();
 }
 
+function assertValidTimeZone(timeZone?: string): void {
+  if (timeZone === undefined) return;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone }).format(new Date(0));
+  } catch {
+    throw new TaskDomainError("Enter a valid IANA time zone before changing task progress.", 400, "INVALID_TIME_ZONE");
+  }
+}
+
 // Task progress, rewards and daily counters share the same account. Acquire
 // this lock before reading any of them, including when processing receipts.
 export function withTaskTransaction<T>(
@@ -450,6 +459,7 @@ export async function completeTaskForUser(
   opts: { durationMet?: boolean; count?: number; instanceId?: string; timeZone?: string; now?: Date } = {},
   transaction?: TaskTransaction
 ) {
+  assertValidTimeZone(opts.timeZone);
   return withTaskTransaction(userId, async (tx) => {
     const source = await tx.task.findFirst({ where: { id: taskId, userId } });
     if (!source) throw new TaskNotFoundError(taskId);
@@ -642,6 +652,7 @@ export async function setHabitOccurrenceSkippedForUser(
   timeZone?: string,
   now: Date = new Date(),
 ) {
+  assertValidTimeZone(timeZone);
   return withTaskTransaction(userId, async tx => {
     const template = await tx.task.findFirst({ where: { id: taskId, userId } });
     if (!template) throw new TaskNotFoundError(taskId);
