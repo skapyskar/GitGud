@@ -228,15 +228,63 @@ try {
   // Denied speech permission is visible, actionable, and never submitted.
   await page.getByRole("button", { name: "Assistant", exact: true }).click();
   await page.evaluate(() => {
-    window.SpeechRecognition = class {
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, writable: true, value: class {
       start() { queueMicrotask(() => this.onerror?.({ error: "not-allowed" })); }
       stop() {}
-    };
+    } });
   });
   const chatPostsBeforeDeniedMic = assistantChatPosts;
   await page.locator('[title="Speak"]').click();
   await page.getByText(/microphone access is blocked/i).waitFor();
   assert.equal(assistantChatPosts, chatPostsBeforeDeniedMic, "A denied microphone request never reaches chat.");
+
+  // The user-owned acoustic test stays manual. This synthetic final result
+  // verifies that the dock renders and submits a simple recognized read.
+  await page.evaluate(() => {
+    let delivered = false;
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, writable: true, value: class {
+      start() {
+        if (delivered) {
+          queueMicrotask(() => this.onerror?.({ error: "no-speech" }));
+          return;
+        }
+        delivered = true;
+        queueMicrotask(() => this.onresult?.({ results: [[{ transcript: "Show my tasks", confidence: 0.98, isFinal: true }]] }));
+      }
+      stop() {}
+    } });
+  });
+  const spokenUsers = page.locator(".field-assistant-messages .mobile-chat-user");
+  const spokenReplies = page.locator(".field-assistant-messages .mobile-chat-reply");
+  const usersBeforeSyntheticRead = await spokenUsers.count();
+  const repliesBeforeSyntheticRead = await spokenReplies.count();
+  const postsBeforeSyntheticRead = assistantChatPosts;
+  await page.locator('[title="Speak"]').click();
+  try {
+    await page.waitForFunction(({ users, replies }) =>
+      document.querySelectorAll(".field-assistant-messages .mobile-chat-user").length > users &&
+      document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > replies,
+    { users: usersBeforeSyntheticRead, replies: repliesBeforeSyntheticRead });
+  } catch (error) {
+    console.error("Synthetic speech handoff snapshot", JSON.stringify({
+      micTitle: await page.locator('[title="Speak"], [title="Stop listening"]').first().getAttribute("title"),
+      draft: await page.getByLabel("Assistant command").inputValue(),
+      userMessages: await spokenUsers.count(),
+      assistantMessages: await spokenReplies.allInnerTexts(),
+      chatPosts: assistantChatPosts - postsBeforeSyntheticRead,
+    }));
+    throw error;
+  }
+  assert.match(await spokenUsers.last().innerText(), /Show my tasks/,
+    "The recognized final transcript is added to the visible conversation.");
+  const simpleSpeechReply = (await spokenReplies.last().innerText()).replace(/Copy assistant message Delete assistant message/g, "").trim();
+  assert.ok(simpleSpeechReply.length > 0 && !/didn.t catch|listening turn had expired/i.test(simpleSpeechReply),
+    `The simple synthetic speech read must receive a real assistant reply; got: ${simpleSpeechReply}`);
+  assert.match(simpleSpeechReply, /You have \d+ open tasks|There.s one open task/i);
+  assert.ok(simpleSpeechReply.includes(targetTitle), "The local reply includes a task from the authenticated account's synced cache.");
+  assert.equal(assistantChatPosts, postsBeforeSyntheticRead,
+    "A fully understood simple task-list read stays on the local path without a provider request.");
+  browserControlChecks.push("synthetic final speech transcript → visible user message and local task-list reply; no provider call");
   await page.evaluate(() => { delete window.SpeechRecognition; });
 
   // This simple command is deliberately handled offline by the local device path.
@@ -249,14 +297,14 @@ try {
   await page.getByRole("button", { name: "Assistant", exact: true }).click();
   await page.evaluate(transcript => {
     let delivered = false;
-    window.SpeechRecognition = class {
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, writable: true, value: class {
       start() {
         if (delivered) { queueMicrotask(() => this.onerror?.({ error: "no-speech" })); return; }
         delivered = true;
         queueMicrotask(() => this.onresult?.({ results: [[{ transcript, confidence: 0.98, isFinal: true }]] }));
       }
       stop() {}
-    };
+    } });
   }, SKAR_DEVICE_REQUEST);
   const chatResponsePromise = page.waitForResponse(item => item.url().endsWith("/api/assistant/chat") && item.request().method() === "POST", { timeout: 90_000 });
   await page.locator('[title="Speak"]').click();
