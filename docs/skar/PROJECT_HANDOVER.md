@@ -1,5 +1,10 @@
 # Skar 2.0 project handover
 
+## Current continuation — compound task metadata resolution
+- Corrected a local routing gap for compound rename/priority commands: if a target is missing or ambiguous in IndexedDB, return the existing `needsOnlineResolution` signal. The compound operation remains all-or-nothing locally; tests assert no queued writes and unchanged cached rows. `VoiceAssistantDock` uses its existing provider/server resolver only when online AI is enabled and clears stale local dialogue state before falling through.
+- Focused verification: `tests/offline-and-assistant.test.mjs`, `tests/assistant-local-routing.test.mjs`, and `tests/assistant-local-language.test.mjs` passed 73/73. Closure: `npm test` 324/324, full lint, TypeScript no-emit, Next production build (43 static pages), and whitespace checks passed. The focused test validates handoff intent, not provider execution or live intelligence.
+- Preserve uncommitted `android/app/build.gradle`, `.env.local`, `.hallmark/`, `output/`, `SKAR_MASTER_REPAIR.md`, and local release/remote-testing notes. The latest source checkpoint before this correction was `ca6ecb2`.
+
 ## Accelerated remaining implementation — closure evidence — 2026-12-10
 
 - Final closure commands: `npm test` passed 270/270; `npx tsc --noEmit` passed; `npm run lint` completed with zero errors and one pre-existing warning at `tests/workflow-plan.integration.mjs:211`.

@@ -1,5 +1,11 @@
 # Skar master repair progress — named checkout
 
+## Current continuation — 2026-12-13
+- Fixed compound rename/priority cache misses: `runLocalTaskCommand` now requests the existing online resolution path on missing/ambiguous cached targets, while still queueing no partial mutation. Added a regression asserting no outbox writes and unchanged cached task rows.
+- Focused verification: local assistant, routing and language tests 73/73. Closure: full suite 324/324, full lint, TypeScript no-emit, Next production build (43 static pages) and `git diff --check` all passed.
+- Canonical branch remains `repair/skar-master-repair`; prior clean code checkpoint is `ca6ecb2`. Do not stage user configuration/build artifacts.
+- Live-model credentials, hosted Supabase configuration, Java runtime and attached Android device are unavailable in the recorded environment. Live-model, hosted Realtime and physical Android acceptance remain blocked; no production changes are authorized.
+
 Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `repair/skar-master-repair`, latest source checkpoint `1ea5f4b` and current docs checkpoint base `239e2a1`. It is not a completion declaration. Older dated sections below are historical evidence; the latest continuation and current handover supersede stale “next work” and checkout-status statements.
 
 ## Checkout preservation

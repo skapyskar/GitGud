@@ -186,7 +186,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (command.actions.every(action => action.kind === "rename" || action.kind === "prioritize")) {
       const resolution = resolveLocalTaskMetadataUpdates(command.actions, tasks);
       if ("error" in resolution) {
-        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued. Use the exact title for each task.` };
+        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued.`, needsOnlineResolution: true };
         if (resolution.error === "conflicting") return { text: `I heard conflicting changes for “${resolution.target}”. Nothing was changed.` };
         return { text: "I couldn’t safely interpret every change, so nothing was queued." };
       }
@@ -203,7 +203,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
       const resolution = resolveLocalTaskMetadataUpdates(command.actions.filter((action): action is Extract<LocalCommand, { kind: "rename" | "prioritize" }> =>
         action.kind === "rename" || action.kind === "prioritize"), tasks);
       if ("error" in resolution) {
-        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued. Use the exact title for each task.` };
+        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued.`, needsOnlineResolution: true };
         if (resolution.error === "conflicting") return { text: `I heard conflicting changes for “${resolution.target}”. Nothing was changed.` };
         return { text: "I couldn’t safely interpret every change, so nothing was queued." };
       }

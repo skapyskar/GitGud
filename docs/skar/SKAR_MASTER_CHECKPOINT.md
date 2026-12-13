@@ -42,3 +42,10 @@ No authorized live-provider credentials or Supabase Realtime config, no attached
 ## Next executable action
 
 Continue with the remaining current-source requirements where local evidence is possible; refresh only stale equivalent architecture/acceptance documentation, then run a final relevant regression once if source changes occur. Live-model, hosted Realtime, Java/native build, physical Android, signing compatibility, and production approval remain external gates. Do not import dirty worktrees wholesale or the single-PCM candidate without AEC, compilation and false-positive mitigation.
+
+## Latest source correction — compound metadata cache misses
+- A compound rename/priority request previously stopped with an exact-title instruction when any target was absent from the local task snapshot. That snapshot is not authoritative; single-task unresolved references already use the server resolver.
+- Both compound metadata error branches now set `needsOnlineResolution` only for `missing_or_ambiguous`. The compound resolver still validates every target before enqueue, so the failed local attempt produces no partial outbox writes. VoiceAssistantDock clears stale local dialogue state and falls through to the existing provider path when online AI is enabled; with it disabled, the safe clarification remains.
+- Regression: `tests/offline-and-assistant.test.mjs` seeds two tasks, requests one exact priority change plus one non-exact rename, then asserts online resolution is requested, the outbox remains empty and both task rows remain unchanged.
+- Focused local language/routing/assistant suites passed 73/73. Closure verification: `npm test` 324/324, `npm run lint -- --quiet`, `npx tsc --noEmit --pretty false`, `npm run build` (43 static pages), and `git diff --check` all passed. This regression tests the resolver handoff signal; it is not a live-model/provider E2E for that compound request.
+- Preserve `android/app/build.gradle`, `.env.local`, `.hallmark/`, `output/`, the supplied master prompt and release/remote-testing notes outside commits.

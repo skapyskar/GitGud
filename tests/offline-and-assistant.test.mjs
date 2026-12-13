@@ -166,6 +166,29 @@ test("a task absent from the local snapshot is surfaced for online entity resolu
   await dbMod.clearAccountData(userId);
 });
 
+test("compound metadata updates with a non-exact cached target request online resolution without partial writes", async () => {
+  const userId = "compound_metadata_cache_miss_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "compiler", title: "Compiler revision", type: "BACKLOG", tier: "C", version: 1, isCompleted: false },
+    { id: "software-lab", title: "Software Engineering Lab", type: "BACKLOG", tier: "C", version: 2, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const command = localCommands.parseLocalCommand(
+    "set Compiler revision to high priority and rename Software Engineering to Software Engineering review");
+  assert.equal(command.kind, "compound");
+  const reply = await localAssistant.runLocalTaskCommand(userId, command);
+  assert.equal(reply.needsOnlineResolution, true);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  const snapshot = await syncMod.getOfflineSnapshot(userId);
+  assert.equal(snapshot.tasks.find(task => task.id === "compiler").tier, "C");
+  assert.equal(snapshot.tasks.find(task => task.id === "software-lab").title, "Software Engineering Lab");
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
 test("task-title follow-up is grounded in the immediately preceding local list IDs", async () => {
   const userId = "task_titles_followup_user";
   const today = new Date();
