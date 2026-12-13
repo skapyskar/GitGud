@@ -57,12 +57,23 @@ export function projectTasks(
   confirmed: Record<string, unknown>[], pending: OutboxMutation[], userId: string
 ) {
   const tasks = new Map(confirmed.map(task => [task.id, task]));
-  for (const { operation, entityId, payload, createdAt, rejected } of pending) {
+  const blockedEntities = new Set<string>();
+  for (const { operation, entityId, payload, createdAt, rejected, conflictServerTask } of pending) {
     if (!entityId) continue;
+    const instanceId = typeof payload.instanceId === "string" ? payload.instanceId : undefined;
+    // Once the server rejects or conflicts an operation, later operations for
+    // that entity are not eligible for sync until the user resolves it. Keep
+    // that same boundary in effective state so reads cannot report an
+    // uncommitted proposal as if it were authoritative.
+    if (rejected || conflictServerTask) {
+      blockedEntities.add(entityId);
+      if (instanceId) blockedEntities.add(instanceId);
+      continue;
+    }
+    if (blockedEntities.has(entityId) || (instanceId && blockedEntities.has(instanceId))) continue;
     const task = tasks.get(entityId);
     if (operation === "DELETE_TASK") tasks.delete(entityId);
     else if (operation === "SKIP_HABIT_OCCURRENCE" || operation === "RESTORE_HABIT_OCCURRENCE") {
-      const instanceId = typeof payload.instanceId === "string" ? payload.instanceId : null;
       const template = tasks.get(entityId);
       if (instanceId && template) {
         const current = tasks.get(instanceId);

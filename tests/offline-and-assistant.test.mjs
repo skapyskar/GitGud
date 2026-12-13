@@ -121,6 +121,32 @@ test("local assistant distinguishes queued task changes from failed or unsynced 
   assert.equal(mutationOutcome.describeLocalMutation(null, "Task completed.", "Sync needs attention."), "Sync needs attention.");
 });
 
+test("assistant task reads do not present rejected or dependent outbox edits as effective state", async () => {
+  const userId = "assistant_rejected_outbox_read_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "compiler", title: "Compiler revision", type: "BACKLOG", tier: "C", version: 3, isCompleted: false },
+  ] });
+  const rejected = await syncMod.enqueueOfflineMutation(userId, "UPDATE_TASK", "TASK", "compiler", {
+    taskId: "compiler", expectedVersion: 3, title: "Unapproved replacement title",
+  });
+  await dbMod.putOutboxMutation(userId, { ...rejected, rejected: true, lastError: "Server rejected update" });
+  await syncMod.enqueueOfflineMutation(userId, "UPDATE_TASK", "TASK", "compiler", {
+    taskId: "compiler", expectedVersion: 4, tier: "A",
+  });
+  taskApi.setActiveOfflineUserId(userId);
+  try {
+    const reply = await localAssistant.runLocalTaskCommand(userId, { kind: "list", list: "backlog" });
+    assert.match(reply.text, /Compiler revision/);
+    assert.doesNotMatch(reply.text, /Unapproved replacement title/);
+    assert.doesNotMatch(reply.text, /Tier A/);
+    assert.equal((await dbMod.getOutbox(userId)).length, 2, "read must preserve rejected and pending changes for review/recovery");
+  } finally {
+    taskApi.setActiveOfflineUserId(null);
+    await dbMod.clearAccountData(userId);
+  }
+});
+
 test("natural task completion asks to disambiguate and mutates only after a selected candidate", async () => {
   const userId = "natural_task_reference_user";
   await dbMod.clearAccountData(userId);
