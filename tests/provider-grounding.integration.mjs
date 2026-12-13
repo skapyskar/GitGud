@@ -70,6 +70,26 @@ try {
   assert.doesNotMatch(completion.reply, /every task/i);
   assert.equal((await db.task.findUnique({ where: { id: task.id } })).isCompleted, true,
     "the assistant summary follows the persisted task state");
+
+  const unrelatedTurnTitle = `Grounded defaults ${randomUUID().slice(0, 8)}`;
+  calls = 0;
+  globalThis.fetch = async (_url, init) => {
+    calls++;
+    const request = JSON.parse(init.body);
+    assert.ok(request.tools.some(tool => tool.function.name === "create_task"));
+    return Response.json({ choices: [{ message: { tool_calls: [{ id: "synthetic-defaulted-create", type: "function",
+      function: { name: "create_task", arguments: JSON.stringify({ title: unrelatedTurnTitle, type: "BACKLOG", tier: "S" }) },
+    }] } }] });
+  };
+  const createdWithDefault = await runAssistantTurn(user.id, `Create a backlog task called ${unrelatedTurnTitle}`,
+    { screen: "assistant", timeZone: "Asia/Kolkata" }, [
+      { role: "user", content: "Change my assignment priority to S." },
+      { role: "assistant", content: "I can update that assignment." },
+    ], undefined, undefined, randomUUID());
+  assert.equal(calls, 1);
+  assert.match(createdWithDefault.reply, new RegExp(unrelatedTurnTitle));
+  const defaultedTask = await db.task.findFirstOrThrow({ where: { userId: user.id, title: unrelatedTurnTitle } });
+  assert.equal(defaultedTask.tier, "C", "an unrelated prior priority request must not authorize a guessed priority on a new task");
   console.log("Provider answers stayed grounded in committed reminder and task receipts.");
 } catch (error) {
   failure = error;

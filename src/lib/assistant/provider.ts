@@ -195,7 +195,7 @@ const providerWorkflowTool = workflowPlannerTool(PROVIDER_CAPABILITIES.filter(ca
 
   async function dispatchAction(tool: string, args: Record<string, unknown>, operationId?: string) {
     try {
-      args = removeUnstatedTaskOptions(tool, args, [...history.filter(turn => turn.role === "user").map(turn => turn.content), cleanUserMessage].join("\n"));
+      args = removeUnstatedTaskOptions(tool, args, cleanUserMessage);
       args = normalizeCapabilityArguments(tool, args);
       args = normalizeScheduledTaskTitle(tool, args);
       if (signal?.aborted) return { ok: false, result: { error: "Request stopped before the action began." } };
