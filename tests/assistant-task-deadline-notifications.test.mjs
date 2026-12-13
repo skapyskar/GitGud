@@ -12,7 +12,87 @@ registerHooks({ resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 } });
 
-const { buildDeadlineAlerts, DEFAULT_DEADLINE_ALERT_SETTINGS } = await import("../src/lib/assistant/taskDeadlineNotifications.ts");
+const { buildDeadlineAlerts, reconcileTaskDeadlineAlerts, DEFAULT_DEADLINE_ALERT_SETTINGS } = await import("../src/lib/assistant/taskDeadlineNotifications.ts");
+
+test("reconciliation removes delivered alerts for tasks no longer eligible without touching unrelated notifications", async () => {
+  const removed = [];
+  const cancelled = [];
+  const delivered = [
+    { id: 2100000010, extra: { skarDeadlineAlert: true, skarAccountId: "acct-a", skarTaskId: "completed-task" } },
+    { id: 2100000011, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b", skarTaskId: "other-account-task" } },
+    { id: 44, extra: { reminderId: "unrelated-reminder" } },
+  ];
+  const notifications = {
+    getPending: async () => ({ notifications: [] }),
+    cancel: async options => { cancelled.push(...options.notifications.map(item => item.id)); },
+    checkPermissions: async () => ({ display: "granted" }),
+    getDeliveredNotifications: async () => ({ notifications: delivered }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+    schedule: async () => {},
+  };
+  const storage = { getItem: () => "[]", setItem: () => {}, removeItem: () => {} };
+  const result = await reconcileTaskDeadlineAlerts("acct-a", [], { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true },
+    { isNative: true, notifications, storage });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.cancelled, 2);
+  assert.deepEqual(removed, [2100000010, 2100000011]);
+  assert.deepEqual(cancelled, []);
+  assert.equal(delivered.some(item => item.id === 44), true);
+});
+
+test("revoked notification permission cancels Skar alerts once and dismisses its delivered alerts", async () => {
+  const cancelled = [];
+  const removed = [];
+  const notifications = {
+    getPending: async () => ({ notifications: [
+      { id: 21, extra: { skarDeadlineAlert: true, skarAccountId: "acct-a" } },
+      { id: 22, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b" } },
+      { id: 23, extra: { reminderId: "unrelated-reminder" } },
+    ] }),
+    cancel: async options => { cancelled.push(...options.notifications.map(item => item.id)); },
+    checkPermissions: async () => ({ display: "denied" }),
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 24, extra: { skarDeadlineAlert: true, skarAccountId: "acct-a" } },
+      { id: 25, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b" } },
+      { id: 26, extra: { reminderId: "unrelated-reminder" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+    schedule: async () => assert.fail("notifications must not be scheduled without permission"),
+  };
+  const storage = { getItem: () => "[]", setItem: () => {}, removeItem: () => {} };
+  const result = await reconcileTaskDeadlineAlerts("acct-a", [], { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true },
+    { isNative: true, notifications, storage });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.cancelled, 4);
+  assert.deepEqual(cancelled, [21, 22]);
+  assert.deepEqual(removed, [24, 25]);
+});
+
+test("rescheduling a task dismisses its old delivered alert and installs alerts for the new deadline", async () => {
+  const removed = [];
+  const scheduled = [];
+  const notifications = {
+    getPending: async () => ({ notifications: [] }),
+    cancel: async () => {},
+    checkPermissions: async () => ({ display: "granted" }),
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 50, extra: { skarDeadlineAlert: true, skarAccountId: "acct-a", skarTaskId: "task-a" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+    schedule: async options => { scheduled.push(...options.notifications); },
+  };
+  const storage = { getItem: () => "[]", setItem: () => {}, removeItem: () => {} };
+  const result = await reconcileTaskDeadlineAlerts("acct-a", [{ id: "task-a", title: "Submit lab", deadlineTime: new Date(Date.now() + 3 * 60 * 60_000) }],
+    { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true }, { isNative: true, notifications, storage });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.cancelled, 1);
+  assert.deepEqual(removed, [50]);
+  assert.equal(scheduled.length, 2);
+  assert.ok(scheduled.every(item => item.extra.skarTaskId === "task-a"));
+});
 
 test("deadline alerts are opt-in and omit completed, skipped, and undated tasks", () => {
   const now = Date.parse("2026-12-10T08:00:00Z");
