@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     if (error) return error;
 
     const body = await request.json();
-    const { taskId, durationMet, count } = body;
+    const { taskId, durationMet, count, timeZone } = body;
     if (!taskId) {
       return NextResponse.json({ error: "Task ID required" }, { status: 400 });
     }
@@ -20,6 +20,7 @@ export async function POST(request: Request) {
     const result = await completeTaskForUser(user.id, taskId, {
       durationMet: !!durationMet,
       count: typeof count === "number" ? count : undefined,
+      timeZone: typeof timeZone === "string" ? timeZone : undefined,
     });
 
     return NextResponse.json(result);

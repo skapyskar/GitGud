@@ -542,6 +542,10 @@ test("queued habit occurrence changes preserve the device calendar time zone", a
     assert.equal(mutation.operation, "SKIP_HABIT_OCCURRENCE");
     assert.equal(mutation.payload.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
     assert.equal(mutation.payload.scheduledDate, "2035-01-02");
+    const completion = await taskApi.completeTask({ taskId: "habit-timezone" });
+    assert.equal(completion.syncState, "queued");
+    const completionMutation = (await dbMod.getOutbox(userId)).find(item => item.operation === "COMPLETE_TASK");
+    assert.equal(completionMutation.payload.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
   } finally {
     taskApi.setActiveOfflineUserId(null);
     await dbMod.clearAccountData(userId);

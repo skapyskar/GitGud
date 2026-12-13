@@ -88,6 +88,7 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
     case "COMPLETE_TASK": return completeTaskForUser(userId, id, {
       count: p.count as number | undefined, durationMet: p.durationMet === true,
       instanceId: typeof p.instanceId === "string" && p.instanceId.startsWith("local_") ? p.instanceId : undefined,
+      timeZone: typeof p.timeZone === "string" ? p.timeZone : undefined,
     }, tx);
     case "UNCOMPLETE_TASK": return uncompleteTaskForUser(userId, id, p.count as number | undefined, tx);
     case "SKIP_HABIT_OCCURRENCE":

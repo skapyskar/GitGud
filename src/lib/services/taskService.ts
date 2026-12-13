@@ -80,6 +80,27 @@ export class TaskDomainError extends Error {
 
 type TaskTransaction = Prisma.TransactionClient;
 
+function dateForCalendarKey(key: string): Date {
+  const match = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new TaskDomainError("Invalid calendar date");
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  date.setHours(0, 0, 0, 0);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    throw new TaskDomainError("Invalid calendar date");
+  }
+  return date;
+}
+
+function weekdayForCalendarKey(key: string): number {
+  const [year, month, day] = key.split("-").map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(0, 0, 0, 0);
+  return date.getUTCDay();
+}
+
 // Task progress, rewards and daily counters share the same account. Acquire
 // this lock before reading any of them, including when processing receipts.
 export function withTaskTransaction<T>(
@@ -426,7 +447,7 @@ export async function deleteTaskForUser(
 export async function completeTaskForUser(
   userId: string,
   taskId: string,
-  opts: { durationMet?: boolean; count?: number; instanceId?: string } = {},
+  opts: { durationMet?: boolean; count?: number; instanceId?: string; timeZone?: string; now?: Date } = {},
   transaction?: TaskTransaction
 ) {
   return withTaskTransaction(userId, async (tx) => {
@@ -434,8 +455,11 @@ export async function completeTaskForUser(
     if (!source) throw new TaskNotFoundError(taskId);
     if (source.isSkipped) throw new TaskDomainError("This habit occurrence was skipped", 409, "OCCURRENCE_SKIPPED");
 
-    const today = dayStart();
-    const tomorrow = new Date(today.getTime() + 86_400_000);
+    const now = opts.now ?? new Date();
+    const todayKey = opts.timeZone ? calendarDateKeyInTimeZone(now, opts.timeZone) : dayKey(now);
+    const today = dateForCalendarKey(todayKey);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
 
     let task: Task | null = source;
     let spawnFromTemplate = false;
@@ -470,7 +494,7 @@ export async function completeTaskForUser(
     const newCompletedFrequency = completedFrequency + count;
     const isFullyCompleted = newCompletedFrequency >= frequency;
 
-    if (isWeekly) await seedTodayLog(userId, tx);
+    if (isWeekly) await seedTodayLog(userId, tx, today);
     const todayLog = await tx.dayLog.findUnique({
       where: { userId_date: { userId, date: today } },
     });
@@ -483,7 +507,9 @@ export async function completeTaskForUser(
     if (!user.lastTaskDate) {
       newStreakDays = 1;
     } else {
-      const diff = daysBetween(new Date(user.lastTaskDate), today);
+      const diff = opts.timeZone
+        ? calendarDaysBetween(dayKey(new Date(user.lastTaskDate)), todayKey)
+        : daysBetween(new Date(user.lastTaskDate), today);
       if (diff === 1) newStreakDays = user.streakDays + 1;
       else if (diff > 1) newStreakDays = 1;
     }
@@ -526,7 +552,7 @@ export async function completeTaskForUser(
             frequency,
             completedFrequency: newCompletedFrequency,
             isCompleted: isFullyCompleted,
-            completedAt: isFullyCompleted ? new Date() : null,
+            completedAt: isFullyCompleted ? now : null,
             isBonus: true,
             finalPoints: reward.totalXP,
             durationMet: !!opts.durationMet,
@@ -538,7 +564,7 @@ export async function completeTaskForUser(
           data: {
             isCompleted: isFullyCompleted,
             completedFrequency: newCompletedFrequency,
-            completedAt: isFullyCompleted ? new Date() : null,
+            completedAt: isFullyCompleted ? now : null,
             isBonus: isWeekly,
             finalPoints: { increment: reward.totalXP },
             durationMet: !!opts.durationMet,
@@ -627,15 +653,13 @@ export async function setHabitOccurrenceSkippedForUser(
       ? calendarDaysBetween(todayKey, occurrenceKey)
       : daysBetween(dayStart(now), dayStart(scheduledDate ?? now));
     if (dayOffset < 0 || dayOffset > 90) throw new TaskDomainError("Choose a scheduled occurrence within the next 90 days.");
-    const [year, month, day] = occurrenceKey.split("-").map(Number);
-    const occurrenceWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    const occurrenceWeekday = weekdayForCalendarKey(occurrenceKey);
     if (!template.repeatDays?.split(",").map(Number).includes(occurrenceWeekday)) {
       throw new TaskDomainError("This habit is not scheduled for that date.");
     }
     // Task calendar dates are persisted as server-local midnight. Keep that
     // representation while deriving the target day from the account timezone.
-    const occurrenceDay = new Date(year, month - 1, day);
-    occurrenceDay.setHours(0, 0, 0, 0);
+    const occurrenceDay = dateForCalendarKey(occurrenceKey);
     const endDay = new Date(occurrenceDay);
     endDay.setDate(endDay.getDate() + 1);
     const occurrence = await tx.task.findFirst({ where: { userId, templateId: taskId, scheduledDate: { gte: occurrenceDay, lt: endDay } } });

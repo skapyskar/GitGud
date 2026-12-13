@@ -89,7 +89,9 @@ export function completeTask(payload: {
   count?: number;
   expectedVersion?: number;
 }) {
-  return call<CompleteResponse>("COMPLETE_TASK", payload, payload.taskId, {
+  return call<CompleteResponse>("COMPLETE_TASK", {
+    ...payload, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }, payload.taskId, {
     success: true, isFullyCompleted: false, newCompletedFrequency: payload.count ?? 1,
     xpGained: 0, coinsGained: 0,
   } as CompleteResponse);

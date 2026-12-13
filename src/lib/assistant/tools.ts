@@ -707,6 +707,7 @@ export async function executeAssistantTool(
         const completion = await completeTaskForUser(userId, args.taskId as string, {
           durationMet: typeof args.durationMet === "boolean" ? args.durationMet : undefined,
           count: typeof args.count === "number" ? args.count : undefined,
+          timeZone: scene.timeZone,
         }, tx);
         return { result: completion, undoJson: { operation: "UNCOMPLETE_TASK", taskId: completion.task.id, count: args.count ?? 1 } };
       }, operationId, requestId, workflowId);

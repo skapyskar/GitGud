@@ -623,6 +623,64 @@ try {
   await deleteTaskForUser(user.id, syncTimezoneHabit.id);
   await deleteTaskForUser(user.id, timezoneHabit.id);
 
+  const completionNow = new Date("2035-01-01T19:00:00.000Z");
+  const completionDateKey = calendarDateKeyInTimeZone(completionNow, "Asia/Kolkata");
+  const [completionYear, completionMonth, completionDay] = completionDateKey.split("-").map(Number);
+  const completionDate = new Date(completionYear, completionMonth - 1, completionDay);
+  const completionWeekday = new Date(`${completionDateKey}T00:00:00.000Z`).getUTCDay();
+  const completionUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid",
+    streakDays: 3, lastTaskDate: new Date(completionYear, completionMonth - 1, completionDay - 1) } });
+  try {
+    const completionHabit = await createTaskForUser(completionUser.id, {
+      title: `Timezone completion fixture ${randomUUID()}`, type: "WEEKLY", repeatDays: String(completionWeekday), tier: "A",
+    });
+    const completionInstanceId = `local_${randomUUID()}`;
+    const timezoneCompletion = await completeTaskForUser(completionUser.id, completionHabit.id, {
+      instanceId: completionInstanceId, timeZone: "Asia/Kolkata", now: completionNow,
+    });
+    assert.equal(timezoneCompletion.task.scheduledDate.toDateString(), completionDate.toDateString());
+    assert.equal(timezoneCompletion.task.isCompleted, true);
+    const completionReward = await db.taskReward.findFirstOrThrow({ where: { taskId: completionInstanceId } });
+    assert.equal(completionReward.day.toDateString(), completionDate.toDateString());
+    const completionDayLog = await db.dayLog.findUniqueOrThrow({
+      where: { userId_date: { userId: completionUser.id, date: completionDate } },
+    });
+    assert.equal(completionDayLog.tasksDone, 1);
+    const completionProfile = await db.user.findUniqueOrThrow({ where: { id: completionUser.id } });
+    assert.equal(completionProfile.lastTaskDate.toDateString(), completionDate.toDateString());
+    assert.equal(completionProfile.streakDays, 4, "a task on the next account-local day advances the streak");
+  } finally {
+    await db.user.delete({ where: { id: completionUser.id } });
+  }
+
+  const syncCompletionNow = new Date();
+  const syncCompletionKey = calendarDateKeyInTimeZone(syncCompletionNow, "Asia/Kolkata");
+  const [syncCompletionYear, syncCompletionMonth, syncCompletionDay] = syncCompletionKey.split("-").map(Number);
+  const syncCompletionDate = new Date(syncCompletionYear, syncCompletionMonth - 1, syncCompletionDay);
+  const syncCompletionWeekday = new Date(`${syncCompletionKey}T00:00:00.000Z`).getUTCDay();
+  const previousCompletionDate = new Date(syncCompletionYear, syncCompletionMonth - 1, syncCompletionDay - 1);
+  const syncCompletionUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid",
+    streakDays: 2, lastTaskDate: previousCompletionDate } });
+  try {
+    const syncCompletionHabit = await createTaskForUser(syncCompletionUser.id, {
+      title: `Synced completion fixture ${randomUUID()}`, type: "WEEKLY", repeatDays: String(syncCompletionWeekday), tier: "B",
+    });
+    const syncCompletionInstanceId = `local_${randomUUID()}`;
+    const syncCompletionResult = await processTaskMutation(syncCompletionUser.id, {
+      clientMutationId: randomUUID(), operation: "COMPLETE_TASK", entityType: "TASK", entityId: syncCompletionHabit.id,
+      payload: { taskId: syncCompletionHabit.id, instanceId: syncCompletionInstanceId, timeZone: "Asia/Kolkata" },
+    });
+    assert.equal(syncCompletionResult.status, "APPLIED");
+    const syncCompletedTask = await db.task.findUniqueOrThrow({ where: { id: syncCompletionInstanceId } });
+    assert.equal(syncCompletedTask.scheduledDate.toDateString(), syncCompletionDate.toDateString());
+    const syncCompletionProfile = await db.user.findUniqueOrThrow({ where: { id: syncCompletionUser.id } });
+    assert.equal(syncCompletionProfile.lastTaskDate.toDateString(), syncCompletionDate.toDateString());
+    assert.equal(syncCompletionProfile.streakDays, 3);
+    assert.equal(await db.dayLog.count({ where: { userId: syncCompletionUser.id, date: syncCompletionDate, tasksDone: 1 } }), 1);
+  } finally {
+    await db.user.delete({ where: { id: syncCompletionUser.id } });
+  }
+
   // Exercise the assistant capability contract as well as the lower-level service:
   // a skip followed by a restore must address the same persisted occurrence and
   // leave two durable, independently idempotent receipts.
