@@ -41,6 +41,51 @@ test("reconciliation removes delivered alerts for tasks no longer eligible witho
   assert.equal(delivered.some(item => item.id === 44), true);
 });
 
+test("stale delivered deadline alerts are still cleaned when pending notification lookup fails", async () => {
+  const removed = [];
+  const notifications = {
+    getPending: async () => { throw new Error("pending notification query failed"); },
+    cancel: async () => { throw new Error("unreachable"); },
+    checkPermissions: async () => ({ display: "granted" }),
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 2100000091, extra: { skarDeadlineAlert: true, skarAccountId: "acct-a", skarTaskId: "completed-task" } },
+      { id: 2100000092, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b", skarTaskId: "other-account-task" } },
+      { id: 44, extra: { reminderId: "unrelated-reminder" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+    schedule: async () => assert.fail("reconciliation must not schedule when pending state is unavailable"),
+  };
+  const storage = { getItem: () => "[]", setItem: () => {}, removeItem: () => {} };
+  const result = await reconcileTaskDeadlineAlerts("acct-a", [], { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true },
+    { isNative: true, notifications, storage });
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(removed, [2100000091, 2100000092]);
+});
+
+test("delivered deadline cleanup continues when cancelling a stale pending alert fails", async () => {
+  const removed = [];
+  const notifications = {
+    getPending: async () => ({ notifications: [
+      { id: 21, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b", skarTaskId: "old-task" } },
+    ] }),
+    cancel: async () => { throw new Error("pending cancellation failed"); },
+    checkPermissions: async () => ({ display: "granted" }),
+    getDeliveredNotifications: async () => ({ notifications: [
+      { id: 22, extra: { skarDeadlineAlert: true, skarAccountId: "acct-b", skarTaskId: "old-task" } },
+    ] }),
+    removeDeliveredNotificationsById: async options => { removed.push(...options.ids); },
+    schedule: async () => assert.fail("reconciliation must not schedule while stale pending state remains"),
+  };
+  const storage = { getItem: () => "[]", setItem: () => {}, removeItem: () => {} };
+  const result = await reconcileTaskDeadlineAlerts("acct-a", [], { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true },
+    { isNative: true, notifications, storage });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.cancelled, 1);
+  assert.deepEqual(removed, [22]);
+});
+
 test("revoked notification permission cancels Skar alerts once and dismisses its delivered alerts", async () => {
   const cancelled = [];
   const removed = [];

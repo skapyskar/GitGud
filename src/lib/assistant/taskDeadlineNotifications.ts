@@ -114,13 +114,33 @@ export async function reconcileTaskDeadlineAlerts(accountId: string, tasks: Dead
   const notifications = dependencies.notifications ?? LocalNotifications;
   try {
     const storage = dependencies.storage ?? localStorage;
-    const pending = await notifications.getPending();
-    const ours = pending.notifications.filter(item => item.extra && typeof item.extra === "object" &&
-      (item.extra as Record<string, unknown>).skarDeadlineAlert === true);
     const wanted = settings.enabled ? buildDeadlineAlerts({ accountId, tasks, settings }) : [];
     const wantedIds = new Set(wanted.map(alert => alert.id));
+    let pending: Awaited<ReturnType<typeof notifications.getPending>>;
+    try {
+      pending = await notifications.getPending();
+    } catch {
+      // Pending state is required before scheduling, but it must not prevent
+      // stale delivered alerts from being removed after task/account changes.
+      try {
+        const delivered = await notifications.getDeliveredNotifications();
+        const staleDelivered = delivered.notifications.filter(item => item.extra && typeof item.extra === "object" &&
+          item.extra.skarDeadlineAlert === true && (item.extra.skarAccountId !== accountId || !wantedIds.has(item.id)));
+        if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
+      } catch { /* Preserve the pending-query failure; the next reconciliation retries both collections. */ }
+      return { ok: false, scheduled: 0, cancelled: 0, reason: "Android could not reconcile task deadline alerts." };
+    }
+    const ours = pending.notifications.filter(item => item.extra && typeof item.extra === "object" &&
+      (item.extra as Record<string, unknown>).skarDeadlineAlert === true);
     const stale = ours.filter(item => item.extra?.skarAccountId !== accountId || !wantedIds.has(item.id));
-    if (stale.length) await notifications.cancel({ notifications: stale.map(item => ({ id: item.id })) });
+    let pendingCancelled = 0;
+    let pendingCleanupFailed = false;
+    if (stale.length) {
+      try {
+        await notifications.cancel({ notifications: stale.map(item => ({ id: item.id })) });
+        pendingCancelled = stale.length;
+      } catch { pendingCleanupFailed = true; }
+    }
     const delivered = await notifications.getDeliveredNotifications();
     const deliveredOurs = delivered.notifications.filter(item => item.extra && typeof item.extra === "object" &&
       item.extra.skarDeadlineAlert === true);
@@ -129,24 +149,35 @@ export async function reconcileTaskDeadlineAlerts(accountId: string, tasks: Dead
     if (!settings.enabled) {
       if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
       try { storage.removeItem(manifestKey); } catch { /* Re-enabling still relies on native pending notification inspection. */ }
-      return { ok: true, scheduled: 0, cancelled: stale.length + staleDelivered.length };
+      return { ok: !pendingCleanupFailed, scheduled: 0, cancelled: pendingCancelled + staleDelivered.length,
+        ...(pendingCleanupFailed ? { reason: "Android could not reconcile task deadline alerts." } : {}) };
     }
     const permission = await notifications.checkPermissions();
     if (permission.display !== "granted") {
       const cancelledIds = new Set(stale.map(item => item.id));
       const remaining = ours.filter(item => item.extra?.skarAccountId === accountId && !cancelledIds.has(item.id));
-      if (remaining.length) await notifications.cancel({ notifications: remaining.map(item => ({ id: item.id })) });
+      if (remaining.length) {
+        try {
+          await notifications.cancel({ notifications: remaining.map(item => ({ id: item.id })) });
+          pendingCancelled += remaining.length;
+        } catch { pendingCleanupFailed = true; }
+      }
       const deliveredForAccount = deliveredOurs.filter(item => item.extra?.skarAccountId === accountId);
       const deliveredToRemove = [...new Map([...staleDelivered, ...deliveredForAccount].map(item => [item.id, item])).values()];
       if (deliveredToRemove.length) await notifications.removeDeliveredNotificationsById({ ids: deliveredToRemove.map(item => item.id) });
       try { storage.removeItem(manifestKey); } catch { /* Permission recovery is best effort. */ }
-      return { ok: false, scheduled: 0, cancelled: stale.length + remaining.length + deliveredToRemove.length,
+      return { ok: false, scheduled: 0, cancelled: pendingCancelled + deliveredToRemove.length,
         reason: "Notification permission is disabled on this device." };
     }
     const pendingIds = new Set(ours.filter(item => item.extra?.skarAccountId === accountId).map(item => item.id));
-    if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
     const deliveredIds = new Set(deliveredOurs.flatMap(item => item.extra?.skarAccountId === accountId ? [item.id] : []));
     const knownIds = readManifest(manifestKey, storage);
+    if (pendingCleanupFailed) {
+      if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
+      return { ok: false, scheduled: 0, cancelled: pendingCancelled + staleDelivered.length,
+        reason: "Android could not reconcile task deadline alerts." };
+    }
+    if (staleDelivered.length) await notifications.removeDeliveredNotificationsById({ ids: staleDelivered.map(item => item.id) });
     const missing = wanted.filter(alert => !pendingIds.has(alert.id) && !deliveredIds.has(alert.id) && !knownIds.has(alert.id));
     if (missing.length) await notifications.schedule({ notifications: missing.map(alert => ({
       id: alert.id,
@@ -158,7 +189,7 @@ export async function reconcileTaskDeadlineAlerts(accountId: string, tasks: Dead
     })) });
     const nextManifest = new Set([...wantedIds].filter(id => pendingIds.has(id) || deliveredIds.has(id) || knownIds.has(id) || missing.some(alert => alert.id === id)));
     storage.setItem(manifestKey, JSON.stringify([...nextManifest]));
-    return { ok: true, scheduled: missing.length, cancelled: stale.length + staleDelivered.length };
+    return { ok: true, scheduled: missing.length, cancelled: pendingCancelled + staleDelivered.length };
   } catch {
     return { ok: false, scheduled: 0, cancelled: 0, reason: "Android could not reconcile task deadline alerts." };
   }
