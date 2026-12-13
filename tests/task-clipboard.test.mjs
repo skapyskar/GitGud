@@ -71,6 +71,18 @@ test("OpenAI-compatible parser rejects a malformed sibling tool type before any 
   assert.deepEqual(response.calls, []);
 });
 
+test("OpenAI-compatible parser rejects malformed tool-call envelopes even when text is present", () => {
+  const malformed = readCompletion({ choices: [{ message: { content: "I completed it.", tool_calls: { name: "complete_task" } } }] });
+  assert.equal(malformed.malformed, true);
+  assert.deepEqual(malformed.calls, []);
+  const ambiguous = readCompletion({ choices: [{ message: {
+    tool_calls: [{ id: "modern", type: "function", function: { name: "get_scene", arguments: "{}" } }],
+    function_call: { name: "delete_task", arguments: '{"taskId":"task-1"}' },
+  } }] });
+  assert.equal(ambiguous.malformed, true);
+  assert.deepEqual(ambiguous.calls, []);
+});
+
 test("Gemini parser rejects an entire candidate when any sibling part is malformed", () => {
   const response = readGeminiCompletion({ candidates: [{ content: { role: "model", parts: [
     { functionCall: { name: "create_task", args: { title: "Read" } } }, null,

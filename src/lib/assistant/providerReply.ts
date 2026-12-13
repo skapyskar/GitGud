@@ -26,6 +26,8 @@ export function readCompletion(json: unknown) {
   const records = list(message?.tool_calls);
   const legacy = jsonObject(message?.function_call);
   const calls = records.length ? records.map(jsonObject) : legacy ? [{ function: legacy }] : [];
+  const malformedEnvelope = (message?.tool_calls != null && !Array.isArray(message.tool_calls)) ||
+    (message?.function_call != null && !legacy) || (records.length > 0 && !!legacy);
   const parsed = calls.map((call, index) => {
     const payload = jsonObject(call?.function);
     const name = string(payload?.name);
@@ -34,7 +36,7 @@ export function readCompletion(json: unknown) {
     const validType = call?.type === undefined || call.type === "function";
     return validType && name && args ? { id, name, args } : undefined;
   });
-  const malformed = calls.length > 8 || parsed.some(call => !call) ||
+  const malformed = malformedEnvelope || calls.length > 8 || parsed.some(call => !call) ||
     new Set(parsed.map(call => call?.id)).size !== parsed.length;
   return {
     content: content.trim(),
