@@ -146,6 +146,10 @@ try {
   browser = await chromium.launch({ headless: true, executablePath, args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(15_000);
+  // A detached cold worktree may need tens of seconds to compile dashboard
+  // chunks after credentials have already been accepted. Keep ordinary UI
+  // waits bounded, but give route navigation its own startup budget.
+  page.setDefaultNavigationTimeout(60_000);
   let syntheticConnectionEnabled = true;
   await page.route("**/api/assistant/connection", route => {
     if (route.request().method() !== "GET") return route.continue();
