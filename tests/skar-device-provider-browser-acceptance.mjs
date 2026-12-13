@@ -12,7 +12,7 @@ import { createJiti } from "jiti";
 import { chromium } from "playwright-core";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
-import { createSkarDeviceProviderServer, SKAR_DEVICE_PLAN, SKAR_DEVICE_REQUEST } from "./fixtures/skar-device-provider.mjs";
+import { createSkarDeviceProviderServer, SKAR_DEVICE_PLAN, SKAR_DEVICE_REQUEST, SKAR_METADATA_REQUEST } from "./fixtures/skar-device-provider.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const localEnvPath = path.join(root, ".env.local");
@@ -41,6 +41,7 @@ const password = randomUUID() + "!Aa1";
 const targetTitle = "Synthetic top priority for Focus acceptance";
 const lowerTitle = "Synthetic lower task for Focus acceptance";
 const fuzzyTitle = "Software Engineering Lab";
+const compilerTitle = "Compiler revision";
 let user;
 let browser;
 let app;
@@ -84,6 +85,7 @@ try {
   await createTaskForUser(user.id, { title: targetTitle, type: "BACKLOG", tier: "S", category: "LIFE" });
   await createTaskForUser(user.id, { title: lowerTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
   await createTaskForUser(user.id, { title: fuzzyTitle, type: "BACKLOG", tier: "B", category: "ACADEMICS" });
+  await createTaskForUser(user.id, { title: compilerTitle, type: "BACKLOG", tier: "C", category: "ACADEMICS" });
 
   fixture = createSkarDeviceProviderServer({ holdPlan: true });
   await new Promise((resolve, reject) => { fixture.server.once("error", reject); fixture.server.listen(0, "127.0.0.1", resolve); });
@@ -282,6 +284,25 @@ try {
   assert.equal(fuzzyCompletion?.isCompleted, true, "Only the explicitly selected fuzzy match is completed and persisted.");
   browserControlChecks.push("natural task reference clarification and selected completion; PostgreSQL state verified");
 
+  const metadataResponsePromise = page.waitForResponse(item => item.url().endsWith("/api/assistant/chat") && item.request().method() === "POST" &&
+    item.request().postDataJSON()?.message === SKAR_METADATA_REQUEST, { timeout: 60_000 });
+  const metadataReplyCount = await page.locator(".field-assistant-messages .mobile-chat-reply").count();
+  await compose(SKAR_METADATA_REQUEST);
+  await send();
+  const metadataResponse = await metadataResponsePromise;
+  await metadataResponse.finished();
+  assert.equal(metadataResponse.status(), 200, "An unresolved compound cache match reaches the authenticated online chat route.");
+  await page.waitForFunction(previous => document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > previous, metadataReplyCount);
+  const metadataReply = (await page.locator(".field-assistant-messages .mobile-chat-reply").last().innerText())
+    .replace(/Copy assistant message Delete assistant message/g, "").trim();
+  assert.match(metadataReply, /haven.t changed anything/i);
+  assert.equal(fixture.trace.metadataRequestMatched, true, "The request-specific synthetic provider received the cache-miss compound request.");
+  assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: compilerTitle } })).tier, "C",
+    "The recognized priority clause is not partially applied while the second target requires resolution.");
+  assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: fuzzyTitle } })).title, fuzzyTitle,
+    "The unresolved rename is not written before confirmation.");
+  browserControlChecks.push("compound metadata cache miss reaches provider; no task mutation before confirmation");
+
   let localReply = await askOffline("How much time is left on my focus session?");
   assert.match(localReply, /remaining/i);
   browserControlChecks.push("Focus remaining-time query");
@@ -351,7 +372,7 @@ try {
   assert.match(localReply, /couldn.t reach the audio controls/i);
   await page.evaluate(() => { window.dispatchEvent = EventTarget.prototype.dispatchEvent.bind(window); });
   browserControlChecks.push("Missing audio handler reports unavailable without claiming a pause");
-  assert.equal(fixture.trace.requests, 1, "All device controls after the compound request remained deterministic and offline.");
+  assert.equal(fixture.trace.requests, 2, "Only the initial device plan and explicitly unresolved metadata request reached the provider.");
 
   const sanitizedTrace = {
     runDate: new Date().toISOString(),

@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 const PORT = Number(process.env.SKAR_FIXTURE_PORT ?? 8787);
 export const SKAR_DEVICE_REQUEST = "Find my highest-priority task, start a 25-minute Focus session linked to it, then pause music.";
+export const SKAR_METADATA_REQUEST = "Set Compiler revision to high priority and rename Software Engineering to Software Engineering review";
 export const SKAR_DEVICE_PLAN = {
   version: 1,
   objective: "Start Focus linked to the account's highest-priority open task, then pause music.",
@@ -20,7 +21,7 @@ export const SKAR_DEVICE_PLAN = {
 };
 
 export function createSkarDeviceProviderServer({ holdPlan = false } = {}) {
-  const trace = { fixture: "skar-focus-music-v1", requestMatched: false, requests: 0, proposedPlan: null };
+  const trace = { fixture: "skar-focus-music-v1", requestMatched: false, metadataRequestMatched: false, requests: 0, proposedPlan: null };
   let release;
   const released = new Promise(resolve => { release = resolve; });
   const server = http.createServer(async (req, res) => {
@@ -38,6 +39,12 @@ export function createSkarDeviceProviderServer({ holdPlan = false } = {}) {
     const body = JSON.parse(raw);
     trace.requests++;
     const userMessages = Array.isArray(body.messages) ? body.messages.filter(item => item?.role === "user").map(item => String(item.content ?? "")) : [];
+    if (userMessages.some(message => message.includes(SKAR_METADATA_REQUEST))) {
+      trace.metadataRequestMatched = true;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "I found those tasks, but I haven’t changed anything. Please review the matches before I continue." }, finish_reason: "stop" }] }));
+      return;
+    }
     const exactMatch = userMessages.some(message => message.includes(SKAR_DEVICE_REQUEST));
     if (!exactMatch) {
       res.writeHead(409, { "Content-Type": "application/json" });

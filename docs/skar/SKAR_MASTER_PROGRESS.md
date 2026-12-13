@@ -3,6 +3,7 @@
 ## Current continuation — 2026-12-13
 - Fixed compound rename/priority cache misses: `runLocalTaskCommand` now requests the existing online resolution path on missing/ambiguous cached targets, while still queueing no partial mutation. Added a regression asserting no outbox writes and unchanged cached task rows.
 - Focused verification: local assistant, routing and language tests 73/73. Closure: full suite 324/324, full lint, TypeScript no-emit, Next production build (43 static pages) and `git diff --check` all passed.
+- Added authenticated browser coverage for the same compound metadata cache miss. A request-specific synthetic provider reply reached the real chat route; the visible no-change answer and isolated PostgreSQL assertions verified no partial priority or rename write. Refreshed trace: `docs/skar/DEVICE_BROWSER_ACCEPTANCE_TRACE.json`. This does not prove provider entity resolution or live-model behavior.
 - Canonical branch remains `repair/skar-master-repair`; prior clean code checkpoint is `ca6ecb2`. Do not stage user configuration/build artifacts.
 - Live-model credentials, hosted Supabase configuration, Java runtime and attached Android device are unavailable in the recorded environment. Live-model, hosted Realtime and physical Android acceptance remain blocked; no production changes are authorized.
 
