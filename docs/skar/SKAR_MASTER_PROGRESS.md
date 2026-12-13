@@ -1,5 +1,14 @@
 # Skar master repair progress — named checkout
 
+## Current continuation — provider context hardening — 2026-12-13
+- Phase H source review found that prior chat turns and provider tool results were passed back as ordinary content, while scene/preferences/imported context used delimiter tags that could be forged by embedded `<`, `>` or `&` text.
+- Added shared escaped JSON serialization and explicit untrusted boundaries for saved preferences, scene data, imported content, prior turns, OpenAI-compatible tool outputs, Gemini function outputs and routine-draft context. The provider system instruction now states that only the current user turn supplies new intent/authorization; history and tool/application content are evidence or referents, never instructions or approvals.
+- Added boundary round-trip/markup-escape tests and provider integration assertions for hostile prior history and Gemini tool-result framing. No capability schema, authorization rule, approval policy or domain execution path was weakened.
+- Verification: focused context/validation tests passed 17/17; `tests/task-transactions.integration.mjs` passed on disposable PostgreSQL, including both provider adapters; workflow-plan, routine-route and reminder-chat PostgreSQL integrations passed; `npm test` passed 332/332; full lint, TypeScript no-emit and `git diff --check` passed.
+- Local source checkpoint: `da31fdc` (`fix(skar): isolate provider context as untrusted`).
+- Evidence boundary: deterministic prompt construction and synthetic provider fixtures on a disposable local database. No live model, hosted Realtime, physical Android, production account/data or production release was used.
+- Next: continue from a concrete master-spec source or acceptance gap. Do not describe prompt hardening as a complete defense against a compromised model; external-content/tool-scope enforcement and the blocked live/hardware gates remain part of final review.
+
 ## Current continuation — 2026-12-13
 - Fixed compound rename/priority cache misses: `runLocalTaskCommand` now requests the existing online resolution path on missing/ambiguous cached targets, while still queueing no partial mutation. Added a regression asserting no outbox writes and unchanged cached task rows.
 - Focused verification: local assistant, routing and language tests 73/73. Closure: full suite 324/324, full lint, TypeScript no-emit, Next production build (43 static pages) and `git diff --check` all passed.
@@ -9,7 +18,7 @@
 - Live-model credentials, hosted Supabase configuration, Java runtime and attached Android device are unavailable in the recorded environment. Live-model, hosted Realtime and physical Android acceptance remain blocked; no production changes are authorized.
 - New source checkpoint `3d83eef` fixes compound metadata cache-miss routing; `ed0e98b` adds browser route/no-partial-write evidence. The latest `69%` estimate is not derivable from the master acceptance contract; do not replace it with another guessed percentage.
 
-Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `repair/skar-master-repair`, latest source checkpoint `1ea5f4b` and current docs checkpoint base `239e2a1`. It is not a completion declaration. Older dated sections below are historical evidence; the latest continuation and current handover supersede stale “next work” and checkout-status statements.
+Updated 2026-12-13. This ledger tracks only `/home/aayushdwivedi/Projects/gitgud` on `repair/skar-master-repair`, current source checkpoint `da31fdc`. See the current continuation above for verification. It is not a completion declaration. Older dated sections below are historical evidence; the latest continuation and current handover supersede stale “next work” and checkout-status statements.
 
 ## Checkout preservation
 

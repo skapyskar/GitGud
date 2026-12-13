@@ -1,5 +1,11 @@
 # Skar diagnostic ledger — named checkout
 
+## S08 — Provider context data could forge prompt boundaries (2026-12-13)
+- Risk: previous user/assistant turns and tool results are fed back to providers; scene, preferences and imported data are also interpolated into tagged context. Embedded markup could imitate closing tags, and prior assistant prose/tool output had no consistent explicit untrusted-data framing.
+- Repair: shared JSON escaping for `<`, `>` and `&`; tagged prior turns and OpenAI-compatible tool results; Gemini function results are explicitly nested under `untrustedResult`; scene, preferences, imported data and routine drafts use the same escaping. The system instruction limits new intent/authorization to the current user turn and treats history/application/tool content only as data/evidence.
+- Verification: serializer/context tests 13/13 with context tests; task transaction provider integration passed against disposable PostgreSQL, including hostile prior-history framing and Gemini tool-result round trip. Workflow-plan, routine-route and reminder-chat integrations passed. Full unit suite 332/332, lint, TypeScript and diff checks passed.
+- Limit: prompt framing is defense in depth, not proof that a live model resists all prompt injection. No live-provider, hosted Realtime, Android hardware or production acceptance was performed.
+
 Evidence labels: **source** means a traced code path; **automated** means deterministic tests; **isolated integration** means authenticated app/API plus disposable state; **live model**, **hosted Realtime**, and **physical Android** are separate and never inferred from the former categories.
 
 | ID | Finding and evidence | Repair | Verification and remaining boundary |

@@ -1,6 +1,13 @@
 # Skar master repair checkpoint
 
-Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` · branch `repair/skar-master-repair` · latest code/test checkpoint `1ea5f4b`; current documentation checkpoint base `239e2a1`.
+Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` · branch `repair/skar-master-repair` · source baseline before current provider-context checkpoint `2a46b34`.
+
+## Current continuation — provider context hardening
+
+- Shared escaped serialization now frames prior conversation, provider tool output, scene, saved preferences, imported documents and routine drafts as untrusted data; system guidance makes current-turn intent and approval boundaries explicit.
+- Verification: focused tests 17/17; transaction/provider integration, workflow-plan, routine-route and reminder-chat PostgreSQL integrations passed with synthetic provider responses; full suite 332/332; full lint, TypeScript no-emit and `git diff --check` pass.
+- Not verified: live-model prompt-injection resistance, hosted Realtime, physical Android behavior or production release. Prompt safeguards do not replace server-side authorization.
+- User Gradle/build changes, credentials, Hallmark artifacts, output, root master prompt, and local release/remote-test documents remain unstaged.
 
 ## Preserved verified checkpoints
 
@@ -11,6 +18,7 @@ Updated 2026-12-13 · canonical checkout: `/home/aayushdwivedi/Projects/gitgud` 
 - `689bede` — resolve local “what changed?” and recommendation “why?” follow-ups against the latest local conversation turn.
 - `eb8a18f` — authenticated current-source browser acceptance for local completion, latest-turn follow-up and PostgreSQL state assertion.
 - `1ea5f4b` — browser acceptance for “Mark my software engineering task done”; no write before candidate selection, selected row persisted completed.
+- `da31fdc` — escape and frame provider history, application context and tool outputs as untrusted data; add OpenAI-compatible/Gemini integration assertions.
 
 ## Latest verification
 

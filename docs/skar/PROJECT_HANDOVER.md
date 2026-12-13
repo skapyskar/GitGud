@@ -1,5 +1,12 @@
 # Skar 2.0 project handover
 
+## Current continuation — provider context hardening
+- Escaped untrusted JSON and explicit boundaries now cover prior conversation turns, saved preferences, scene data, imported content, OpenAI-compatible tool results, Gemini function results and routine drafts. Provider instructions distinguish current user intent from historical prose and tool/application data; standard capability validation and approvals remain in place.
+- Source checkpoint: `da31fdc`.
+- Verification: focused context/validation tests 17/17; `task-transactions.integration.mjs`, `workflow-plan.integration.mjs`, `routine-route.integration.mjs`, and `reminder-chat.integration.mjs` passed using disposable PostgreSQL and synthetic provider outputs; `npm test` 332/332; lint, TypeScript and `git diff --check` pass.
+- Evidence limits: this checks framing and deterministic state paths, not resistance of a live model to prompt injection. No live provider, hosted Realtime, physical Android or production database was used.
+- Preserve the user’s dirty Android Gradle edit, `.env.local`, `.hallmark/`, `output/`, supplied root master prompt and local release/remote-test notes. No release, deployment, APK installation or production action occurred.
+
 ## Current continuation — compound task metadata resolution
 - Corrected a local routing gap for compound rename/priority commands: if a target is missing or ambiguous in IndexedDB, return the existing `needsOnlineResolution` signal. The compound operation remains all-or-nothing locally; tests assert no queued writes and unchanged cached rows. `VoiceAssistantDock` uses its existing provider/server resolver only when online AI is enabled and clears stale local dialogue state before falling through.
 - Focused verification: `tests/offline-and-assistant.test.mjs`, `tests/assistant-local-routing.test.mjs`, and `tests/assistant-local-language.test.mjs` passed 73/73. Closure: `npm test` 324/324, full lint, TypeScript no-emit, Next production build (43 static pages), and whitespace checks passed. The focused test validates handoff intent, not provider execution or live intelligence.
