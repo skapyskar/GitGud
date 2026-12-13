@@ -12,6 +12,7 @@ import { conversationContextDomains, isContextualTaskTitleQuery, parseApprovalFo
 import { VoiceSessionController } from "@/lib/voice/voiceSession";
 import { cleanSpokenText, spokenOutcomeSummary } from "@/lib/voice/spokenSummary";
 import { reviewablePartialTranscript } from "@/lib/voice/speechEndpoint";
+import { speechRecognitionErrorMessage } from "@/lib/voice/speechErrors";
 import { isPreferenceManagementMutation, localCommandRoute, mayExecuteLocalAction } from "@/lib/assistant/localRoutingPolicy";
 import { parseAudioCommand } from "@/lib/assistant/audioCommands";
 import { parseFocusCommand } from "@/lib/assistant/focusCommands";
@@ -2221,7 +2222,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           setVoiceState("idle");
           return;
         }
-        setMessages((prev) => [...prev, { role: "assistant", text: `Mic error: ${err}` }]);
+        setMessages((prev) => [...prev, { role: "assistant", text: speechRecognitionErrorMessage(err) }]);
         setVoiceState("error");
       },
       refreshFollowUpSession,

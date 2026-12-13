@@ -1,8 +1,8 @@
 {
-  "runDate": "2026-12-13T00:18:04.711Z",
+  "runDate": "2026-12-13T02:36:52.026Z",
   "environment": {
     "app": "temporary local Next.js worktree",
-    "database": "gitgud_test",
+    "database": "gitgud_skar_repair_accept",
     "provider": "request-specific synthetic fixture",
     "browser": "headless Chromium"
   },
@@ -113,7 +113,7 @@
         "shuffle": false,
         "duration": 182.021224,
         "repeatMode": "all",
-        "currentTime": 3.371436
+        "currentTime": 3.779048
       }
     }
   ],
@@ -129,7 +129,11 @@
     "Music status and volume",
     "Music play, next, previous, and pause",
     "Missing Focus handler reports unavailable without starting a timer",
-    "Missing audio handler reports unavailable without claiming a pause"
+    "Missing audio handler reports unavailable without claiming a pause",
+    "provider network failure is disclosed; no task side effect",
+    "provider-disabled compound clarification; no request and no persisted mutation",
+    "online AI remains disabled until an account-level provider connection exists",
+    "same-browser account switch; assistant backlog remains account-scoped"
   ],
   "provider": "synthetic fixture; no live model call",
   "hardware": "Android not exercised"

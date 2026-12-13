@@ -21,8 +21,9 @@ const localEnv = dotenv.parse(fs.readFileSync(localEnvPath));
 const testDatabaseOverride = process.env.GITGUD_TEST_DATABASE_URL;
 const databaseUrl = new URL(testDatabaseOverride ?? localEnv.DATABASE_URL ?? "");
 assert.ok(["127.0.0.1", "localhost"].includes(databaseUrl.hostname) &&
-  (testDatabaseOverride ? databaseUrl.pathname === "/gitgud_test" : ["/gitgud_test", "/gitgud_manual"].includes(databaseUrl.pathname)),
-"Acceptance requires the disposable loopback gitgud_test database, or the existing local gitgud_manual database.");
+  (testDatabaseOverride ? ["/gitgud_test", "/gitgud_skar_repair_accept"].includes(databaseUrl.pathname) :
+    ["/gitgud_test", "/gitgud_manual"].includes(databaseUrl.pathname)),
+"Acceptance requires an explicitly selected loopback disposable test database, or the existing local gitgud_manual database.");
 assert.ok(localEnv.NEXTAUTH_SECRET, "Reuse NEXTAUTH_SECRET from the existing ignored .env.local.");
 process.env.DATABASE_URL = databaseUrl.href;
 process.env.DIRECT_URL = localEnv.DIRECT_URL ?? databaseUrl.href;
@@ -42,7 +43,12 @@ const targetTitle = "Synthetic top priority for Focus acceptance";
 const lowerTitle = "Synthetic lower task for Focus acceptance";
 const fuzzyTitle = "Software Engineering Lab";
 const compilerTitle = "Compiler revision";
+const accountATitle = "Account A private browser marker";
+const accountBTitle = "Account B private browser marker";
 let user;
+let otherUser;
+let otherUserName;
+let otherPassword;
 let browser;
 let app;
 let fixture;
@@ -54,6 +60,7 @@ let chatPayload;
 let voiceChatMessage;
 let acceptancePassed = false;
 const browserErrors = [];
+let assistantChatPosts = 0;
 
 async function freePort() {
   const server = net.createServer();
@@ -82,10 +89,18 @@ try {
     name: "Skar device browser acceptance", email: `${userName}@example.invalid`, assistantSettings: {
       create: { onlineEnabled: true, memoryEnabled: false, sessionSyncEnabled: false },
     } } });
+  otherUserName = `${userName}b`;
+  otherPassword = randomUUID() + "!Aa1";
+  otherUser = await db.user.create({ data: { username: otherUserName, password: await bcrypt.hash(otherPassword, 10),
+    name: "Skar isolated account B", email: `${otherUserName}@example.invalid`, assistantSettings: {
+      create: { onlineEnabled: false, memoryEnabled: false, sessionSyncEnabled: false },
+    } } });
   await createTaskForUser(user.id, { title: targetTitle, type: "BACKLOG", tier: "S", category: "LIFE" });
   await createTaskForUser(user.id, { title: lowerTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
   await createTaskForUser(user.id, { title: fuzzyTitle, type: "BACKLOG", tier: "B", category: "ACADEMICS" });
   await createTaskForUser(user.id, { title: compilerTitle, type: "BACKLOG", tier: "C", category: "ACADEMICS" });
+  await createTaskForUser(user.id, { title: accountATitle, type: "BACKLOG", tier: "C", category: "LIFE" });
+  await createTaskForUser(otherUser.id, { title: accountBTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
 
   fixture = createSkarDeviceProviderServer({ holdPlan: true });
   await new Promise((resolve, reject) => { fixture.server.once("error", reject); fixture.server.listen(0, "127.0.0.1", resolve); });
@@ -131,6 +146,7 @@ try {
   page.on("console", message => { if (message.type() === "error") browserErrors.push(message.text()); });
   page.on("request", request => {
     if (request.url().endsWith("/api/assistant/chat") && request.method() === "POST") {
+      assistantChatPosts++;
       try {
         const body = request.postDataJSON();
         requestId = body?.requestId;
@@ -152,6 +168,20 @@ try {
   const send = async () => {
     await page.getByTitle("Send").click();
   };
+
+  // Denied speech permission is visible, actionable, and never submitted.
+  await page.getByRole("button", { name: "Assistant", exact: true }).click();
+  await page.evaluate(() => {
+    window.SpeechRecognition = class {
+      start() { queueMicrotask(() => this.onerror?.({ error: "not-allowed" })); }
+      stop() {}
+    };
+  });
+  const chatPostsBeforeDeniedMic = assistantChatPosts;
+  await page.locator('[title="Speak"]').click();
+  await page.getByText(/microphone access is blocked/i).waitFor();
+  assert.equal(assistantChatPosts, chatPostsBeforeDeniedMic, "A denied microphone request never reaches chat.");
+  await page.evaluate(() => { delete window.SpeechRecognition; });
 
   // This simple command is deliberately handled offline by the local device path.
   await compose("Play music");
@@ -372,6 +402,72 @@ try {
   assert.match(localReply, /couldn.t reach the audio controls/i);
   await page.evaluate(() => { window.dispatchEvent = EventTarget.prototype.dispatchEvent.bind(window); });
   browserControlChecks.push("Missing audio handler reports unavailable without claiming a pause");
+
+  // A network failure is injected while the synthetic provider is available;
+  // the authenticated chat entry point must disclose failure with no write.
+  await page.route("**/api/assistant/chat", route => route.abort("failed"));
+  const repliesBeforeNetworkFailure = await page.locator(".field-assistant-messages .mobile-chat-reply").count();
+  const tierBeforeNetworkFailure = (await db.task.findFirstOrThrow({ where: { userId: user.id, title: compilerTitle } })).tier;
+  await page.getByLabel("Assistant command").fill("Plan my afternoon around my priorities");
+  await page.getByTitle("Send").click();
+  await page.waitForFunction(previous => document.querySelectorAll(".field-assistant-messages .mobile-chat-reply").length > previous,
+    repliesBeforeNetworkFailure);
+  localReply = (await page.locator(".field-assistant-messages .mobile-chat-reply").last().innerText())
+    .replace(/Copy assistant message Delete assistant message/g, "").trim();
+  assert.match(localReply, /Could not reach online AI|Online AI needs an internet connection/i);
+  await page.unroute("**/api/assistant/chat");
+  assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: compilerTitle } })).tier, tierBeforeNetworkFailure,
+    "A failed provider request has no unverified task side effect.");
+  browserControlChecks.push("provider network failure is disclosed; no task side effect");
+
+  // An unsupported compound request with online AI disabled must be clarified
+  // rather than partially applying whichever clause happened to parse first.
+  const disableOnline = await page.evaluate(async uid => {
+    const response = await fetch("/api/assistant/connection", { method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-GitGud-Account": uid }, body: JSON.stringify({ enabled: false }) });
+    return { status: response.status, data: await response.json() };
+  }, user.id);
+  assert.equal(disableOnline.status, 200);
+  assert.equal(disableOnline.data.enabled, false);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForURL("**/dashboard");
+  const postsBeforeOfflineCompound = assistantChatPosts;
+  const taskCountBeforeOfflineCompound = await db.task.count({ where: { userId: user.id } });
+  localReply = await askOffline("Create a reading habit and add buy a book to my backlog");
+  assert.match(localReply, /which would help|what would you like|could you clarify|not sure/i,
+    "Provider-disabled compound requests ask for clarification instead of claiming completion.");
+  assert.equal(assistantChatPosts, postsBeforeOfflineCompound, "Provider-disabled requests do not call online chat.");
+  assert.equal(await db.task.count({ where: { userId: user.id } }), taskCountBeforeOfflineCompound,
+    "An unsupported offline compound request creates neither clause partially.");
+  browserControlChecks.push("provider-disabled compound clarification; no request and no persisted mutation");
+
+  // The app refuses online enablement when no account-level connection exists.
+  const enableOnline = await page.evaluate(async uid => {
+    const response = await fetch("/api/assistant/connection", { method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-GitGud-Account": uid }, body: JSON.stringify({ enabled: true }) });
+    return { status: response.status, data: await response.json() };
+  }, user.id);
+  assert.equal(enableOnline.status, 409);
+  assert.match(enableOnline.data.error, /Connect an OpenRouter API key/i);
+  assert.equal((await db.assistantSettings.findUniqueOrThrow({ where: { userId: user.id } })).onlineEnabled, false);
+  browserControlChecks.push("online AI remains disabled until an account-level provider connection exists");
+
+  // Switch accounts in the same browser profile and confirm assistant reads
+  // remain scoped to the authenticated account.
+  await page.getByRole("button", { name: "Account and appearance" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.waitForURL("**/");
+  await page.goto(`http://127.0.0.1:${appPort}/login`, { waitUntil: "domcontentloaded" });
+  await page.locator('input[autocomplete="username"]').fill(otherUserName);
+  await page.locator('input[autocomplete="current-password"]').fill(otherPassword);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await page.waitForURL("**/dashboard");
+  localReply = await askOffline("Show my backlog");
+  assert.match(localReply, new RegExp(accountBTitle));
+  assert.doesNotMatch(localReply, new RegExp(accountATitle), "Account B cannot read Account A task data through Skar.");
+  assert.equal(await db.task.count({ where: { userId: otherUser.id, title: accountATitle } }), 0);
+  browserControlChecks.push("same-browser account switch; assistant backlog remains account-scoped");
+
   assert.equal(fixture.trace.requests, 2, "Only the initial device plan and explicitly unresolved metadata request reached the provider.");
 
   const sanitizedTrace = {
@@ -408,6 +504,7 @@ try {
     if (app.exitCode === null) app.kill("SIGKILL");
   }
   if (fixture?.server.listening) await new Promise(resolve => fixture.server.close(resolve));
+  if (otherUser?.id) await db.user.delete({ where: { id: otherUser.id } }).catch(() => {});
   if (user?.id) await db.user.delete({ where: { id: user.id } }).catch(() => {});
   await db.$disconnect().catch(() => {});
   if (tempDir) {
