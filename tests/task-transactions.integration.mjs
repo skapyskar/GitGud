@@ -905,6 +905,26 @@ try {
   assert.equal((await executeAssistantTool(user.id, "create_task", { title: "Invalid habit", type: "WEEKLY" }, scene)).ok, false);
   const productivity = await executeAssistantTool(user.id, "get_productivity", { days: 7 }, scene);
   assert.ok(productivity.ok && productivity.result.activity.length);
+  const productivityUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
+  try {
+    await db.dayLog.createMany({ data: [
+      { userId: productivityUser.id, date: new Date("2026-12-13T00:00:00.000Z"), totalXP: 11, tasksDone: 1 },
+      { userId: productivityUser.id, date: new Date("2026-12-14T00:00:00.000Z"), totalXP: 29, tasksDone: 2 },
+    ] });
+    mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-13T20:00:00.000Z") });
+    try {
+      const accountDayProductivity = await executeAssistantTool(productivityUser.id, "get_productivity", { days: 1 },
+        { ...scene, timeZone: "Asia/Kolkata" });
+      assert.equal(accountDayProductivity.ok, true);
+      assert.equal(accountDayProductivity.result.xp, 29,
+        "productivity for one day at UTC Sunday / account Monday must include the account-local Monday");
+      assert.deepEqual(accountDayProductivity.result.activity.map(row => row.date), ["2026-12-14"]);
+    } finally {
+      mock.timers.reset();
+    }
+  } finally {
+    await db.user.delete({ where: { id: productivityUser.id } });
+  }
   const analyticsUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
   let analyticsFailure;
   try {

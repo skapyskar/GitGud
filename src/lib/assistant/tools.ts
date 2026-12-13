@@ -7,7 +7,7 @@ import { Prisma } from "../../../prisma/generated/client";
 import { prisma } from "@/lib/db";
 import { createReminderForUser, findActiveRemindersForUser } from "./reminderService";
 import { validOffsetDateTime } from "./reminderPolicy";
-import { dayLogKey, dayStart } from "@/lib/dates";
+import { dayLogKey } from "@/lib/dates";
 import { getMembership, famDailyTotals, famMemberContribution, famHabitDistribution } from "@/lib/fam";
 import { levelProgress, rankForLevel } from "@/lib/gamification";
 import {
@@ -552,9 +552,10 @@ export async function executeAssistantTool(
     case "get_productivity": {
       const days = Number(args.days);
       if (days > 30) return { ok: false, result: { error: "Choose between 1 and 30 days" } };
-      const today = dayStart();
-      const firstDay = new Date(today);
-      firstDay.setDate(firstDay.getDate() - days + 1);
+      const now = new Date();
+      const timeZone = scene.timeZone ?? "UTC";
+      const today = localCalendarDateStart(now, timeZone);
+      const firstDay = localCalendarDateStart(now, timeZone, -days + 1);
       const logs = await prisma.dayLog.findMany({
         where: { userId, date: { gte: firstDay, lte: today } },
         select: { date: true, totalXP: true, tasksDone: true, streakAtEnd: true },
