@@ -141,7 +141,7 @@ const DEVICE_OPERATION = /\b(?:start|begin|run|pause|resume|stop|play|select|ski
 
 const REQUEST_CLAUSE_SPLIT = /\b(?:and then|then|but|instead|however|also|and)\b|[;.!?]+/i;
 const ACTION_NEGATION = /\b(?:do not|don't|never|avoid|without|no changes|just show|only show|just list|only list|read only)\b/i;
-const TASK_TARGET_REFERENCE = /\b(?:task|tasks|quest|quests|habit|habits|backlog|todo|to-do|priority|priorities|it|that one|the one|those|one you found|previous one|previous task)\b/i;
+const TASK_TARGET_REFERENCE = /\b(?:task|tasks|quest|quests|habit|habits|backlog|todo|to-do|priority|priorities|tier|it|that one|the one|those|one you found|previous one|previous task)\b/i;
 
 function positiveRequestClauses(message: string) {
   return message.split(REQUEST_CLAUSE_SPLIT)
@@ -152,7 +152,7 @@ function requestSupportsWriteTool(tool: string, clause: string) {
   const intentByTool: Record<string, RegExp> = {
     create_task: /\b(?:add|create|make|save|set up|log)\b/i,
     create_reminder: /\b(?:remind me|(?:create|add|set up|schedule)\s+(?:a\s+)?reminder|set a reminder)\b/i,
-    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e)\b|\b(?:raise|lower|increase|decrease)\b.{0,80}\b(?:priority|tier)\b|\bset\s+(?:the\s+)?(?:priority|tier|deadline|due date|schedule|title|status)\b/i,
+    update_task: /\b(?:update|change|edit|move|reschedule|rename|reprioriti[sz]e)\b|\b(?:raise|lower|increase|decrease)\b.{0,80}\b(?:priority|tier)\b|\bset\s+(?:the\s+)?(?:priority|tier|deadline|due date|schedule|title|status)\b|\badd\s+(?:(?:the|a|an)\s+)?(?:[sabc]\s+)?tier\b/i,
     preview_bulk_move: /\b(?:move|reschedule|bulk move|shift)\b/i,
     delete_task: /\b(?:delete|remove|cancel)\b/i,
     uncomplete_task: /\b(?:uncomplete|reopen|mark\b.{0,60}\b(?:not done|incomplete|unfinished)|undo\b.{0,40}\b(?:completion|completing|marking done))\b/i,

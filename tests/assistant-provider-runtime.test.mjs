@@ -112,6 +112,26 @@ test("provider write tools are scoped to the requested action", async () => {
   assert.equal(negatedPauseResult.result?.pendingDeviceAction, undefined);
 });
 
+test("a tier-only correction exposes update and delete, not duplicate task creation", async () => {
+  let body;
+  globalThis.fetch = async (_url, init) => {
+    body = JSON.parse(init.body);
+    return completion({ content: "Which Tea Time entry should I change?" });
+  };
+
+  const result = await runAssistantTurn("account", "Delete C tier and add the A tier", scene, [
+    { role: "assistant", content: "I found two Tea Time tasks: one is tier A and one is tier C." },
+    { role: "user", content: "Delete c tier and add the a tier" },
+  ], personal);
+  const availableCapabilities = body.tools.find(tool => tool.function.name === "execute_workflow_plan")
+    ?.function.parameters.properties.steps.items.properties.capabilityId.enum ?? [];
+  assert.ok(availableCapabilities.includes("tasks.delete"), `available capability IDs: ${availableCapabilities.join(",")}`);
+  assert.ok(availableCapabilities.includes("tasks.update"), "A tier correction must use the existing update capability.");
+  assert.equal(availableCapabilities.includes("tasks.create"), false,
+    "Changing an existing tier must not be routed as a duplicate create.");
+  assert.match(result.reply, /which Tea Time entry/i);
+});
+
 test("provider rejects schema-valid task updates that contradict an explicit requested priority before execution", async () => {
   let plannedTier = "S";
   globalThis.fetch = async () => completion({ tool_calls: [toolCall("update_task", {
