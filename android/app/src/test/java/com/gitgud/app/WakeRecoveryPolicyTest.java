@@ -15,6 +15,16 @@ public final class WakeRecoveryPolicyTest {
         assertEquals(4000L, WakeRecoveryPolicy.delayMillis(3));
     }
 
+    @Test public void destroyedActiveServiceNeverLeavesAStaleBusyState() {
+        assertTrue(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("starting"));
+        assertTrue(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("preparing"));
+        assertTrue(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("listening"));
+        assertTrue(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("reconnecting"));
+        assertFalse(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("handoff"));
+        assertFalse(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("off"));
+        assertFalse(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("unavailable"));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void rejectsInvalidRetryNumber() {
         WakeRecoveryPolicy.delayMillis(0);

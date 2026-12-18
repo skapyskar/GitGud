@@ -10,6 +10,11 @@ final class WakeRecoveryPolicy {
         return retryCount < MAX_RETRIES;
     }
 
+    static boolean shouldMarkUnexpectedServiceStop(String status) {
+        return "starting".equals(status) || "preparing".equals(status) ||
+            "listening".equals(status) || "reconnecting".equals(status);
+    }
+
     static long delayMillis(int retryNumber) {
         if (retryNumber < 1 || retryNumber > MAX_RETRIES) throw new IllegalArgumentException("Invalid wake retry number");
         return 1000L << (retryNumber - 1);

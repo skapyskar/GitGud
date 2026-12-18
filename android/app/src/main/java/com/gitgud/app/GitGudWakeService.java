@@ -50,6 +50,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     private static final Object MODEL_LOCK = new Object();
     private static final WakeMicHandoff MIC_HANDOFF = new WakeMicHandoff();
     static volatile String status = "off";
+    static volatile String failureReason = "";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
     private Model model;
@@ -377,7 +378,10 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         worker.shutdownNow();
         releaseDetector();
         if (model != null) model.close();
-        if ("listening".equals(status) || "preparing".equals(status)) status = "off";
+        if (WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop(status)) {
+            status = "off";
+            failureReason = "service_stopped_unexpectedly";
+        }
         Runnable microphoneReleased = MIC_HANDOFF.takeReleasedCallback();
         if (microphoneReleased != null) microphoneReleased.run();
         super.onDestroy();
