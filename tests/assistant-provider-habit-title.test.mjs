@@ -46,3 +46,19 @@ test("provider clarifies a habit request with no distinct title before dispatch"
   assert.match(result.reply, /title|clarify/i);
   assert.equal(result.toolResults.some(item => item.tool === "create_task"), false);
 });
+
+test("a task title containing the word habit is not misclassified as a habit request", async () => {
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { tool_calls: [{
+    id: "synthetic-call", type: "function", function: { name: "execute_workflow_plan", arguments: JSON.stringify({
+      version: 1,
+      objective: "Create a task called Habit Tracker in my backlog",
+      userConstraints: ["Create a task called Habit Tracker in my backlog"],
+      constraints: { maxSteps: 8, validateAllBeforeExecution: true },
+      steps: [{ id: "task", capabilityId: "tasks.create", input: { title: "Habit Tracker", type: "BACKLOG" }, dependsOn: [] }],
+    }) },
+  }] } }] });
+
+  const result = await runAssistantTurn("account", "Create a task called Habit Tracker in my backlog", scene, [], provider);
+  assert.notEqual(result.issue, "invalid-action-plan");
+  assert.equal(result.toolResults.some(item => item.tool === "create_task"), true);
+});

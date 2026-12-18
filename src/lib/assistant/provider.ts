@@ -249,7 +249,12 @@ function requestedTaskTier(clause: string): string | null {
 function validateProviderPlanIntent(plan: { steps: Array<{ capability: AssistantCapability; input: Record<string, unknown> }> }, message: string) {
   const updates = plan.steps.filter(step => step.capability.tool.name === "update_task");
   const clauses = positiveRequestClauses(message);
-  const habitRequests = clauses.filter(clause => /\b(?:create|add|make|new|set up)\b.{0,60}\bhabit\b/i.test(clause));
+  const habitRequests = clauses.filter(clause => {
+    const action = /\b(?:create|add|make|new|set up)\b/i.exec(clause);
+    if (!action) return false;
+    const firstTarget = /\b(?:habits?|tasks?|quests?)\b/i.exec(clause.slice(action.index + action[0].length));
+    return !!firstTarget && /^habits?$/i.test(firstTarget[0]);
+  });
   for (const clause of habitRequests) {
     const parsed = parseLocalCommand(clause);
     const parsedActions = parsed?.kind === "compound" ? parsed.actions : parsed ? [parsed] : [];
