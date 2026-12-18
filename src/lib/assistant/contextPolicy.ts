@@ -3,7 +3,7 @@ import { untrustedProviderJson } from "./providerContext";
 export type AssistantContextDomain = "tasks" | "schedule" | "reminders" | "productivity" | "fam" | "routines";
 
 const DOMAIN_PATTERNS: Record<AssistantContextDomain, RegExp> = {
-  tasks: /\b(?:overdue|unfinished|remaining|next|first|tasks?|quests?|habits?|backlog|dump|missions?|assignments?|todo|to-do|deadlines?|complete|finish|move|reschedule|rename|delete|remove|priority|priorities)\b/i,
+  tasks: /\b(?:overdue|unfinished|remaining|next|first|tasks?|quests?|habits?|backlog|dump|missions?|assignments?|todo|to-do|deadlines?|complete|finish|move|reschedule|rename|delete|remove|priority|priorities|tiers?)\b/i,
   schedule: /\b(?:schedule|timetable|time\s?table|calendar|class(?:es)?|lecture|exam|free time|available|availability|slot|when should|plan (?:my|the) (?:day|week|revision|study)|study session|at \d{1,2}(?::\d{2})?)\b/i,
   reminders: /\b(?:reminders?|remind me|notification reminders?)\b/i,
   productivity: /\b(?:xp|experience points|level|rank|streak|coins?|progress|productivity|performance|activity|how am i doing|how much have i)\b/i,

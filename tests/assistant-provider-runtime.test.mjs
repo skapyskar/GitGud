@@ -113,23 +113,30 @@ test("provider write tools are scoped to the requested action", async () => {
 });
 
 test("a tier-only correction exposes update and delete, not duplicate task creation", async () => {
-  let body;
-  globalThis.fetch = async (_url, init) => {
-    body = JSON.parse(init.body);
-    return completion({ content: "Which Tea Time entry should I change?" });
-  };
-
-  const result = await runAssistantTurn("account", "Delete C tier and add the A tier", scene, [
-    { role: "assistant", content: "I found two Tea Time tasks: one is tier A and one is tier C." },
-    { role: "user", content: "Delete c tier and add the a tier" },
-  ], personal);
-  const availableCapabilities = body.tools.find(tool => tool.function.name === "execute_workflow_plan")
-    ?.function.parameters.properties.steps.items.properties.capabilityId.enum ?? [];
-  assert.ok(availableCapabilities.includes("tasks.delete"), `available capability IDs: ${availableCapabilities.join(",")}`);
-  assert.ok(availableCapabilities.includes("tasks.update"), "A tier correction must use the existing update capability.");
-  assert.equal(availableCapabilities.includes("tasks.create"), false,
-    "Changing an existing tier must not be routed as a duplicate create.");
-  assert.match(result.reply, /which Tea Time entry/i);
+  const cases = [
+    { message: "Delete C tier and add the A tier", expected: ["tasks.delete", "tasks.update"] },
+    { message: "Add the A tier", expected: ["tasks.update"] },
+    { message: "Set the Tea Time task to tier A", expected: ["tasks.update"] },
+  ];
+  for (const { message, expected } of cases) {
+    let body;
+    globalThis.fetch = async (_url, init) => {
+      body = JSON.parse(init.body);
+      return completion({ content: "Which Tea Time entry should I change?" });
+    };
+    const result = await runAssistantTurn("account", message, scene, [
+      { role: "assistant", content: "I found two Tea Time tasks: one is tier A and one is tier C." },
+      { role: "user", content: message },
+    ], personal);
+    assert.ok(body, `${message}: provider request was not sent (${result.issue ?? result.reply})`);
+    assert.ok(Array.isArray(body.tools), `${message}: provider request has no tool contract; ${result.issue ?? result.reply}`);
+    const availableCapabilities = body.tools.find(tool => tool.function.name === "execute_workflow_plan")
+      ?.function.parameters.properties.steps.items.properties.capabilityId.enum ?? [];
+    for (const capability of expected) assert.ok(availableCapabilities.includes(capability), `${message}: ${availableCapabilities.join(",")}`);
+    assert.equal(availableCapabilities.includes("tasks.create"), false,
+      `${message}: changing an existing tier must not be routed as a duplicate create.`);
+    assert.match(result.reply, /which Tea Time entry/i);
+  }
 });
 
 test("provider rejects schema-valid task updates that contradict an explicit requested priority before execution", async () => {
