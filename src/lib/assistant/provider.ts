@@ -19,6 +19,7 @@ import { parseIcsTimetable } from "./icalImport";
 import { executeValidatedWorkflowPlan, validateWorkflowPlan, workflowPlanFingerprint } from "./workflowPlan";
 import { resolveHighestPriorityTaskForUser } from "./priorityTaskResolver";
 import { untrustedProviderBlock } from "./providerContext";
+import { parseLocalCommand } from "./localCommands";
 
 export interface ConversationTurn {
   role: "user" | "assistant";
@@ -248,6 +249,30 @@ function requestedTaskTier(clause: string): string | null {
 function validateProviderPlanIntent(plan: { steps: Array<{ capability: AssistantCapability; input: Record<string, unknown> }> }, message: string) {
   const updates = plan.steps.filter(step => step.capability.tool.name === "update_task");
   const clauses = positiveRequestClauses(message);
+  const habitRequests = clauses.filter(clause => /\b(?:create|add|make|new|set up)\b.{0,60}\bhabit\b/i.test(clause));
+  for (const clause of habitRequests) {
+    const parsed = parseLocalCommand(clause);
+    const parsedActions = parsed?.kind === "compound" ? parsed.actions : parsed ? [parsed] : [];
+    const hasResolvedHabit = parsedActions.some(action => action.kind === "create" &&
+      (action.list === "daily habit" || action.list === "weekly habit"));
+    let titlePresent = hasResolvedHabit;
+    if (!titlePresent) {
+      const named = clause.match(/\bhabit\s+(?:called|named)\s+(.+)$/i);
+      if (named) {
+        const candidate = named[1]
+          .replace(/\s+(?:across all (?:7|seven) days(?: of the week)?|every\s+(?:day|weekday|weekdays|weekend|weekends)|on\s+(?:weekdays|weekends|[a-z, ]+)|from\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?:\s+to\s+.*)?|between\s+\d{1,2}.*|at\s+tier\s+[sabc]).*$/i, "")
+          .replace(/\b(?:all|seven|7|days|day|every|daily|weekly|weekdays|weekend|weekends)\b/gi, " ")
+          .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        titlePresent = candidate.length > 0;
+      }
+    }
+    if (!titlePresent) {
+      return { valid: false as const, error: "What should I call the habit? Please give it a title before I prepare any changes." };
+    }
+    if (!plan.steps.some(step => step.capability.tool.name === "create_task" && step.input.type === "WEEKLY")) {
+      return { valid: false as const, error: "I couldn't prepare the requested recurring habit. Please clarify its title and recurrence before any changes." };
+    }
+  }
   const requestedTiers = clauses.map((clause, index) => ({ clause, index, tier: requestedTaskTier(clause) }))
     .filter((item): item is { clause: string; index: number; tier: string } => item.tier !== null);
   const updateTierDirectives = requestedTiers.filter(item => requestSupportsWriteTool("update_task", item.clause));
