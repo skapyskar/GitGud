@@ -410,6 +410,27 @@ try {
     assert.equal(response.toolResults.filter(item => ["create_task"].includes(item.tool)).length, 2);
   } finally { globalThis.fetch = realFetch; }
 
+  const habitTrackerTitle = `Habit Tracker ${randomUUID().slice(0, 6)}`;
+  let habitTrackerRound = 0;
+  globalThis.fetch = async () => {
+    habitTrackerRound++;
+    const message = habitTrackerRound === 1
+      ? { content: null, tool_calls: [{ id: "habit-tracker-create", type: "function", function: {
+          name: "create_task", arguments: JSON.stringify({ title: habitTrackerTitle, type: "BACKLOG", tier: "C" }) } }] }
+      : { content: "Added the backlog task." };
+    return Response.json({ choices: [{ message }] });
+  };
+  try {
+    const response = await runAssistantTurn(user.id, `Create a task called ${habitTrackerTitle} in my backlog`,
+      { screen: "assistant", timeZone: "UTC", activeDate: new Date().toISOString(), contextDomains: ["tasks"] }, [],
+      { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, randomUUID());
+    assert.equal(response.issue, undefined);
+    assert.ok(response.toolResults.some(item => item.tool === "create_task"),
+      "A task whose title contains ‘Habit’ must not be rejected as an untitled habit request.");
+    assert.equal(await db.task.count({ where: { userId: user.id, title: habitTrackerTitle, type: "BACKLOG" } }), 1,
+      "The allowed task-title case is persisted through the production task service.");
+  } finally { globalThis.fetch = realFetch; }
+
   const rejectedTitle = `skar-provider-invalid-${randomUUID().slice(0, 8)}`;
   globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [
     { id: "create-before-invalid", type: "function", function: { name: "create_task", arguments: JSON.stringify({ title: rejectedTitle }) } },
