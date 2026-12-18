@@ -622,6 +622,73 @@ test("synchronizeNow coalesces concurrent calls, handles conflicts, and applies 
   }
 });
 
+test("sync diagnostics persist safe failure codes, retain queued writes, and clear after recovery", async () => {
+  const userId = "sync_diagnostic_recovery_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.enqueueOfflineMutation(userId, "CREATE_TASK", "TASK", "local_diag_task", {
+    id: "local_diag_task", title: "Offline task", type: "DAILY", tier: "C",
+  });
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { throw new TypeError("Failed to fetch https://private-host.example/secret"); };
+    await assert.rejects(syncMod.synchronizeNow(userId));
+    let status = await syncMod.getSyncStatus(userId);
+    assert.equal(status.lastFailureCode, "NETWORK");
+    assert.equal(status.pendingCount, 1, "a failed connection must preserve the durable outbox write");
+    assert.ok(Number.isFinite(status.lastAttemptAt));
+    assert.ok(!JSON.stringify(status).includes("private-host"), "diagnostics expose no raw URL or exception text");
+    const mobileUser = `${userId}_mobile_transport`;
+    await dbMod.clearAccountData(mobileUser);
+    globalThis.fetch = async () => { throw new TypeError("GitGud network request failed"); };
+    await assert.rejects(syncMod.synchronizeNow(mobileUser));
+    const mobileFailure = await syncMod.getSyncStatus(mobileUser);
+    assert.equal(mobileFailure.lastFailureCode, "NETWORK", "the native bridge's sanitized transport error is classified as network failure");
+    assert.equal(mobileFailure.state, "error");
+    await dbMod.clearAccountData(mobileUser);
+    const [queued] = await dbMod.getOutbox(userId);
+    await dbMod.putOutboxMutation(userId, { ...queued, nextRetryAt: 0 }); // model the bounded backoff having elapsed
+
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith("/api/sync/push")) {
+        const { mutations } = JSON.parse(init?.body ?? "{}");
+        return new Response(JSON.stringify({ results: mutations.map(mutation => ({
+          clientMutationId: mutation.clientMutationId, status: "APPLIED",
+          data: { task: { id: "local_diag_task", title: "Offline task", type: "DAILY", tier: "C", version: 1 } },
+        })) }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true, serverTime: new Date().toISOString(), hasMore: false,
+        nextCursor: "0", tasks: [], deletedTaskIds: [] }), { status: 200 });
+    };
+    status = await syncMod.synchronizeNow(userId);
+    assert.equal(status.lastFailureCode, null);
+    assert.equal(status.pendingCount, 0);
+    assert.ok(status.lastSyncAt);
+
+    for (const [httpStatus, expectedCode] of [[401, "AUTHENTICATION"], [403, "ACCESS_DENIED"], [503, "TEMPORARY_SERVER"]]) {
+      const scopedUser = `${userId}_${httpStatus}`;
+      await dbMod.clearAccountData(scopedUser);
+      globalThis.fetch = async () => new Response("private server detail", { status: httpStatus });
+      await assert.rejects(syncMod.synchronizeNow(scopedUser));
+      const failed = await syncMod.getSyncStatus(scopedUser);
+      assert.equal(failed.lastFailureCode, expectedCode, `HTTP ${httpStatus} is classified without retaining response content`);
+      assert.equal(failed.state, "error", "an online account with a failed pull must not report synced");
+      assert.ok(!JSON.stringify(failed).includes("private server detail"));
+      if (httpStatus === 401) {
+        await syncMod.hydrateLocalSnapshot(scopedUser, { userProfile: { id: scopedUser }, tasks: [] });
+        taskApi.setActiveOfflineUserId(scopedUser);
+        const reply = await localAssistant.runLocalTaskCommand(scopedUser, { kind: "syncStatus" });
+        assert.match(reply.text, /sign-in may need to be refreshed/i);
+        assert.doesNotMatch(reply.text, /private server detail|private-host/);
+        taskApi.setActiveOfflineUserId(null);
+      }
+      await dbMod.clearAccountData(scopedUser);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await dbMod.clearAccountData(userId);
+  }
+});
+
 test("sync persists the independent shared cursor and invalidates shared views only on server changes", async () => {
   const userId = "shared_cursor_user";
   await dbMod.clearAccountData(userId);
