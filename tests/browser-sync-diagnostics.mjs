@@ -52,7 +52,12 @@ try {
   assert.match(reportText, /Realtime: disabled|Realtime: checking|Realtime: reconnecting/);
   assert.doesNotMatch(reportText, new RegExp(username));
   assert.doesNotMatch(reportText, new RegExp(userId));
-  assert.equal(await panel.getByRole("button", { name: "Copy diagnostics" }).count(), 1);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: origin.origin });
+  await panel.getByRole("button", { name: "Copy diagnostics" }).click();
+  await page.getByRole("status").filter({ hasText: "Safe diagnostics copied." }).waitFor();
+  const copiedReport = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(copiedReport, reportText, "the clipboard receives exactly the safe report shown in the panel");
+  assert.doesNotMatch(copiedReport, new RegExp(userId));
 
   await page.unroute("**/api/sync/pull*");
   await panel.getByRole("button", { name: "Retry sync" }).click();
