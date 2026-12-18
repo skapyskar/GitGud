@@ -30,3 +30,12 @@ public final class WakeRecoveryPolicyTest {
         WakeRecoveryPolicy.delayMillis(0);
     }
 }
+    @Test public void commandMicrophoneWaitsForWakeServiceAcrossQueuedStartAndActiveStates() {
+        assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("starting"));
+        assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("preparing"));
+        assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("listening"));
+        assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("reconnecting"));
+        assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("handoff"));
+        assertFalse(WakeRecoveryPolicy.requiresMicrophoneHandoff("off"));
+        assertFalse(WakeRecoveryPolicy.requiresMicrophoneHandoff("unavailable"));
+    }

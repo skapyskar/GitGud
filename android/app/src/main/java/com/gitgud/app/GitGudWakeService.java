@@ -142,8 +142,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
 
     static boolean pauseForCommand(Context context, Runnable onMicrophoneReleased) {
         if ("handoff".equals(status) && MIC_HANDOFF.isWaitingForRelease()) return false;
-        if (!"listening".equals(status) && !"preparing".equals(status) &&
-            !"reconnecting".equals(status) && !"handoff".equals(status)) {
+        if (!WakeRecoveryPolicy.requiresMicrophoneHandoff(status)) {
             onMicrophoneReleased.run();
             return true;
         }
