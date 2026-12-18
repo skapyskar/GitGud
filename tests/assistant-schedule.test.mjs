@@ -17,8 +17,41 @@ registerHooks({
 const { expandWeeklyOccupancy, planAcrossWindows, planWithinWindow } = await import("../src/lib/assistant/schedule.ts");
 const { expandWeeklyAvailability } = await import("../src/lib/assistant/weeklyAvailability.ts");
 const { findTimetableConflict } = await import("../src/lib/assistant/timetableConflicts.ts");
+const { expandVelloreImport, velloreTimetableContext } = await import("../src/lib/assistant/velloreTimetable.ts");
 
 const instant = value => new Date(value);
+
+test("VTOP import resolves registered Vellore theory, tutorial, and lab slots to exact local times", () => {
+  const source = [
+    "BCSE301L - Software Engineering\nVL2026270500832 F2+TF2 - SJT423\nRegistered and Approved",
+    "BCSE311P - Sensors and Actuator Devices Lab\nVL2026270501812 L29+L30 - SJT516\nRegistered and Approved",
+  ].join("\n\n");
+  const courses = velloreTimetableContext(source);
+  assert.deepEqual(courses[0].periods, [
+    { slot: "F2", day: "Monday", start: "15:00", end: "15:50" },
+    { slot: "F2", day: "Wednesday", start: "16:00", end: "16:50" },
+    { slot: "TF2", day: "Friday", start: "17:00", end: "17:50" },
+  ]);
+  assert.deepEqual(courses[1].periods, [
+    { slot: "L29", day: "Friday", start: "11:40", end: "12:30" },
+    { slot: "L30", day: "Friday", start: "12:31", end: "13:20" },
+  ]);
+
+  const weekly = expandVelloreImport(courses.slice(0, 1), "WEEKLY", "B", new Map(), undefined,
+    new Date("2026-12-14T02:30:00.000Z"));
+  assert.deepEqual(weekly.map(item => [item.start, item.end]).sort(), [
+    ["2026-12-14T15:00+05:30", "2026-12-14T15:50+05:30"],
+    ["2026-12-16T16:00+05:30", "2026-12-16T16:50+05:30"],
+    ["2026-12-18T17:00+05:30", "2026-12-18T17:50+05:30"],
+  ].sort());
+});
+
+test("VTOP import leaves unknown registered slots unresolved instead of inventing a time", () => {
+  const courses = velloreTimetableContext("BCSE999L - Unknown Course\nVL2026270509999 Z99 - SJT999\nRegistered and Approved");
+  assert.deepEqual(courses[0].periods, [{ slot: "Z99", unresolved: true }]);
+  assert.throws(() => expandVelloreImport(courses, "WEEKLY", "B", new Map(), undefined,
+    new Date("2026-12-14T02:30:00.000Z")), /Need the Vellore time for BCSE999L slot Z99/);
+});
 
 test("planner schedules tasks across daily windows and preserves the single-window API", () => {
   const tasks = [
