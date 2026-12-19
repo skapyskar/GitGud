@@ -23,6 +23,7 @@ interface ScheduleTaskModalProps {
   taskTitle?: string;
   initial?: Partial<ScheduleValues>;
   submitLabel?: string;
+  error?: string;
   onSubmit: (values: ScheduleValues) => void | Promise<void>;
   onClose: () => void;
 }
@@ -37,6 +38,7 @@ export default function ScheduleTaskModal({
   taskTitle,
   initial,
   submitLabel = "Deploy Task",
+  error,
   onSubmit,
   onClose,
 }: ScheduleTaskModalProps) {
@@ -94,6 +96,7 @@ export default function ScheduleTaskModal({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+        {error && <p role="alert" className="text-sm text-rosy">{error}</p>}
         {needsTitle && (
           <div>
             <label className={labelCls}>Objective *</label>

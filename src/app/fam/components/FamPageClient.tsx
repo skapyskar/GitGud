@@ -24,6 +24,12 @@ import FamInviteRedeemer from "./FamInviteRedeemer";
 
 type Mine = NonNullable<Awaited<ReturnType<typeof fetchMyFams>>>;
 const mineCache = createFamClientCache<Mine>();
+export function clearFamMineCache() { mineCache.clear(); }
+export function preloadFamMine(account: string, force = false) {
+  const fresh = !force && mineCache.peek(account, 30_000);
+  if (fresh) return Promise.resolve(fresh);
+  return mineCache.load(account, async () => { const result = await fetchMyFams(account); return result?.success ? result : null; }, force);
+}
 
 type Props = { currentUserId: string; onNavDash: () => void; compact?: boolean; summary?: FamSummaryData | null };
 export default function FamPageClient(props: Props) {
@@ -70,7 +76,7 @@ function FamPageContent({
     const request = ++mineRequest.current;
     setLoadingMine(true);
     setMineError(false);
-    const res = await mineCache.load(currentUserId, async () => { const result = await fetchMyFams(currentUserId); return result?.success ? result : null; }, force);
+    const res = await preloadFamMine(currentUserId, force);
     if (request !== mineRequest.current) return;
     setLoadingMine(false);
     if (!res?.success) { setMineError(true); return; }

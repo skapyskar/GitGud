@@ -1,9 +1,11 @@
 import { registerPlugin } from "@capacitor/core";
+import { recordSkarDiagnostic, type DiagnosticRoute } from "../src/lib/voice/diagnostics";
 
 interface NativeRequest {
   request(options: { path: string; method?: string; account?: string; body?: string; approval?: boolean }):
     Promise<{ status: number; body: string }>;
   openGoogleSignIn(options: { challenge: string }): Promise<void>;
+  nativeGoogleSignIn(options: { serverClientId: string; nonce: string }): Promise<{ idToken: string }>;
   clearSession(): Promise<void>;
 }
 const api = registerPlugin<NativeRequest>("GitGudApi");
@@ -25,11 +27,23 @@ export function installMobileTransport() {
     if (typeof input !== "string" || !input.startsWith("/api/")) return browserFetch(input, init);
     init?.signal?.throwIfAborted();
     const headers = new Headers(init?.headers);
-    const reply = await waitForNativeRequest(api.request({ path: input, method: init?.method ?? "GET",
-      body: typeof init?.body === "string" ? init.body : undefined,
-      account: headers.get("X-GitGud-Account") ?? localStorage.getItem(activeKey) ?? undefined,
-      approval: headers.get("X-GitGud-Approval") === "user" }), init?.signal);
-    if (reply.status === 401 && !["/api/auth/credentials-login", "/api/auth/mobile-exchange"].includes(input)) {
+    const started = performance.now();
+    const path = input.split("?", 1)[0];
+    const measuredRoute: DiagnosticRoute | null = path === "/api/auth/complete-profile" ? "account" : path === "/api/fam/mine" ? "fam-list" : /^\/api\/fam\/[^/]+$/.test(path) ? "fam-detail" : path === "/api/sync/pull" ? "sync-pull" : path === "/api/sync/push" ? "sync-push" : path === "/api/assistant/rules" ? "rules" : path === "/api/sync/realtime-token" ? "realtime-token" : null;
+    const account = headers.get("X-GitGud-Account") ?? localStorage.getItem(activeKey) ?? undefined;
+    const measure = (status?: number) => {
+      if (!measuredRoute || !account || account !== localStorage.getItem(activeKey)) return;
+      recordSkarDiagnostic(account, { kind: "api", route: measuredRoute, durationMs: Math.min(600_000, Math.max(0, Math.round(performance.now() - started))),
+        outcome: status === undefined ? (init?.signal?.aborted ? "cancelled" : "failed") : status >= 200 && status < 300 ? "succeeded" : "failed", ...(status === undefined ? {} : { httpStatus: status }) });
+    };
+    let reply: Awaited<ReturnType<NativeRequest["request"]>>;
+    try {
+      reply = await waitForNativeRequest(api.request({ path: input, method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : undefined, account,
+        approval: headers.get("X-GitGud-Approval") === "user" }), init?.signal);
+    } catch (error) { measure(); throw error; }
+    measure(reply.status);
+    if (reply.status === 401 && account === (localStorage.getItem(activeKey) ?? undefined) && !["/api/auth/credentials-login", "/api/auth/signup", "/api/auth/mobile-exchange"].includes(input)) {
       window.dispatchEvent(new Event("gitgud:reauthenticate"));
     }
     return new Response(reply.status === 204 ? null : reply.body, { status: reply.status });
@@ -48,6 +62,21 @@ export async function checkMobileBackend() {
   const body = await response.json().catch(() => null);
   if (body?.status === "schema_pending") throw new Error("GitGud's database update is still pending. Try again after the migration.");
   if (!response.ok || body?.status !== "ready") throw new Error("GitGud's server is temporarily unavailable. Try again shortly.");
+}
+
+export async function nativeGoogleSignIn() {
+  cancelGoogleSignIn();
+  if (!navigator.onLine) throw new Error("Connect to the internet to sign in with Google.");
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  const response = await fetch("/api/auth/mobile-exchange", { method: "POST", body: JSON.stringify({ mode: "native-google-challenge", challenge }) });
+  const config = await response.json().catch(() => null);
+  if (!response.ok || typeof config?.serverClientId !== "string" || typeof config?.nonce !== "string") {
+    throw new Error("Native Google sign-in is not available on this server yet. Use credentials or the browser fallback.");
+  }
+  const { idToken } = await api.nativeGoogleSignIn({ serverClientId: config.serverClientId, nonce: config.nonce });
+  if (!idToken) throw new Error("Google did not return a sign-in token.");
+  return fetch("/api/auth/mobile-exchange", { method: "POST", body: JSON.stringify({ mode: "native-google-exchange", idToken, verifier }) });
 }
 
 export async function openGoogleSignIn() {

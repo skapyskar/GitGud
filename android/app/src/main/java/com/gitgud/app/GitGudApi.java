@@ -4,6 +4,17 @@ import android.content.Intent;
 import android.net.Uri;
 import android.content.pm.ApplicationInfo;
 import android.webkit.CookieManager;
+import android.content.MutableContextWrapper;
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -36,6 +47,47 @@ public class GitGudApi extends Plugin {
             } catch (RuntimeException error) {
                 call.reject("Could not open a browser for Google sign-in");
             }
+        });
+    }
+
+    // Explicit native sign-in button. Browser fallback remains a separate user action.
+    @PluginMethod
+    public void nativeGoogleSignIn(PluginCall call) {
+        String clientId = call.getString("serverClientId", "");
+        String nonce = call.getString("nonce", "");
+        if (!clientId.matches("[0-9]+-[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com") ||
+            !nonce.matches("[A-Za-z0-9_-]{43}")) {
+            call.reject("Invalid Google sign-in configuration");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                GetSignInWithGoogleOption option = new GetSignInWithGoogleOption.Builder(clientId)
+                    .setNonce(nonce).build();
+                GetCredentialRequest request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+                CredentialManager.create(getActivity()).getCredentialAsync(
+                    new MutableContextWrapper(getActivity()), request, null, getActivity()::runOnUiThread,
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override public void onResult(GetCredentialResponse result) {
+                            try {
+                                Credential credential = result.getCredential();
+                                if (!(credential instanceof CustomCredential) ||
+                                    !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
+                                    call.reject("Google did not return an identity credential");
+                                    return;
+                                }
+                                GoogleIdTokenCredential google = GoogleIdTokenCredential.createFrom(credential.getData());
+                                JSObject response = new JSObject();
+                                response.put("idToken", google.getIdToken());
+                                call.resolve(response);
+                            } catch (Exception error) { call.reject("Google identity credential could not be read"); }
+                        }
+                        @Override public void onError(GetCredentialException error) {
+                            call.reject(error instanceof GetCredentialCancellationException ? "Google sign-in cancelled" :
+                                "Native Google sign-in unavailable. Retry or use the browser fallback.");
+                        }
+                    });
+            } catch (Exception error) { call.reject("Native Google sign-in unavailable"); }
         });
     }
 
