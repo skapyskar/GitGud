@@ -14,11 +14,13 @@ import {
 import { buildSyncDiagnosticReport, syncFailureGuidance, type RealtimeDiagnostic } from "@/lib/offline/syncDiagnostics";
 import { setActiveOfflineUserId } from "./taskApi";
 
-export default function SyncStatusBadge({ userId, inline = false }: { userId: string; inline?: boolean }) {
-  return <AccountSyncStatus key={userId} userId={userId} inline={inline} />;
+type BadgeProps = { userId: string; inline?: boolean; bootstrapSync?: Promise<SyncStatusSnapshot> };
+
+export default function SyncStatusBadge({ userId, inline = false, bootstrapSync }: BadgeProps) {
+  return <AccountSyncStatus key={userId} userId={userId} inline={inline} bootstrapSync={bootstrapSync} />;
 }
 
-function AccountSyncStatus({ userId, inline }: { userId: string; inline: boolean }) {
+function AccountSyncStatus({ userId, inline, bootstrapSync }: BadgeProps) {
   const [statusRecord, setStatusRecord] = useState<{ userId: string; snapshot: SyncStatusSnapshot } | null>(null);
   const [syncing, setSyncing] = useState(true);
   const [syncErrorCode, setSyncErrorCode] = useState<SyncFailureCode | null>(null);
@@ -50,7 +52,8 @@ function AccountSyncStatus({ userId, inline }: { userId: string; inline: boolean
     // synchronizeNow coalesces overlapping requests and queues subscription catch-up.
     if (!initial) setSyncing(true);
     try {
-      const s = await synchronizeNow(userId, requestFreshAfterCurrent);
+      // A cold mobile launch already pulled this account to obtain its first profile.
+      const s = await (initial && bootstrapSync ? bootstrapSync : synchronizeNow(userId, requestFreshAfterCurrent));
       if (activeUserId.current !== userId) return false;
       storeStatus(s);
       setSyncErrorCode(null);

@@ -165,12 +165,13 @@ function MobileApp() {
     if (!account || reauth) return;
     let live = true;
     let hasProfile = false;
+    let bootstrapSync: ReturnType<typeof synchronizeNow> | undefined;
     async function load(current = () => live) {
       const snapshot = await getOfflineSnapshot(account!);
       if (!current() || snapshot.userProfile?.id !== account) return;
       hasProfile = true;
       const tasks = snapshot.tasks as unknown as Dashboard["dailyTasks"];
-      setDashboard({ user: snapshot.userProfile as Dashboard["user"],
+      setDashboard({ bootstrapSync, user: snapshot.userProfile as Dashboard["user"],
         dailyTasks: tasks.filter(t => t.type === "DAILY" && t.scheduledDate),
         weeklyTemplates: tasks.filter(t => t.type === "WEEKLY"), backlogTasks: tasks.filter(t => t.type === "BACKLOG"),
         dayLogs: snapshot.dayLogs as unknown as Dashboard["dayLogs"], isGitHubLinked: false,
@@ -183,7 +184,8 @@ function MobileApp() {
         if (hasProfile) return;
         await checkMobileBackend();
         if (!live) return;
-        await synchronizeNow(account);
+        bootstrapSync = synchronizeNow(account);
+        await bootstrapSync;
         if (live) setError("");
       } catch (error) {
         if (live) setError(error instanceof Error ? error.message : "Sync unavailable. Your changes are saved on this device.");

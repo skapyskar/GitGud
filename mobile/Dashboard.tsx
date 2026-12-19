@@ -35,7 +35,7 @@ const tabs = [
   { name: "Focus", Icon: Headphones }, { name: "Analysis", Icon: BarChart3 }, { name: "Fam", Icon: Users }, { name: "Assistant", Icon: Sparkles },
 ] as const;
 type Tab = typeof tabs[number]["name"];
-type Props = React.ComponentProps<typeof DashboardShell> & { native?: boolean; onSignOut?: () => void };
+type Props = React.ComponentProps<typeof DashboardShell> & { bootstrapSync?: ReturnType<typeof synchronizeNow>; native?: boolean; onSignOut?: () => void };
 const control = "mobile-control min-h-11 px-3 text-sm font-semibold";
 const primary = "mobile-primary min-h-11 px-4 text-sm font-bold disabled:opacity-50";
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -46,7 +46,7 @@ function localDateTime(value: Date | string | null | undefined) {
   return dayKey(date) + "T" + date.toTimeString().slice(0, 5);
 }
 
-export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTemplates, backlogTasks, famSummary, native = true, onSignOut }: Props) {
+export default function MobileDashboard({ bootstrapSync, user, dayLogs, dailyTasks, weeklyTemplates, backlogTasks, famSummary, native = true, onSignOut }: Props) {
   const [tab, setTab] = useState<Tab>(() => !native && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("scrollTo") === "fam" ? "Fam" : "Today");
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const screenRef = useRef<HTMLElement>(null);
@@ -339,7 +339,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
     <header className="mobile-top">
       <button className="mobile-wordmark" onClick={() => navigate("Today")}><span className="mobile-mark" aria-hidden="true" />Git<span>Gud</span></button>
       <div className="ml-auto flex items-center gap-2">
-        <SyncStatusBadge userId={user.id} inline />
+        <SyncStatusBadge userId={user.id} bootstrapSync={bootstrapSync} inline />
         <button className="mobile-avatar grid size-11 place-items-center font-bold" aria-label="Account and appearance"
           onClick={() => { setSettings(true); setProgress(false); }}>
           {(user.name || user.username || "G").slice(0, 1).toUpperCase()}
