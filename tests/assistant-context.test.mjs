@@ -41,6 +41,7 @@ test("progress and Fam questions select their own data categories", () => {
   assert.deepEqual(assistantContextDomains(["How much XP did I earn?"]), ["productivity"]);
   assert.deepEqual(assistantContextDomains(["Show my Fam rankings"]), ["fam"]);
   assert.deepEqual(assistantContextDomains(["Show my Fams"]), ["fam"]);
+  assert.deepEqual(assistantContextDomains(["Show my teams"]), ["fam"]);
   assert.deepEqual(assistantContextDomains(["Invite skapy to my group"]), ["fam"]);
   assert.deepEqual(assistantContextDomains(["Add my friend to the group"]), ["fam"]);
   assert.deepEqual(assistantContextDomains(["Propose a shared group goal"]), ["fam"]);

@@ -24,7 +24,7 @@ globalThis.prisma = db;
 const { TaskDomainError, createTaskForUser, createTasksForUser, completeTaskForUser, uncompleteTaskForUser, deleteTaskForUser, updateTaskForUser,
   seedTodayLog, setHabitOccurrenceSkippedForUser } = await jiti.import("../src/lib/services/taskService.ts");
 const { possibleXPForTask } = await jiti.import("../src/lib/gamification.ts");
-const { calendarDateKeyInTimeZone } = await jiti.import("../src/lib/dates.ts");
+const { calendarDateKeyInTimeZone, dayKey, dayLogKey } = await jiti.import("../src/lib/dates.ts");
 const { processTaskMutation } = await jiti.import("../src/lib/services/taskMutation.ts");
 const { withFamContributionReceipt } = await jiti.import("../src/lib/famContributionReceipt.ts");
 const user = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
@@ -236,6 +236,33 @@ try {
   await assert.rejects(approveWorkflowChanges(user.id, cancelApprovalProposal.approvalId), /Approval unavailable or expired/);
   assert.equal((await db.assistantWorkflowStep.findUniqueOrThrow({ where: { id: cancelApprovalStep.id } })).state, "CANCELLED");
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: cancelApprovalTarget.id } })).title, "Keep original title");
+
+  const freshApprovalRequestId = randomUUID();
+  const freshApprovalWorkflow = await beginAssistantWorkflow({ userId: user.id, requestId: freshApprovalRequestId,
+    message: "Rename the task to the requested title", history: [], scene: { screen: "assistant" } });
+  assert.equal(freshApprovalWorkflow.created, true, "a complete retry starts a new workflow after cancellation");
+  assert.notEqual(freshApprovalWorkflow.workflow.id, cancelApprovalWorkflow.workflow.id);
+  await transitionAssistantWorkflow(user.id, freshApprovalWorkflow.workflow.id, "EXECUTING", "integration_started");
+  const freshOperationId = randomUUID();
+  const freshArguments = { taskId: cancelApprovalTarget.id, title: "Freshly approved title" };
+  const freshPlan = { version: 1, constraints: { maxSteps: 8, validateAllBeforeExecution: true },
+    steps: [{ id: "rename-task", capabilityId: "tasks.update", input: freshArguments, dependsOn: [] }] };
+  const freshStep = await beginAssistantWorkflowStep({ userId: user.id, workflowId: freshApprovalWorkflow.workflow.id,
+    operationId: freshOperationId, capabilityId: "tasks.update", arguments: freshArguments,
+    planVersion: freshPlan.version, planFingerprint: workflowPlanFingerprint(freshPlan), planStepId: "rename-task" });
+  const freshProposal = await proposeChanges(user.id, [{ kind: "update", taskId: cancelApprovalTarget.id,
+    input: freshArguments }], undefined, undefined,
+  { operationId: freshOperationId, requestId: freshApprovalRequestId, workflowId: freshApprovalWorkflow.workflow.id,
+    toolName: "update_task", arguments: freshArguments });
+  assert.notEqual(freshProposal.approvalId, cancelApprovalProposal.approvalId,
+    "a cancelled approval token is never reused for a fresh request");
+  await finishAssistantWorkflowStep({ userId: user.id, workflowId: freshApprovalWorkflow.workflow.id, stepId: freshStep.id,
+    state: "WAITING_APPROVAL", receiptId: freshProposal.approvalId });
+  await transitionAssistantWorkflow(user.id, freshApprovalWorkflow.workflow.id, "AWAITING_APPROVAL", "integration_preview");
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: cancelApprovalTarget.id } })).title, "Keep original title",
+    "a fresh proposal remains unapplied until its own approval is received");
+  assert.equal((await approveWorkflowChanges(user.id, freshProposal.approvalId)).appliedCount, 1);
+  assert.equal((await db.task.findUniqueOrThrow({ where: { id: cancelApprovalTarget.id } })).title, "Freshly approved title");
 
   const raceRequestId = randomUUID();
   const raceWorkflow = await beginAssistantWorkflow({ userId: user.id, requestId: raceRequestId,
@@ -607,14 +634,17 @@ try {
 
   const skipHabit = await create("Skip occurrence probe", { type: "WEEKLY", repeatDays: String(new Date().getDay()) });
   await seedTodayLog(user.id);
-  const possibleBeforeSkip = await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: new Date(new Date().setHours(0, 0, 0, 0)) } } });
+  const localToday = new Date();
+  localToday.setHours(0, 0, 0, 0);
+  const todayLogDate = new Date(`${dayLogKey(localToday)}T00:00:00.000Z`);
+  const possibleBeforeSkip = await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: todayLogDate } } });
   const userBeforeSkip = await db.user.findUniqueOrThrow({ where: { id: user.id } });
   const skipInstanceId = "local_" + randomUUID();
   const skipResult = await setHabitOccurrenceSkippedForUser(user.id, skipHabit.id, true, skipInstanceId);
   assert.equal(skipResult.task.isSkipped, true);
   assert.equal(skipResult.task.isCompleted, false);
   assert.equal((await setHabitOccurrenceSkippedForUser(user.id, skipHabit.id, true, skipInstanceId)).alreadyApplied, true);
-  assert.equal((await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: new Date(new Date().setHours(0, 0, 0, 0)) } } })).possibleXP,
+  assert.equal((await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: todayLogDate } } })).possibleXP,
     possibleBeforeSkip.possibleXP - possibleXPForTask("A", false));
   const userAfterSkip = await db.user.findUniqueOrThrow({ where: { id: user.id } });
   assert.equal(userAfterSkip.xp, userBeforeSkip.xp);
@@ -622,7 +652,7 @@ try {
   await assert.rejects(completeTaskForUser(user.id, skipHabit.id), /skipped/i);
   await setHabitOccurrenceSkippedForUser(user.id, skipHabit.id, false, skipInstanceId);
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: skipInstanceId } })).isSkipped, false);
-  assert.equal((await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: new Date(new Date().setHours(0, 0, 0, 0)) } } })).possibleXP,
+  assert.equal((await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id, date: todayLogDate } } })).possibleXP,
     possibleBeforeSkip.possibleXP);
   const futureOccurrenceDate = new Date(new Date().setHours(0, 0, 0, 0));
   futureOccurrenceDate.setDate(futureOccurrenceDate.getDate() + 7);
@@ -644,7 +674,7 @@ try {
   const timezoneHabit = await create(`Timezone skip fixture ${randomUUID()}`, {
     type: "WEEKLY", repeatDays: String(timezoneWeekday),
   });
-  const timezoneLogDate = new Date(timezoneYear, timezoneMonth - 1, timezoneDay);
+  const timezoneLogDate = new Date(`${timezoneDateKey}T00:00:00.000Z`);
   assert.equal(await db.dayLog.findUnique({ where: { userId_date: { userId: user.id, date: timezoneLogDate } } }), null);
   const weeklyBeforeTimezoneSkip = await db.task.findMany({ where: { userId: user.id, type: "WEEKLY" } });
   const expectedUnskippedXP = weeklyBeforeTimezoneSkip
@@ -720,7 +750,7 @@ try {
     const completionReward = await db.taskReward.findFirstOrThrow({ where: { taskId: completionInstanceId } });
     assert.equal(completionReward.day.toDateString(), completionDate.toDateString());
     const completionDayLog = await db.dayLog.findUniqueOrThrow({
-      where: { userId_date: { userId: completionUser.id, date: completionDate } },
+      where: { userId_date: { userId: completionUser.id, date: new Date(`${completionDateKey}T00:00:00.000Z`) } },
     });
     assert.equal(completionDayLog.tasksDone, 1);
     const completionProfile = await db.user.findUniqueOrThrow({ where: { id: completionUser.id } });
@@ -753,7 +783,8 @@ try {
     const syncCompletionProfile = await db.user.findUniqueOrThrow({ where: { id: syncCompletionUser.id } });
     assert.equal(syncCompletionProfile.lastTaskDate.toDateString(), syncCompletionDate.toDateString());
     assert.equal(syncCompletionProfile.streakDays, 3);
-    assert.equal(await db.dayLog.count({ where: { userId: syncCompletionUser.id, date: syncCompletionDate, tasksDone: 1 } }), 1);
+    assert.equal(await db.dayLog.count({ where: { userId: syncCompletionUser.id,
+      date: new Date(`${syncCompletionKey}T00:00:00.000Z`), tasksDone: 1 } }), 1);
   } finally {
     await db.user.delete({ where: { id: syncCompletionUser.id } });
   }
@@ -794,7 +825,7 @@ try {
   assert.equal(profile.coins, 15);
   assert.equal(profile.streakDays, 1);
   const log = await db.dayLog.findUniqueOrThrow({ where: { userId_date: { userId: user.id,
-    date: new Date(new Date().setHours(0, 0, 0, 0)) } } });
+    date: new Date(`${dayKey()}T00:00:00.000Z`) } } });
   assert.equal(log.tasksDone, 2);
   assert.equal(log.totalXP, 150);
   const undos = await Promise.allSettled([1, 2].map(() => uncompleteTaskForUser(user.id, task.id)));
@@ -847,7 +878,7 @@ try {
   const scheduled = await create("Move possible XP", { scheduledDate: firstDay });
   await updateTaskForUser(user.id, { taskId: scheduled.id, scheduledDate: secondDay, tier: "S", allocatedDuration: 30 });
   const possible = async date => (await db.dayLog.findUniqueOrThrow({
-    where: { userId_date: { userId: user.id, date } },
+    where: { userId_date: { userId: user.id, date: new Date(`${dayLogKey(date)}T00:00:00.000Z`) } },
   })).possibleXP;
   assert.equal(await possible(firstDay), 0);
   assert.equal(await possible(secondDay), 125);
@@ -1088,6 +1119,55 @@ try {
     assert.equal(exactNaturalReference.toolResults.find(result => result.tool === "complete_task")?.ok, true);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: taskSearchTarget.id } })).isCompleted, true);
 
+    const speechTypoTarget = await create("Software Engineering speech correction");
+    let speechTypoTurns = 0;
+    globalThis.fetch = async (_url, options) => {
+      speechTypoTurns++;
+      const body = JSON.parse(options.body);
+      assert.ok(body.tools.some(tool => tool.function.name === "complete_task"),
+        "A complete local interpretation should preserve completion capability when the offline cache falls back online.");
+      if (speechTypoTurns === 1) return Response.json({ choices: [{ message: { tool_calls: [{
+        id: "speech-typo-search", type: "function", function: { name: "search_tasks",
+          arguments: JSON.stringify({ query: "Software Engineering speech correction" }) },
+      }] } }] });
+      const searchReply = parseUntrustedToolResult(body.messages.findLast(message => message.role === "tool").content);
+      assert.equal(searchReply.ok, true);
+      assert.deepEqual(searchReply.result.tasks.map(task => task.id), [speechTypoTarget.id]);
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: "speech-typo-complete", type: "function",
+        function: { name: "complete_task", arguments: JSON.stringify({ taskId: speechTypoTarget.id }) } }] } }] });
+    };
+    const speechTypoCompletion = await runAssistantTurn(user.id, "Mak my software engineering task done", scene);
+    assert.equal(speechTypoTurns, 2);
+    assert.equal(speechTypoCompletion.issue, undefined);
+    assert.match(speechTypoCompletion.reply, /completed.*Software Engineering speech correction/i);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: speechTypoTarget.id } })).isCompleted, true,
+      "The typo recovery still uses authenticated search and the normal persisted completion service.");
+
+    const falseRefusalTarget = await create("Software Engineering planning");
+    let falseRefusalTurns = 0;
+    globalThis.fetch = async (_url, options) => {
+      falseRefusalTurns++;
+      const body = JSON.parse(options.body);
+      if (falseRefusalTurns === 1) {
+        assert.ok(body.tools.some(tool => tool.function.name === "complete_task"));
+        return Response.json({ choices: [{ message: { content:
+          "I don't have a tool available to mark tasks as complete or done. You will need to do that directly in the app." } }] });
+      }
+      assert.match(body.messages[0].content, /previous text-only response incorrectly claimed a task action was unavailable/i);
+      if (falseRefusalTurns === 2) return Response.json({ choices: [{ message: { tool_calls: [{ id: "refusal-recovery-search", type: "function",
+        function: { name: "search_tasks", arguments: JSON.stringify({ query: "Software Engineering planning" }) } }] } }] });
+      const searchReply = parseUntrustedToolResult(body.messages.findLast(message => message.role === "tool").content);
+      assert.deepEqual(searchReply.result.tasks.map(task => task.id), [falseRefusalTarget.id]);
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: "refusal-recovery-complete", type: "function",
+        function: { name: "complete_task", arguments: JSON.stringify({ taskId: falseRefusalTarget.id }) } }] } }] });
+    };
+    const recoveredRefusal = await runAssistantTurn(user.id, "Mark my Software Engineering planning task done", scene);
+    assert.equal(falseRefusalTurns, 3);
+    assert.equal(recoveredRefusal.issue, undefined);
+    assert.match(recoveredRefusal.reply, /completed.*Software Engineering planning/i);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: falseRefusalTarget.id } })).isCompleted, true,
+      "A refusal recovery still has to resolve the natural task reference and execute the normal completion service.");
+
     const ambiguousA = await create("Software Engineering Practice");
     const ambiguousB = await create("Software Engineering Project");
     let ambiguousTurns = 0;
@@ -1227,8 +1307,7 @@ try {
   assert.match(conflictingCopy.error, /Time clash with “Plan A”/);
   assert.equal(await db.task.count({ where: { userId: user.id, title: "Conflicting paste" } }), 0);
   const deleteDateKey = calendarDateKeyInTimeZone(completionNow, "Asia/Kolkata");
-  const [deleteYear, deleteMonth, deleteDay] = deleteDateKey.split("-").map(Number);
-  const deleteDate = new Date(deleteYear, deleteMonth - 1, deleteDay);
+  const deleteDate = new Date(`${deleteDateKey}T00:00:00.000Z`);
   const deleteWeekday = new Date(`${deleteDateKey}T00:00:00.000Z`).getUTCDay();
   const deleteUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
   try {
@@ -1252,8 +1331,7 @@ try {
   }
   const currentDeleteInstant = new Date();
   const currentDeleteKey = calendarDateKeyInTimeZone(currentDeleteInstant, "Asia/Kolkata");
-  const [currentDeleteYear, currentDeleteMonth, currentDeleteDay] = currentDeleteKey.split("-").map(Number);
-  const currentDeleteDate = new Date(currentDeleteYear, currentDeleteMonth - 1, currentDeleteDay);
+  const currentDeleteDate = new Date(`${currentDeleteKey}T00:00:00.000Z`);
   const currentDeleteWeekday = new Date(`${currentDeleteKey}T00:00:00.000Z`).getUTCDay();
   const syncDeleteUser = await db.user.create({ data: { email: randomUUID() + "@example.invalid" } });
   try {

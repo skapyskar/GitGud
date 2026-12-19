@@ -2,7 +2,7 @@ package com.gitgud.app;
 
 import java.util.UUID;
 
-/** Process-local wake payload retained until the authenticated WebView acknowledges it. */
+/** Short-lived wake payload restorable from the internal assistant launch intent until WebView acknowledgement. */
 final class WakeHandoff {
     static final long TTL_MILLIS = 120_000L;
     private static final int MAX_COMMAND_LENGTH = 2000;

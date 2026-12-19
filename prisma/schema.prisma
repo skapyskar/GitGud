@@ -164,6 +164,7 @@ model User {
   assistantWorkflows   AssistantWorkflow[]
   assistantConnection  AssistantConnection?
   assistantSettings    AssistantSettings?
+  assistantQualityReport AssistantQualityReport?
   assistantSessions    AssistantSession[]
   assistantMemories    AssistantMemory[]
   assistantRoutines    AssistantRoutine[]
@@ -692,7 +693,9 @@ model AssistantSettings {
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   onlineEnabled       Boolean  @default(false)
   memoryEnabled       Boolean  @default(false)
+  memoryAutoVersion   String?
   sessionSyncEnabled  Boolean  @default(false)
+  sessionSyncVersion  String?
   availabilityProfile Json?
   updatedAt           DateTime @updatedAt
 }
@@ -778,4 +781,22 @@ model TaskTombstone {
 
   @@unique([userId, taskId])
   @@index([userId, deletedAt])
+}
+
+model AssistantQualityReport {
+  userId String @id
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  counts Json
+  submittedAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model AuthAttemptLimit {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { DEFAULT_OPENROUTER_MODEL, OPENROUTER_MODEL_MAX_LENGTH, isOpenRouterModel } from "@/lib/assistant/openRouterModels";
+import type { MemoryMode } from "@/lib/assistant/automaticMemory";
 import AssistantRoutineSettings from "./AssistantRoutineSettings";
 import AssistantAvailabilitySettings from "./AssistantAvailabilitySettings";
 import AssistantRuleSettings from "./AssistantRuleSettings";
 
 type Status = { connected: boolean; model: string | null; enabled: boolean };
-type Memory = { id: string; content: string; scope: string };
+type Memory = { id: string; content: string; scope: string; sourceType?: string };
 type ProbeCheck = { supported: boolean | null; code?: string };
 type ProbeResult = { model: string; checks: { plainChat: ProbeCheck; strictToolCall: ProbeCheck; toolResultRoundTrip: ProbeCheck; streaming: ProbeCheck } };
 
@@ -20,7 +21,8 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
   const [probeFeedback, setProbeFeedback] = useState("");
   const [feedback, setFeedback] = useState("");
   const [memories, setMemories] = useState<Memory[]>([]);
-  const [memoryEnabled, setMemoryEnabled] = useState(false);
+  const [memoryMode, setMemoryMode] = useState<MemoryMode>("off");
+  const [memoryBusy, setMemoryBusy] = useState(false);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryScope, setMemoryScope] = useState("general");
   const [editingMemory, setEditingMemory] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
       const response = await fetch("/api/assistant/memory", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not load saved preferences.");
-      setMemoryEnabled(data.enabled === true);
+      setMemoryMode(data.mode === "automatic" ? "automatic" : data.enabled === true ? "manual" : "off");
       setMemories(Array.isArray(data.memories) ? data.memories : []);
       setMemoryFeedback("");
     } catch (error) {
@@ -54,19 +56,21 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
     onChange(enabled);
   }, [onChange, userId]);
 
-  async function updateMemorySetting(enabled: boolean) {
-    setMemoryEnabled(enabled);
+  async function updateMemorySetting(mode: MemoryMode) {
+    if (memoryBusy) return;
+    setMemoryBusy(true);
     setMemoryFeedback("");
     try {
       const response = await fetch("/api/assistant/memory", { method: "PATCH",
         headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
-        body: JSON.stringify({ enabled }) });
+        body: JSON.stringify({ mode }) });
       const data = await response.json();
-      if (!response.ok || data.enabled !== enabled) throw new Error(data.error ?? "Could not update memory setting.");
+      if (!response.ok || data.mode !== mode) throw new Error(data.error ?? "Could not update memory setting.");
+      setMemoryMode(mode);
+      await loadMemories();
     } catch (error) {
-      setMemoryEnabled(!enabled);
       setMemoryFeedback(error instanceof Error ? error.message : "Could not update memory setting.");
-    }
+    } finally { setMemoryBusy(false); }
   }
 
   async function saveMemory(event: FormEvent<HTMLFormElement>) {
@@ -212,13 +216,16 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
       </div>}
     </section>}
     <section className="mt-4 border-t border-line pt-4 text-sm">
-      <h3 className="font-semibold">Skar memory</h3>
-      <p className="my-2 text-xs text-ink2">Save preferences yourself. When enabled, up to 10 saved preferences are sent to your selected AI provider for relevant task, schedule, or progress requests; communication preferences may be used for any online reply. Skar never saves chat details automatically. Do not save private or sensitive information.</p>
+      <h3 className="font-semibold">Assistant memory</h3>
+      <p className="my-2 text-xs text-ink2">Choose Off, Manual, or Automatic. Automatic checks submitted messages for supported focus, study-time, communication and planning preferences, without sending raw chat text to the memory endpoint or using another AI request. Saved preferences may be sent to your selected AI provider for relevant replies. Off stops learning and use but retains saved preferences.</p>
       <label className="flex min-h-10 items-center gap-2 text-xs">
-        <input type="checkbox" checked={memoryEnabled} onChange={event => void updateMemorySetting(event.target.checked)} />
-        Use my saved preferences with online AI
+        Memory mode
+        <select className="chip r-md min-h-10 px-2" value={memoryMode} disabled={memoryBusy} onChange={event => void updateMemorySetting(event.target.value as MemoryMode)}>
+          <option value="off">Off</option><option value="manual">Manual</option><option value="automatic">Automatic</option>
+        </select>
       </label>
-      <form onSubmit={event => void saveMemory(event)} className="mt-2 grid gap-2">
+      <p className="my-1 text-xs text-ink2">{memoryMode === "automatic" ? "No entry required. Try saying ‘I work best with 25-minute focus sessions. I prefer concise answers.’ Automatic also recognizes supported language, answer format, focus environment and planning preferences. You can add other preferences yourself." : memoryMode === "manual" ? "Add preferences here or explicitly ask the assistant to remember one." : "Memory is off."}</p>
+      {memoryMode !== "off" && <form onSubmit={event => void saveMemory(event)} className="mt-2 grid gap-2">
         <textarea className="chip r-md min-h-20 p-2 text-sm" maxLength={500} value={memoryDraft}
           onChange={event => setMemoryDraft(event.target.value)} placeholder="e.g. I prefer study sessions after 10 AM" required />
         <div className="flex flex-wrap gap-2">
@@ -229,10 +236,10 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
           <button className="chip r-md min-h-10 px-3 text-xs font-semibold" type="submit">{editingMemory ? "Update preference" : "Save preference"}</button>
           {editingMemory && <button className="chip r-md min-h-10 px-3 text-xs" type="button" onClick={() => { setEditingMemory(null); setMemoryDraft(""); }}>Cancel</button>}
         </div>
-      </form>
+      </form>}
       <ul className="mt-3 grid max-h-40 gap-2 overflow-y-auto">
         {memories.map(memory => <li key={memory.id} className="chip r-md flex items-start justify-between gap-2 p-2 text-xs">
-          <span>{memory.content}<small className="ml-2 text-ink2">{memory.scope}</small></span>
+          <span>{memory.content}<small className="ml-2 text-ink2">{memory.scope} · {memory.sourceType === "automatic" ? "Learned automatically" : "Manual"}</small></span>
           <span className="flex shrink-0 gap-2"><button type="button" className="underline" onClick={() => {
             setEditingMemory(memory.id); setMemoryDraft(memory.content); setMemoryScope(memory.scope);
           }}>Edit</button><button type="button" className="text-rosy underline" onClick={() => void deleteMemory(memory.id)}>Delete</button></span>

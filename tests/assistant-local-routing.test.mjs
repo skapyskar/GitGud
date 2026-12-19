@@ -33,6 +33,32 @@ test("complete single-action commands stay on the offline fast path", () => {
   }
   assert.equal(route("add a task called revise OS to my backlog").route, "local");
   assert.equal(route("create a habit called reading every Monday and Wednesday").route, "local");
+  assert.equal(route("Mak my software engineering task done").route, "local",
+    "A unique one-edit action-verb correction remains deterministic and does not require online AI.");
+});
+
+test("a read-only correction to a prior request resolves today's task list locally", () => {
+  const message = "I meant today's task in my last prompt";
+  const parsed = parseLocalCommand(message);
+  assert.deepEqual(parsed, { kind: "list", list: "today" });
+  const decision = route(message, { history: ["How many open teams do I have and give their titles only?"] });
+  assert.equal(decision.route, "local");
+  assert.equal(mayExecuteLocalAction(decision.route, true), true,
+    "This correction is a read-only task listing; unresolved corrections must still fail closed.");
+  const mutationCorrection = route("I meant mark the task done in my last prompt", { history: ["Show my tasks"] });
+  assert.notEqual(mutationCorrection.route, "local",
+    "Previous-prompt correction recovery must never make a mutation executable on an incomplete reference.");
+});
+
+test("ambiguous open-team inventory asks a local clarification instead of listing tasks", () => {
+  const text = "How many open teams I have and give their titles only";
+  const command = interpretedCommand(text);
+  assert.deepEqual(command, { kind: "clarifyInventory", prompt: "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names." });
+  assert.equal(localCommandRoute(text, command, { onlineEnabled: true }).route, "local");
+  assert.equal(localCommandRoute(text, command, { onlineEnabled: false }).route, "local");
+  assert.equal(parseLocalCommand("Show my teams"), null);
+  assert.equal(route("Show my teams").route, "online",
+    "A clear Fam/team inventory request reaches its account-scoped Fam read path rather than task search.");
 });
 
 test("a recognition-dropped plural still routes task listing as a read, not navigation", () => {
@@ -75,6 +101,27 @@ test("a title-shaped parser fallback cannot make an unresolved compound executab
   assert.equal(interpretLocalRequest(text).intent, "unresolved");
   assert.equal(interpretedCommand(text), null);
   assert.equal(route(text).route, "online");
+});
+
+test("exported title-less habit requests never become local task mutations", () => {
+  const missingTitle = "Create a daily habit across all 7 days";
+  const interpretation = interpretLocalRequest(missingTitle);
+  assert.equal(interpretation.intent, "unresolved");
+  assert.deepEqual(interpretation.actions, []);
+  assert.equal(interpretedCommand(missingTitle), null);
+  const online = localCommandRoute(missingTitle, null, { onlineEnabled: true });
+  assert.equal(online.route, "online");
+  assert.equal(mayExecuteLocalAction(online.route, false), false);
+  const offline = localCommandRoute(missingTitle, null, { onlineEnabled: false });
+  assert.equal(offline.route, "clarify");
+  assert.equal(mayExecuteLocalAction(offline.route, false), false);
+
+  const compound = "Remove this early habit and add a daily habit across all 7 days of the week which is named tea time from 7:00 p.m. to 8:00 p.m. at tier A";
+  assert.equal(interpretLocalRequest(compound).intent, "unresolved");
+  assert.deepEqual(interpretLocalRequest(compound).actions, [],
+    "Neither a partial deletion nor a malformed habit create may execute offline.");
+  assert.equal(route(compound).route, "online");
+  assert.equal(localCommandRoute(compound, null, { onlineEnabled: false }).route, "clarify");
 });
 
 test("fully resolved multi-task metadata updates stay offline while unsupported compounds route away", () => {

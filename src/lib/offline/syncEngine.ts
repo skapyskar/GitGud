@@ -20,6 +20,9 @@ export type SyncState =
   | "conflict"
   | "error";
 
+export type SyncFailureCode = "NETWORK" | "AUTHENTICATION" | "ACCESS_DENIED" | "TEMPORARY_SERVER" |
+  "SERVER_REJECTED" | "INVALID_RESPONSE" | "LOCAL_STORAGE" | "UNKNOWN";
+
 export interface SyncStatusSnapshot {
   state: SyncState;
   pendingCount: number;
@@ -28,12 +31,31 @@ export interface SyncStatusSnapshot {
   delayedWarning: boolean;
   conflicts: OutboxMutation[];
   lastError: string | null;
+  lastAttemptAt: number | null;
+  lastFailureCode: SyncFailureCode | null;
   applied?: Record<string, unknown>;
 }
 
 const DEFAULT_WARNING_MINUTES = 10;
 const inFlightSyncs = new Map<string, Promise<SyncStatusSnapshot>>();
 const syncRequestedAgain = new Set<string>();
+const SYNC_FAILURE_CODES = new Set<SyncFailureCode>([
+  "NETWORK", "AUTHENTICATION", "ACCESS_DENIED", "TEMPORARY_SERVER", "SERVER_REJECTED",
+  "INVALID_RESPONSE", "LOCAL_STORAGE", "UNKNOWN",
+]);
+
+function classifySyncFailure(error: unknown): SyncFailureCode {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const status = message.match(/HTTP\s+(\d{3})/i)?.[1];
+  if (status === "401") return "AUTHENTICATION";
+  if (status === "403") return "ACCESS_DENIED";
+  if (status === "408" || status === "429" || (status && Number(status) >= 500)) return "TEMPORARY_SERVER";
+  if (status && Number(status) >= 400) return "SERVER_REJECTED";
+  if (/failed to fetch|networkerror|network request failed|load failed|connection (?:refused|reset)|timed? ?out/i.test(message)) return "NETWORK";
+  if (/indexeddb|local transaction|quota|transaction aborted/i.test(message)) return "LOCAL_STORAGE";
+  if (/invalid|malformed|cursor|acknowledg|missing authoritative/i.test(message)) return "INVALID_RESPONSE";
+  return "UNKNOWN";
+}
 
 export function getOfflineWarningMs(): number {
   const mins = Number(process.env.NEXT_PUBLIC_OFFLINE_WARNING_MINUTES ?? DEFAULT_WARNING_MINUTES);
@@ -282,13 +304,17 @@ export function getOfflineSnapshot(userId: string) {
 }
 
 export async function getSyncStatus(userId: string): Promise<SyncStatusSnapshot> {
-  const [outbox, lastSyncAt, offlineSince] = await Promise.all([
+  const [outbox, lastSyncAt, offlineSince, lastAttemptAt, storedFailureCode] = await Promise.all([
     getOutbox(userId),
     getMeta<string>(userId, "lastSyncAt"),
     getMeta<number>(userId, "offlineSince"),
+    getMeta<number>(userId, "lastSyncAttemptAt"),
+    getMeta<string>(userId, "lastSyncFailureCode"),
   ]);
 
   const conflicts = outbox.filter((m) => !!m.conflictServerTask || m.rejected);
+  const lastFailureCode = SYNC_FAILURE_CODES.has(storedFailureCode as SyncFailureCode)
+    ? storedFailureCode as SyncFailureCode : null;
   const online = typeof navigator === "undefined" ? true : navigator.onLine !== false;
   const delayedWarning =
     !online && offlineSince !== null && Date.now() - offlineSince >= getOfflineWarningMs();
@@ -298,6 +324,7 @@ export async function getSyncStatus(userId: string): Promise<SyncStatusSnapshot>
   else if (delayedWarning) state = "delayed_warning";
   else if (!online) state = "offline";
   else if (outbox.length > 0) state = "pending";
+  else if (lastFailureCode) state = "error";
 
   return {
     state,
@@ -307,6 +334,8 @@ export async function getSyncStatus(userId: string): Promise<SyncStatusSnapshot>
     delayedWarning,
     conflicts,
     lastError: outbox.find((m) => m.lastError)?.lastError ?? null,
+    lastAttemptAt: Number.isFinite(lastAttemptAt) ? lastAttemptAt : null,
+    lastFailureCode,
   };
 }
 
@@ -466,6 +495,7 @@ export function synchronizeNow(userId: string, requestFreshAfterCurrent = false)
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         return getSyncStatus(userId);
       }
+      await setMeta(userId, "lastSyncAttemptAt", Date.now()).catch(() => undefined);
 
       const applied: Record<string, unknown> = Object.create(null);
       while (await pushNextBatch(userId, applied)) {
@@ -550,6 +580,7 @@ export function synchronizeNow(userId: string, requestFreshAfterCurrent = false)
         await setMeta(userId, "lastSyncAt", latestServerTime);
         await setMeta(userId, "offlineSince", null);
       }
+      await setMeta(userId, "lastSyncFailureCode", null).catch(() => undefined);
 
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("gitgud:sync-updated"));
@@ -570,7 +601,15 @@ export function synchronizeNow(userId: string, requestFreshAfterCurrent = false)
   const locked = typeof navigator !== "undefined" && navigator.locks
     ? navigator.locks.request("gitgud-sync-" + userId, synchronize)
     : synchronize();
-  const run = Promise.resolve(locked).then(result => result).finally(() => {
+  const run = Promise.resolve(locked).then(result => result, async error => {
+    // Keep diagnostics useful after reload while storing no URL, exception text,
+    // task content, account identity, or credentials in IndexedDB.
+    await Promise.all([
+      setMeta(userId, "lastSyncAttemptAt", Date.now()),
+      setMeta(userId, "lastSyncFailureCode", classifySyncFailure(error)),
+    ]).catch(() => undefined);
+    throw error;
+  }).finally(() => {
     syncRequestedAgain.delete(userId);
     inFlightSyncs.delete(userId);
   });

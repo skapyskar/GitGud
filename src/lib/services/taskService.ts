@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { calendarDateKeyInTimeZone, calendarDaysBetween, dayKey, dayStart, daysBetween, todayAt, todayDayIndex } from "@/lib/dates";
+import { calendarDateKeyInTimeZone, calendarDaysBetween, dayKey, dayLogKey, dayStart, daysBetween, todayAt, todayDayIndex } from "@/lib/dates";
 import {
   coinsForXP,
   computeTaskReward,
@@ -94,6 +94,19 @@ function dateForCalendarKey(key: string): Date {
   return date;
 }
 
+function dayLogDateForCalendarKey(key: string): Date {
+  const match = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new TaskDomainError("Invalid calendar date");
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(0, 0, 0, 0);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    throw new TaskDomainError("Invalid calendar date");
+  }
+  return date;
+}
+
 function weekdayForCalendarKey(key: string): number {
   const [year, month, day] = key.split("-").map(Number);
   const date = new Date(0);
@@ -128,15 +141,17 @@ export function withTaskTransaction<T>(
 
 export function seedTodayLog(userId: string, transaction?: TaskTransaction, targetDate: Date = dayStart()) {
   return withTaskTransaction(userId, async tx => {
-    const date = dayStart(targetDate);
+    const calendarKey = dayLogKey(targetDate);
+    const date = dayLogDateForCalendarKey(calendarKey);
+    const taskDate = dayStart(targetDate);
     const key = { userId_date: { userId, date } };
     if ((await tx.dayLog.findUnique({ where: key }))?.weeklySeeded) return;
     const templates = await tx.task.findMany({ where: { userId, type: "WEEKLY" },
       select: { id: true, tier: true, repeatDays: true, allocatedDuration: true } });
     const skipped = await tx.task.findMany({ where: { userId, type: "DAILY", isSkipped: true,
-      scheduledDate: { gte: date, lt: new Date(date.getTime() + 86_400_000) } }, select: { templateId: true } });
+      scheduledDate: { gte: taskDate, lt: new Date(taskDate.getTime() + 86_400_000) } }, select: { templateId: true } });
     const skippedTemplates = new Set(skipped.map(task => task.templateId));
-    const possibleXP = templates.filter(t => t.repeatDays?.split(",").map(Number).includes(date.getDay()))
+    const possibleXP = templates.filter(t => t.repeatDays?.split(",").map(Number).includes(weekdayForCalendarKey(calendarKey)))
       .filter(t => !skippedTemplates.has(t.id))
       .reduce((total, t) => total + possibleXPForTask(t.tier, !!t.allocatedDuration), 0);
     await tx.dayLog.upsert({ where: key,
@@ -210,14 +225,19 @@ export function createTasksForUser(
   assertValidTimeZone(timeZone);
   const data = inputs.map(input => taskCreationData(userId, input));
   const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
-  const today = timeZone ? dateForCalendarKey(todayKey) : dayStart(now);
+  const today = dateForCalendarKey(todayKey);
   return withTaskTransaction(userId, async tx => {
     if (data.some(task => task.type === "WEEKLY")) await seedTodayLog(userId, tx, today);
     const tasks = data.length === 1 ? [await tx.task.create({ data: data[0] })] : await tx.task.createManyAndReturn({ data });
     const increments = new Map<number, number>();
     for (const task of data) {
-      const dueToday = task.type === "WEEKLY" && task.repeatDays?.split(",").includes(String(today.getDay()));
-      const date = task.type === "DAILY" && task.scheduledDate ? dayStart(task.scheduledDate) : dueToday ? today : null;
+      const dueToday = task.type === "WEEKLY" && task.repeatDays?.split(",").includes(String(weekdayForCalendarKey(todayKey)));
+      const scheduledKey = task.scheduledDate
+        ? (timeZone ? calendarDateKeyInTimeZone(task.scheduledDate, timeZone) : dayLogKey(dayStart(task.scheduledDate)))
+        : null;
+      const date = task.type === "DAILY" && scheduledKey
+        ? dayLogDateForCalendarKey(scheduledKey)
+        : dueToday ? dayLogDateForCalendarKey(todayKey) : null;
       if (!date) continue;
       const key = date.getTime();
       increments.set(key, (increments.get(key) ?? 0) + possibleXPForTask(task.tier, !!task.allocatedDuration));
@@ -235,16 +255,21 @@ export function createTasksForUser(
 }
 
 async function possibleXPDate(tx: TaskTransaction, task: Task, timeZone?: string, now: Date = new Date()): Promise<Date | null> {
-  if (task.type === "DAILY" && task.scheduledDate) return dayStart(task.scheduledDate);
   const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
-  const weekday = timeZone ? weekdayForCalendarKey(todayKey) : now.getDay();
+  const weekday = weekdayForCalendarKey(todayKey);
+  if (task.type === "DAILY" && task.scheduledDate) {
+    const scheduledKey = timeZone
+      ? calendarDateKeyInTimeZone(task.scheduledDate, timeZone)
+      : dayLogKey(dayStart(task.scheduledDate));
+    return dayLogDateForCalendarKey(scheduledKey);
+  }
   if (task.type !== "WEEKLY" || !task.repeatDays?.split(",").map(Number).includes(weekday)) return null;
   const today = dateForCalendarKey(todayKey);
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const instance = await tx.task.findFirst({ where: { userId: task.userId, templateId: task.id,
     scheduledDate: { gte: today, lt: tomorrow } }, select: { id: true } });
-  return instance ? null : today;
+  return instance ? null : dayLogDateForCalendarKey(todayKey);
 }
 
 async function adjustPossibleXP(tx: TaskTransaction, userId: string, date: Date, delta: number) {
@@ -371,7 +396,8 @@ async function reverseTaskRewards(tx: TaskTransaction, task: Task, count: number
   async function debit(day: Date, xp: number, coins: number, tier: TaskTier, finished: boolean) {
     xpRemoved += xp;
     coinsRemoved += coins;
-    const key = { userId_date: { userId: task.userId, date: day } };
+    const dayLogDate = dayLogDateForCalendarKey(dayLogKey(dayStart(day)));
+    const key = { userId_date: { userId: task.userId, date: dayLogDate } };
     const log = await tx.dayLog.findUnique({ where: key });
     if (log) await tx.dayLog.update({ where: key, data: {
       totalXP: Math.max(0, log.totalXP - xp),
@@ -425,14 +451,18 @@ export async function deleteTaskForUser(
     }
 
     const todayKey = timeZone ? calendarDateKeyInTimeZone(now, timeZone) : dayKey(now);
-    const today = timeZone ? dateForCalendarKey(todayKey) : dayStart(now);
+    const today = dateForCalendarKey(todayKey);
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
+    const todayLogDate = dayLogDateForCalendarKey(todayKey);
     const possible = possibleXPForTask(task.tier, !!task.allocatedDuration);
 
     // Removing a pending DAILY task removes its potential XP from that day.
     if (task.type === "DAILY" && !task.isCompleted && task.scheduledDate) {
-      const logDate = dayStart(new Date(task.scheduledDate));
+      const scheduledKey = timeZone
+        ? calendarDateKeyInTimeZone(task.scheduledDate, timeZone)
+        : dayLogKey(dayStart(new Date(task.scheduledDate)));
+      const logDate = dayLogDateForCalendarKey(scheduledKey);
       const log = await tx.dayLog.findUnique({
         where: { userId_date: { userId, date: logDate } },
       });
@@ -458,11 +488,11 @@ export async function deleteTaskForUser(
         });
         if (!instanceToday) {
           const log = await tx.dayLog.findUnique({
-            where: { userId_date: { userId, date: today } },
+            where: { userId_date: { userId, date: todayLogDate } },
           });
           if (log) {
             await tx.dayLog.update({
-              where: { userId_date: { userId, date: today } },
+              where: { userId_date: { userId, date: todayLogDate } },
               data: { possibleXP: Math.max(0, log.possibleXP - possible) },
             });
           }
@@ -499,6 +529,7 @@ export async function completeTaskForUser(
     const now = opts.now ?? new Date();
     const todayKey = opts.timeZone ? calendarDateKeyInTimeZone(now, opts.timeZone) : dayKey(now);
     const today = dateForCalendarKey(todayKey);
+    const todayLogDate = dayLogDateForCalendarKey(todayKey);
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
 
@@ -537,7 +568,7 @@ export async function completeTaskForUser(
 
     if (isWeekly) await seedTodayLog(userId, tx, today);
     const todayLog = await tx.dayLog.findUnique({
-      where: { userId_date: { userId, date: today } },
+      where: { userId_date: { userId, date: todayLogDate } },
     });
     const tier = source.tier;
     const tierCountToday =
@@ -629,7 +660,7 @@ export async function completeTaskForUser(
     });
 
     await tx.dayLog.upsert({
-      where: { userId_date: { userId, date: today } },
+      where: { userId_date: { userId, date: todayLogDate } },
       update: {
         totalXP: { increment: reward.totalXP },
         tasksDone: { increment: isFullyCompleted ? 1 : 0 },
@@ -639,7 +670,7 @@ export async function completeTaskForUser(
       },
       create: {
         userId,
-        date: today,
+        date: todayLogDate,
         totalXP: reward.totalXP,
         tasksDone: isFullyCompleted ? 1 : 0,
         possibleXP: possibleXPForTask(tier, !!source.allocatedDuration),
@@ -711,7 +742,8 @@ export async function setHabitOccurrenceSkippedForUser(
     if (!skipped && occurrence?.isCompleted) throw new TaskDomainError("This occurrence is already completed.");
     if (occurrence?.isSkipped === skipped) return { success: true, task: occurrence, alreadyApplied: true };
     const isToday = occurrenceKey === todayKey;
-    const logKey = { userId_date: { userId, date: occurrenceDay } };
+    const occurrenceLogDate = dayLogDateForCalendarKey(occurrenceKey);
+    const logKey = { userId_date: { userId, date: occurrenceLogDate } };
     if (skipped && isToday) await seedTodayLog(userId, tx, occurrenceDay);
     const dayLog = isToday ? null : await tx.dayLog.findUnique({ where: logKey, select: { weeklySeeded: true } });
     const savedTask = occurrence
@@ -725,7 +757,7 @@ export async function setHabitOccurrenceSkippedForUser(
           isSkipped: skipped, version: 1,
         } });
     if (isToday || dayLog?.weeklySeeded) {
-      await adjustPossibleXP(tx, userId, occurrenceDay,
+      await adjustPossibleXP(tx, userId, occurrenceLogDate,
         (skipped ? -1 : 1) * possibleXPForTask(template.tier, !!template.allocatedDuration));
     }
     return { success: true, task: savedTask, alreadyApplied: false };

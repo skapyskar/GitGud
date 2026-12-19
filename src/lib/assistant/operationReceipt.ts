@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { APPROVAL_RECEIPT_FIELDS } from "./approvalPresentation";
 
 // These tools write an AssistantActionLog in the same transaction as their domain change.
 // Proposal records remain excluded until their approved change has actually committed.
@@ -6,8 +7,7 @@ export const CONFIRMED_ASSISTANT_ACTION_TOOLS = [
   "create_task", "complete_task", "set_habit_occurrence", "create_reminder", "approved", "approved_timetable",
 ] as const;
 
-const RECEIPT_FIELDS = ["title", "description", "venue", "type", "tier", "category", "plannedDate",
-  "plannedStartTime", "plannedEndTime", "scheduledDate", "deadline", "allocatedDuration", "repeatDays", "isCompleted"] as const;
+const RECEIPT_FIELDS = APPROVAL_RECEIPT_FIELDS;
 
 export function approvedChangeReceipt(args: unknown) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];

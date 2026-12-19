@@ -7,14 +7,35 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Explicit local model directory; public release requires separate license review.
+def novaSherpaDir = project.findProperty('novaSherpaDir')
+def novaSherpaEnabled = novaSherpaDir != null
+// Local release-candidate packaging only; does not sign or publish anything.
+def novaSherpaRelease = project.findProperty('novaSherpaRelease') == 'true'
+if (novaSherpaRelease && !novaSherpaEnabled) throw new GradleException('Sherpa release candidate requires novaSherpaDir')
+if (novaSherpaEnabled) {
+    novaSherpaDir = file(novaSherpaDir)
+    if (!new File(novaSherpaDir, 'sherpa-onnx-2.0.2.aar').isFile() ||
+        !new File(novaSherpaDir, 'gitgud-assets-v2/nova-kws/keywords-kivo-balanced.txt').isFile()) {
+        throw new GradleException('Sherpa profiles not prepared; run scripts/prepare-wake-assets.py.')
+    }
+    ['kivo', 'zuno', 'nova'].each { phrase ->
+        ['balanced', 'high', 'conservative'].each { sensitivity ->
+            if (!new File(novaSherpaDir, "gitgud-assets-v2/nova-kws/keywords-${phrase}-${sensitivity}.txt").isFile()) {
+                throw new GradleException('Missing wake profile assets')
+            }
+        }
+    }
+}
+
 android {
     namespace = "com.gitgud.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.gitgud.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 7
-        versionName "1.2.4"
+        versionCode 9
+        versionName "3.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         def targetAbi = System.getenv('GITGUD_ANDROID_ABI')
         if (targetAbi) {
@@ -36,14 +57,37 @@ android {
                 versionNameSuffix "-physical-test"
             }
         }
+        remoteTest {
+            initWith debug
+            applicationIdSuffix ".physicalremote"
+            versionNameSuffix "-physical-remote-voice-fix-2"
+            debuggable true
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (novaSherpaRelease) proguardFiles 'proguard-sherpa.pro'
         }
+    }
+    sourceSets {
+        debug.java.srcDir 'src/voskOnly/java'
+        release.java.srcDir(novaSherpaRelease ? 'src/sherpa/java' : 'src/voskOnly/java')
+        if (novaSherpaRelease) release.assets.srcDir new File(novaSherpaDir, 'gitgud-assets-v2')
+        remoteTest.java.srcDir(novaSherpaEnabled ? 'src/sherpa/java' : 'src/voskOnly/java')
+        if (novaSherpaEnabled) remoteTest.assets.srcDir new File(novaSherpaDir, 'gitgud-assets-v2')
     }
 }
 
 dependencies {
+    if (novaSherpaEnabled) {
+        remoteTestImplementation files(new File(novaSherpaDir, 'sherpa-onnx-2.0.2.aar'))
+        remoteTestImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21'
+    }
+    if (novaSherpaRelease) {
+        releaseImplementation files(new File(novaSherpaDir, 'sherpa-onnx-2.0.2.aar'))
+        releaseImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21'
+    }
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

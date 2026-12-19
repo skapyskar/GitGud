@@ -118,8 +118,14 @@ export function compareHabitSchedule(
   return order(a) - order(b) || time(a).localeCompare(time(b));
 }
 
-/** Recover the business date for a PostgreSQL DATE stored from a server-local midnight. */
+/** Recover a calendar key from either a date-only UTC value or a server-local midnight. */
 export function dayLogKey(date: Date): string {
+  // Prisma maps PostgreSQL DATE values to UTC midnight. Values passed from task
+  // calendar dates may instead be local midnight; keep both representations
+  // stable so logs are not shifted across a timezone boundary.
+  if (date.getUTCHours() === 0 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0) {
+    return date.toISOString().slice(0, 10);
+  }
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   const day = date.getUTCDate();

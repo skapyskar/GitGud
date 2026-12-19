@@ -205,11 +205,28 @@ try {
     "Search is read-only before the conversational follow-up.");
   contextReply = await askOffline(SKAR_CONTEXT_COMPLETE_REQUEST);
   assert.match(contextReply, /complete|saved/i);
+  const contextCompletionRequestId = requestId;
   if (fixture.trace.contextFollowupMatched) {
     assert.equal(fixture.trace.contextFollowupRequests, 2,
       "A still-missing local task uses one provider search and one receipt-grounded completion proposal.");
     assert.equal(fixture.trace.contextTaskId, providerOnlyTask.id,
       "Online completion uses the ID returned by the authenticated search tool, not a fabricated identifier.");
+    const contextWorkflow = await db.assistantWorkflow.findUniqueOrThrow({
+      where: { userId_requestId: { userId: user.id, requestId: contextCompletionRequestId } },
+      include: { steps: true },
+    });
+    const boundPlanEvent = await db.assistantWorkflowEvent.findFirstOrThrow({
+      where: { workflowId: contextWorkflow.id, code: "workflow_plan_validated" },
+      orderBy: { createdAt: "desc" },
+    });
+    const boundPlan = boundPlanEvent.detailsJson.plan;
+    assert.ok(contextWorkflow.steps.some(item => item.capabilityId === "tasks.search"),
+      "The initial read-only resolution remains in the workflow step ledger.");
+    assert.ok(contextWorkflow.steps.some(item => item.capabilityId === "tasks.complete"),
+      "The resolved completion is recorded as its own workflow step.");
+    assert.ok(boundPlan.steps.some(item => item.capabilityId === "tasks.complete"));
+    assert.ok(!boundPlan.steps.some(item => item.capabilityId === "tasks.search"),
+      "The final immutable plan binds the action without treating the preceding read-only round as a conflicting plan.");
   } else {
     assert.equal(fixture.trace.contextFollowupRequests, 0,
       "If incremental sync refreshed the local cache first, the complete follow-up remains on the deterministic offline path.");
@@ -289,6 +306,16 @@ try {
   assert.equal(assistantChatPosts, postsBeforeSyntheticRead,
     "A fully understood simple task-list read stays on the local path without a provider request.");
   browserControlChecks.push("synthetic final speech transcript → visible user message and local task-list reply; no provider call");
+  const postsBeforeTaskSummary = assistantChatPosts;
+  const taskSummary = await askOffline("How many open teams I have and give their titles only");
+  const expectedOpenTasks = await db.task.findMany({ where: { userId: user.id, isCompleted: false, isSkipped: false }, select: { title: true } });
+  assert.ok(taskSummary.startsWith(`Found ${expectedOpenTasks.length} open ${expectedOpenTasks.length === 1 ? "task" : "tasks"}.`),
+    "The read-only count is grounded in the disposable account's persisted task state.");
+  for (const task of expectedOpenTasks) assert.ok(taskSummary.includes(task.title), `The titles-only list includes persisted task: ${task.title}`);
+  assert.doesNotMatch(taskSummary, /Tier [SABC]|· Backlog|· Habit/,
+    "The explicit titles-only request does not leak extra task fields.");
+  assert.equal(assistantChatPosts, postsBeforeTaskSummary, "The task summary is deterministic and available with online AI disabled.");
+  browserControlChecks.push("speech-transcribed task count and titles-only query; local account snapshot, no provider call");
   await page.evaluate(() => { delete window.SpeechRecognition; });
 
   // This simple command is deliberately handled offline by the local device path.
@@ -390,9 +417,12 @@ try {
   assert.equal(completedTask?.isCompleted, true, "The local chat action is reflected in the isolated server task state.");
   browserControlChecks.push("local task completion and latest-turn follow-up; PostgreSQL state verified");
 
-  const fuzzyRequestReply = await askOffline("Mark my software engineering task done");
+  const postsBeforeFuzzyRequest = assistantChatPosts;
+  const fuzzyRequestReply = await askOffline("Mak my software engineering task done");
   assert.match(fuzzyRequestReply, /Did you mean “Software Engineering Lab”\?/,
-    "A natural-language description retrieves a safe task choice instead of requiring the exact title.");
+    "A speech-typo action verb and natural-language description retrieve a safe task choice instead of requiring the exact title.");
+  assert.equal(assistantChatPosts, postsBeforeFuzzyRequest,
+    "The corrected local action is resolved safely without requiring online AI.");
   assert.equal((await db.task.findFirstOrThrow({ where: { userId: user.id, title: fuzzyTitle }, select: { isCompleted: true } })).isCompleted,
     false, "The fuzzy match remains a proposal until the user chooses it.");
   const beforeChoice = await page.locator(".field-assistant-messages .mobile-chat-reply").count();
@@ -409,7 +439,7 @@ try {
     await delay(250);
   }
   assert.equal(fuzzyCompletion?.isCompleted, true, "Only the explicitly selected fuzzy match is completed and persisted.");
-  browserControlChecks.push("natural task reference clarification and selected completion; PostgreSQL state verified");
+  browserControlChecks.push("speech-typo task action clarification and explicit selection; PostgreSQL state verified");
 
   const metadataResponsePromise = page.waitForResponse(item => item.url().endsWith("/api/assistant/chat") && item.request().method() === "POST" &&
     item.request().postDataJSON()?.message === SKAR_METADATA_REQUEST, { timeout: 60_000 });

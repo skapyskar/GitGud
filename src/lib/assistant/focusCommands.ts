@@ -37,17 +37,25 @@ export function boundedFocusAdjustment(remainingSeconds: number, durationSeconds
 export function dispatchFocusCommand(command: FocusCommand, linkedTask?: { id: string; title: string }, clearTask = false): FocusCommandResult {
   if (typeof window === "undefined") return { success: false, message: "Focus controls are unavailable here." };
   if (command.kind === "start") {
-    const detail: { minutes: number; taskId?: string | null; taskTitle?: string | null; handled: boolean; state?: FocusDeviceSnapshot } = {
+    const detail: { minutes: number; taskId?: string | null; taskTitle?: string | null; handled: boolean; state?: FocusDeviceSnapshot; blockedBy?: "running" | "paused" | "invalid-duration" } = {
       minutes: command.minutes,
       ...(linkedTask ? { taskId: linkedTask.id, taskTitle: linkedTask.title } : {}),
       ...(clearTask && !linkedTask ? { taskId: null, taskTitle: null } : {}),
       handled: false,
     };
     window.dispatchEvent(new CustomEvent("gitgud:start-focus", { detail }));
+    if (detail.blockedBy) {
+      const message = detail.blockedBy === "paused"
+        ? "A focus timer is paused. Say ‘resume focus’ to continue it or ‘stop the focus timer’ before starting a new one."
+        : detail.blockedBy === "running"
+          ? "A focus timer is already running. Say ‘how much time is left on my focus timer?’ or stop it before starting a new one."
+          : "Choose a focus duration from 1 to 180 minutes.";
+      return { success: false, message };
+    }
     return detail.handled && detail.state
       ? { success: detail.state.state === "running", state: detail.state,
           message: detail.state.state === "running" ? `Started a ${command.minutes}-minute focus session${detail.state.taskTitle ? ` on ${detail.state.taskTitle}` : ""}.` : "Focus did not enter the running state." }
-      : { success: false, message: "A Focus timer handler is unavailable or another session is active." };
+      : { success: false, message: "The device did not acknowledge starting the Focus timer. Check the Focus tab; no new session was confirmed." };
   }
   if (command.kind === "status") {
     const detail: { handled: boolean; state?: FocusDeviceSnapshot["state"]; remainingSeconds?: number; durationSeconds?: number; taskId?: string | null; taskTitle?: string | null; snapshot?: FocusDeviceSnapshot } = { handled: false };
@@ -88,7 +96,10 @@ export function dispatchFocusCommand(command: FocusCommand, linkedTask?: { id: s
 }
 
 export function parseFocusCommand(command: string): FocusCommand | null {
-  const value = command.trim().toLowerCase().replace(/[.!?]+$/, "");
+  const value = command.trim().toLowerCase().replace(/[.!?]+$/, "")
+    .replace(/^(?:i want you to|can you|could you|would you)\s+/, "")
+    .replace(/^(start|begin)\s+(?:the|my)\s+/, "$1 ")
+    .replace(/\s+(?:inside|in)\s+(?:the\s+)?(?:(?:gitgud|get good|git gud)\s+)?app$/, "");
   if (/^(?:how much time (?:is )?(?:left|remaining)|how long (?:is )?(?:left|remaining)|time (?:left|remaining))(?: on| in| for)? (?:my )?(?:focus|focus timer|focus session)$/.test(value)) {
     return { kind: "status" };
   }
@@ -101,7 +112,7 @@ export function parseFocusCommand(command: string): FocusCommand | null {
     return minutes >= 1 && minutes <= 180 && taskQuery.trim() ? { kind: "start", minutes, taskQuery: taskQuery.trim() } : null;
   }
   const start = value.match(/^(?:(?:let['’]s |please )?start(?: a)? |begin(?: a)? )(?:(\d{1,3})[- ]minutes?[- ])?focus(?: session| timer)?$/) ??
-    value.match(/^(?:(?:let['’]s |please )?start (?:a )?|begin (?:a )?)?focus(?: session| timer)? for (\d{1,3}) minutes?$/) ??
+    value.match(/^(?:(?:let['’]s |please )?start (?:a )?|begin (?:a )?)?focus(?: session| timer)? (?:for|of) (\d{1,3}) minutes?$/) ??
     value.match(/^let['’]s focus for (\d{1,3}) minutes?$/);
   if (start) {
     const minutes = Number(start[1] ?? 25);

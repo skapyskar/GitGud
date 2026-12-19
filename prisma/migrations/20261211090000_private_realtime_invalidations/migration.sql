@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Ordered, account-scoped shared-data journal. Realtime Broadcast is an
 -- optimization; clients still catch up through authenticated sync/pull.
 CREATE TABLE "SyncChangeClock" (
@@ -326,3 +328,46 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+-- Server-owned objects: do not inherit Supabase client API grants.
+ALTER TABLE public."SyncChangeClock" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public."SyncChangeClock" FROM PUBLIC;
+ALTER TABLE public."SyncChange" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public."SyncChange" FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.gitgud_record_account_sync_change(text, text, text, text, bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.gitgud_record_user_sync_change() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.gitgud_record_related_user_sync_change() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.gitgud_record_fam_sync_change() FROM PUBLIC;
+DO $$
+DECLARE client_role text;
+BEGIN
+  FOR client_role IN SELECT rolname::text FROM pg_roles WHERE rolname IN ('anon', 'authenticated') LOOP
+    EXECUTE format('REVOKE ALL ON TABLE public."SyncChangeClock" FROM %I', client_role);
+    IF has_table_privilege(client_role, 'public."SyncChangeClock"', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+      RAISE EXCEPTION 'Unexpected inherited client grant on SyncChangeClock';
+    END IF;
+    EXECUTE format('REVOKE ALL ON TABLE public."SyncChange" FROM %I', client_role);
+    IF has_table_privilege(client_role, 'public."SyncChange"', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+      RAISE EXCEPTION 'Unexpected inherited client grant on SyncChange';
+    END IF;
+    EXECUTE format('REVOKE ALL ON FUNCTION public.gitgud_record_account_sync_change(text, text, text, text, bigint) FROM %I', client_role);
+    IF has_function_privilege(client_role, 'public.gitgud_record_account_sync_change(text, text, text, text, bigint)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Unexpected inherited client function grant';
+    END IF;
+    EXECUTE format('REVOKE ALL ON FUNCTION public.gitgud_record_user_sync_change() FROM %I', client_role);
+    IF has_function_privilege(client_role, 'public.gitgud_record_user_sync_change()', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Unexpected inherited client function grant';
+    END IF;
+    EXECUTE format('REVOKE ALL ON FUNCTION public.gitgud_record_related_user_sync_change() FROM %I', client_role);
+    IF has_function_privilege(client_role, 'public.gitgud_record_related_user_sync_change()', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Unexpected inherited client function grant';
+    END IF;
+    EXECUTE format('REVOKE ALL ON FUNCTION public.gitgud_record_fam_sync_change() FROM %I', client_role);
+    IF has_function_privilege(client_role, 'public.gitgud_record_fam_sync_change()', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Unexpected inherited client function grant';
+    END IF;
+  END LOOP;
+END;
+$$;
+
+COMMIT;

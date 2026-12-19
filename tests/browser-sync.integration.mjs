@@ -52,21 +52,28 @@ try {
   const { userId } = await login.json();
   const verifier = randomBytes(32).toString("base64url");
   const headers = { "X-GitGud-Account": userId };
-  const sessionSync = await web.request.patch("/api/assistant/sessions", { headers, data: { enabled: true } });
-  assert.deepEqual(await sessionSync.json(), { enabled: true, deletedRemoteChats: false });
+  const beforeConsent = await (await web.request.get("/api/assistant/sessions", { headers })).json();
+  const sessionSync = await web.request.patch("/api/assistant/sessions", { headers, data: { enabled: true, consentVersion: beforeConsent.consentVersion } });
+  assert.equal(sessionSync.status(), 200);
+  const consent = await sessionSync.json();
+  assert.equal(consent.enabled, true);
+  assert.equal(consent.deletedRemoteChats, false);
+  const consentVersion = consent.consentVersion;
   const savedSessionId = randomUUID();
   const firstSessionTime = Date.now();
   const firstSession = { id: savedSessionId, starred: false, updatedAt: new Date(firstSessionTime).toISOString(),
     messages: [{ role: "user", text: "Remember my current plan" }] };
-  assert.equal((await web.request.put("/api/assistant/sessions", { headers, data: { sessions: [firstSession] } })).status(), 200);
+  assert.equal((await web.request.put("/api/assistant/sessions", { headers, data: { sessions: [firstSession], baseRevisions: {}, consentVersion } })).status(), 200);
   const phoneSession = await phone.request.get("/api/assistant/sessions", { headers });
   assert.equal(phoneSession.status(), 200);
-  assert.equal((await phoneSession.json()).sessions[0].messages[0].text, "Remember my current plan");
+  const phoneSnapshot = await phoneSession.json();
+  assert.equal(phoneSnapshot.sessions[0].messages[0].text, "Remember my current plan");
   const phoneUpdatedSession = { ...firstSession, updatedAt: new Date(firstSessionTime + 1000).toISOString(),
     messages: [...firstSession.messages, { role: "assistant", text: "I have it in this synced chat." }] };
-  assert.equal((await phone.request.put("/api/assistant/sessions", { headers, data: { sessions: [phoneUpdatedSession] } })).status(), 200);
+  assert.equal((await phone.request.put("/api/assistant/sessions", { headers, data: { sessions: [phoneUpdatedSession], baseRevisions: phoneSnapshot.revisions, consentVersion } })).status(), 200);
   const webSession = await web.request.get("/api/assistant/sessions", { headers });
-  assert.equal((await webSession.json()).sessions[0].messages.at(-1).text, "I have it in this synced chat.");
+  const webSnapshot = await webSession.json();
+  assert.equal(webSnapshot.sessions[0].messages.at(-1).text, "I have it in this synced chat.");
   const sessionJournal = await pool.query('SELECT count(*)::int AS count FROM "SyncChange" WHERE "userId"=$1 AND "entityType"=\'AssistantSession\' AND "entityId"=$2',
     [userId, savedSessionId]);
   assert.ok(sessionJournal.rows[0].count >= 2, "cross-device assistant session writes must enter the shared journal");
@@ -351,7 +358,7 @@ try {
     await assistant.getByText("I have it in this synced chat.", { exact: true }).waitFor();
     const remoteUiSession = { ...phoneUpdatedSession, updatedAt: new Date(Date.now() + 5000).toISOString(),
       messages: [...phoneUpdatedSession.messages, { role: "assistant", text: "This arrived from another device." }] };
-    assert.equal((await phone.request.put("/api/assistant/sessions", { headers, data: { sessions: [remoteUiSession] } })).status(), 200);
+    assert.equal((await phone.request.put("/api/assistant/sessions", { headers, data: { sessions: [remoteUiSession], baseRevisions: webSnapshot.revisions, consentVersion } })).status(), 200);
     await assistant.evaluate(() => window.dispatchEvent(new CustomEvent("gitgud:shared-state-invalidated", {
       detail: { kinds: ["AssistantSession"] },
     })));

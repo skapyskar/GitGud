@@ -40,6 +40,20 @@ function dueTime(value: unknown) {
 
 const reviewSync = "The change needs attention. Open the sync indicator to review it.";
 
+function syncFailureExplanation(code: string | null) {
+  switch (code) {
+    case "NETWORK": return "GitGud could not reach the server.";
+    case "AUTHENTICATION": return "Your sign-in may need to be refreshed.";
+    case "ACCESS_DENIED": return "The server denied this account’s sync request.";
+    case "TEMPORARY_SERVER": return "The server is temporarily unavailable.";
+    case "SERVER_REJECTED": return "The server rejected the sync request.";
+    case "INVALID_RESPONSE": return "The server returned invalid sync data.";
+    case "LOCAL_STORAGE": return "This device could not read or write its offline sync data.";
+    case "UNKNOWN": return "GitGud could not determine why sync failed.";
+    default: return null;
+  }
+}
+
 function referencesFor(userId: string, tasks: TaskRecord[]): LocalReferences {
   return { userId, expiresAt: Date.now() + 5 * 60_000,
     results: tasks.slice(0, 8).map(task => ({ taskId: task.id, title: task.title, version: task.version })) };
@@ -75,6 +89,7 @@ export function referencesFromTaskSearchResults(userId: string, toolResults: unk
 
 export async function runLocalTaskCommand(userId: string, command: LocalCommand, selectedId?: string, choice?: TaskChoice,
   references?: LocalReferences): Promise<Reply> {
+  if (command.kind === "clarifyInventory") return { text: command.prompt };
   if (command.kind === "greet") return { text: "Hey! Want to see what’s on your plate today?",
     offer: { label: "Show tasks for today", command: { kind: "list", list: "today" } } };
   if (command.kind === "thanks") return { text: "Anytime. I’m here if you want to tackle the next thing." };
@@ -93,6 +108,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   if (command.kind === "syncStatus") {
     const [status, outbox] = await Promise.all([getSyncStatus(userId), getOutbox(userId)]);
     const text = formatPendingSyncSummary(outbox, tasks);
+    const failure = syncFailureExplanation(status.lastFailureCode);
+    if (failure) return { text: `${outbox.length ? text : "There are no queued task changes."} ${failure} Tap the sync indicator to retry.` };
     return { text: outbox.length === 0 && status.state !== "synced" ?
       `There are no queued task changes. Sync status: ${status.state.replaceAll("_", " ")}.` : text };
   }
@@ -167,11 +184,13 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   if (command.kind === "search") {
     const result = searchOfflineTasks(tasks, command.query, command.list, {
       status: command.status, tier: command.tier, category: command.category, sortBy: command.sortBy, referenceDate: now,
+      limit: command.titlesOnly ? 50 : undefined,
     });
     if (!result.total) return { text: command.query ?
       `I couldn't find an open task matching “${command.query}” in ${command.list === "all" ? "your tasks" : `your ${command.list}`}.` :
       `No tasks match those filters in ${command.list === "all" ? "your tasks" : `your ${command.list}`}.` };
     const rows = result.matches.map(task => {
+      if (command.titlesOnly) return `• ${task.title}`;
       const details = [task.type === "BACKLOG" ? "Backlog" : task.type === "WEEKLY" ? "Habit" : null,
         typeof task.tier === "string" ? `Tier ${task.tier}` : null,
         typeof task.venue === "string" && task.venue.trim() ? task.venue.trim() : null].filter(Boolean);
@@ -180,7 +199,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (result.total > rows.length) rows.push(`Plus ${result.total - rows.length} more. Narrow your search to see fewer matches.`);
     const statusLabel = command.status === "completed" ? "completed" : command.status === "all" ? "total" : "open";
     return { text: [`Found ${result.total} ${statusLabel} ${result.total === 1 ? "task" : "tasks"}${command.sortBy ? `, sorted by ${command.sortBy}` : ""}.`, ...rows].join("\n"),
-      taskIds: result.matches.flatMap(task => typeof task.id === "string" ? [task.id] : []),
+      taskIds: result.matches.flatMap(task => typeof task.id === "string" ? [task.id] : []).slice(0, 20),
       references: referencesFor(userId, result.matches) };
   }
   if (command.kind === "create") {

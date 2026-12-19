@@ -15,6 +15,12 @@ public final class WakeRecoveryPolicyTest {
         assertEquals(4000L, WakeRecoveryPolicy.delayMillis(3));
     }
 
+    @Test public void automaticServiceRestartIsBoundedUntilListeningIsStable() {
+        assertTrue(WakeRecoveryPolicy.shouldRearmAfterServiceStop(0));
+        assertTrue(WakeRecoveryPolicy.shouldRearmAfterServiceStop(2));
+        assertFalse(WakeRecoveryPolicy.shouldRearmAfterServiceStop(3));
+    }
+
     @Test public void destroyedActiveServiceNeverLeavesAStaleBusyState() {
         assertTrue(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("starting"));
         assertTrue(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("preparing"));
@@ -25,11 +31,20 @@ public final class WakeRecoveryPolicyTest {
         assertFalse(WakeRecoveryPolicy.shouldMarkUnexpectedServiceStop("unavailable"));
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void rejectsInvalidRetryNumber() {
-        WakeRecoveryPolicy.delayMillis(0);
+    @Test public void restartIsSingleFlightAndRespectsOwnership() {
+        assertTrue(WakeRecoveryPolicy.shouldStart("off", true, true, false, false));
+        assertTrue(WakeRecoveryPolicy.shouldStart("handoff", true, true, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("starting", true, true, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("preparing", true, true, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("listening", true, true, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("reconnecting", true, true, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("handoff", true, true, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldStart("unavailable", false, true, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("unavailable", true, false, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldStart("off", true, true, true, false));
+        assertTrue(WakeRecoveryPolicy.shouldStart("unavailable", true, true, false, false));
     }
-}
+
     @Test public void commandMicrophoneWaitsForWakeServiceAcrossQueuedStartAndActiveStates() {
         assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("starting"));
         assertTrue(WakeRecoveryPolicy.requiresMicrophoneHandoff("preparing"));
@@ -39,3 +54,9 @@ public final class WakeRecoveryPolicyTest {
         assertFalse(WakeRecoveryPolicy.requiresMicrophoneHandoff("off"));
         assertFalse(WakeRecoveryPolicy.requiresMicrophoneHandoff("unavailable"));
     }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsInvalidRetryNumber() {
+        WakeRecoveryPolicy.delayMillis(0);
+    }
+}

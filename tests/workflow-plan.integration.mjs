@@ -104,6 +104,64 @@ try {
       "Production provider dispatch persisted its direct task action through the shared plan executor.");
   } finally { globalThis.fetch = realFetch; }
 
+  const duplicateHabitTitle = `skar-duplicate-habit-${randomUUID().slice(0, 8)}`;
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: null, tool_calls: [
+    { id: "weekly-copy", type: "function", function: { name: "create_task", arguments: JSON.stringify({ title: duplicateHabitTitle, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6" }) } },
+    { id: "daily-copy", type: "function", function: { name: "create_task", arguments: JSON.stringify({ title: ` ${duplicateHabitTitle.toUpperCase()} `, type: "DAILY" }) } },
+  ] } }] });
+  try {
+    const duplicateResponse = await runAssistantTurn(user.id, `Create a daily habit named ${duplicateHabitTitle} across all seven days.`,
+      { screen: "assistant", timeZone: "UTC", activeDate: new Date().toISOString(), contextDomains: ["tasks"] }, [],
+      { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, randomUUID());
+    assert.equal(duplicateResponse.issue, "invalid-action-plan");
+    assert.equal(await db.task.count({ where: { userId: user.id, title: { equals: duplicateHabitTitle, mode: "insensitive" } } }), 0,
+      "Whole-batch validation must stop duplicate/conflicting task creates before either writes.");
+  } finally { globalThis.fetch = realFetch; }
+
+  const oldHabitTitle = `skar-old-tea-${randomUUID().slice(0, 7)}`;
+  const newHabitTitle = `skar-new-tea-${randomUUID().slice(0, 7)}`;
+  const oldHabit = await createTaskForUser(user.id, { title: oldHabitTitle, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6", tier: "C" });
+  const requestId = randomUUID();
+  const turn = await db.assistantWorkflow.create({ data: { userId: user.id, requestId,
+    inputFingerprint: "synthetic-workflow-input", status: "EXECUTING" } });
+  await db.assistantWorkflowEvent.create({ data: { workflowId: turn.id, state: "EXECUTING", code: "provider_turn_started" } });
+  const previousFetch = globalThis.fetch;
+  const calls = [
+    { id: "search-old", type: "function", function: { name: "search_tasks", arguments: JSON.stringify({ query: oldHabitTitle, list: "habits", status: "open" }) } },
+    { id: "create-new", type: "function", function: { name: "create_task", arguments: JSON.stringify({ title: newHabitTitle, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6", tier: "A",
+      plannedStartTime: "2026-12-21T19:00:00+05:30", plannedEndTime: "2026-12-21T20:00:00+05:30" }) } },
+    { id: "delete-old", type: "function", function: { name: "delete_task", arguments: JSON.stringify({ taskId: oldHabit.id }) } },
+  ];
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: null, tool_calls: calls } }] });
+  try {
+    const { runAssistantTurn } = await jiti.import("../src/lib/assistant/provider.ts");
+    const { approveChanges } = await jiti.import("../src/lib/assistant/approval.ts");
+    const { resumeApprovedAssistantWorkflow } = await jiti.import("../src/lib/assistant/workflowResume.ts");
+    const { transitionAssistantWorkflow } = await jiti.import("../src/lib/assistant/workflow.ts");
+    const response = await runAssistantTurn(user.id, `Delete the existing habit ${oldHabitTitle}; create one new daily habit named ${newHabitTitle} across every day from 7pm to 8pm Asia/Kolkata, tier A, no venue.`,
+      { screen: "assistant", timeZone: "Asia/Kolkata", activeDate: new Date().toISOString() }, [],
+      { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, requestId, [], turn.id);
+    assert.equal(response.issue, undefined);
+    assert.match(response.reply, /ready to review/i);
+    assert.equal(await transitionAssistantWorkflow(user.id, turn.id, "AWAITING_APPROVAL", "test_approval_pending"), true);
+    assert.equal(await db.task.count({ where: { userId: user.id, title: newHabitTitle } }), 0,
+      "The create must remain unexecuted while the delete awaits approval.");
+    const proposal = await db.assistantActionLog.findFirstOrThrow({ where: { userId: user.id, workflowId: turn.id, toolName: "pending_approval" } });
+    const stepStatesBefore = await db.assistantWorkflowStep.findMany({ where: { workflowId: turn.id }, orderBy: { ordinal: "asc" }, select: { capabilityId: true, state: true } });
+    assert.deepEqual(stepStatesBefore.map(step => step.state), ["COMPLETED", "WAITING_APPROVAL"]);
+    await approveChanges(user.id, proposal.id);
+    const continuation = await resumeApprovedAssistantWorkflow(user.id, turn.id);
+    assert.equal(continuation.resumed, true, JSON.stringify(continuation));
+    assert.equal(await db.task.count({ where: { userId: user.id, id: oldHabit.id } }), 0);
+    const replacement = await db.task.findFirstOrThrow({ where: { userId: user.id, title: newHabitTitle } });
+    assert.equal(replacement.type, "WEEKLY");
+    assert.equal(replacement.repeatDays, "0,1,2,3,4,5,6");
+    assert.equal(replacement.tier, "A");
+    assert.equal(replacement.venue, null);
+    assert.equal(replacement.plannedStartTime.toISOString(), "2026-12-21T13:30:00.000Z");
+    assert.equal(replacement.plannedEndTime.toISOString(), "2026-12-21T14:30:00.000Z");
+  } finally { globalThis.fetch = previousFetch; }
+
   const topPriority = await createTaskForUser(user.id, { title: `skar-oneoff-top-${randomUUID().slice(0, 6)}`, type: "BACKLOG", tier: "S" });
   await createTaskForUser(user.id, { title: `skar-oneoff-lower-${randomUUID().slice(0, 6)}`, type: "BACKLOG", tier: "C" });
   const oneOffRequestId = randomUUID();
@@ -265,16 +323,30 @@ try {
     }
   }
 
-  const targetTitle = `skar-provider-resolve-${randomUUID().slice(0, 8)}`;
-  const targetTask = await createTaskForUser(user.id, { title: targetTitle, type: "BACKLOG", tier: "C", category: "LIFE" });
+  const targetTitle = "Tea Time";
+  const targetTask = await createTaskForUser(user.id, { title: targetTitle, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6",
+    tier: "C", category: "LIFE", venue: null, plannedStartTime: new Date("2026-12-21T13:30:00.000Z"),
+    plannedEndTime: new Date("2026-12-21T14:30:00.000Z") });
+  let providerTurns = 0;
   globalThis.fetch = async (_url, init) => {
+    providerTurns++;
     const body = JSON.parse(init.body);
     const planner = body.tools.find(tool => tool.function.name === "execute_workflow_plan");
     assert.ok(planner, "The provider receives the bounded typed-plan contract.");
-    const plan = { version: 1, objective: "Raise the named task to S", userConstraints: ["Resolve the exact task first", "Do not update before approval"],
+    const exposedTools = new Set(body.tools.map(tool => tool.function.name));
+    assert.ok(exposedTools.has("search_tasks") && exposedTools.has("update_task") && exposedTools.has("create_task"),
+      "Natural task updates expose exact search, approval-gated update, and dependent create tools.");
+    assert.match(body.messages[0].content, /do not claim that task creation, tier or schedule edits, completion, reopening, or deletion are unsupported/i);
+    if (providerTurns === 1) return new Response(JSON.stringify({ choices: [{ message: { content:
+      "I don't have a tool to modify an existing task's tier. I can only create new tasks." } }] }),
+    { status: 200, headers: { "Content-Type": "application/json" } });
+    assert.match(body.messages[0].content, /previous text-only response incorrectly claimed a task action was unavailable/i,
+      "A false capability refusal gets only one bounded reconsideration with the original scoped tools.");
+    const plan = { version: 1, objective: "Change Tea Time to tier A and create its backlog follow-up",
+      userConstraints: ["Resolve the existing habit first", "Preserve its schedule and recurrence", "Do not update before approval"],
       constraints, steps: [
-        { id: "resolve", capabilityId: "tasks.search", input: { query: targetTitle, list: "all", status: "open" }, dependsOn: [] },
-        { id: "priority", capabilityId: "tasks.update", input: { taskId: { $result: { stepId: "resolve", path: "tasks.0.id" } }, tier: "S" }, dependsOn: ["resolve"] },
+        { id: "resolve", capabilityId: "tasks.search", input: { query: targetTitle, list: "habits", status: "open" }, dependsOn: [] },
+        { id: "priority", capabilityId: "tasks.update", input: { taskId: { $result: { stepId: "resolve", path: "tasks.0.id" } }, tier: "A" }, dependsOn: ["resolve"] },
         { id: "followup", capabilityId: "tasks.create", input: { title: `follow-up for ${targetTitle}`, type: "BACKLOG" }, dependsOn: ["priority"] },
       ] };
     return new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [
@@ -283,19 +355,21 @@ try {
   };
   try {
     const requestId = randomUUID();
+    const message = `Change my ${targetTitle} habit to tier A, then add a backlog follow-up task called follow-up for ${targetTitle}.`;
     const workflow = await beginAssistantWorkflow({ userId: user.id, requestId,
-      message: `Find ${targetTitle}, raise its priority to S, then add a backlog follow-up task called follow-up for ${targetTitle}.`, history: [],
+      message, history: [],
       scene: { screen: "overview", timeZone: "UTC", contextDomains: ["tasks"] } });
     assert.equal(workflow.created, true);
     assert.equal(await transitionAssistantWorkflow(user.id, workflow.workflow.id, "EXECUTING", "integration_provider_started"), true);
-    const response = await runAssistantTurn(user.id, `Find ${targetTitle}, raise its priority to S, then add a backlog follow-up task called follow-up for ${targetTitle}.`,
+    const response = await runAssistantTurn(user.id, message,
       { screen: "overview", timeZone: "UTC", contextDomains: ["tasks"] }, [],
       { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, requestId, [], workflow.workflow.id);
+    assert.equal(providerTurns, 2, "The false text-only refusal is reconsidered once, then execution uses the original task request.");
     assert.equal(response.issue, undefined);
     assert.match(response.reply, /ready to review/i);
     assert.deepEqual(response.toolResults.filter(item => item.tool !== "get_scene").map(item => item.tool), ["search_tasks", "update_task"]);
     const unchanged = await db.task.findUniqueOrThrow({ where: { id: targetTask.id } });
-    assert.equal(unchanged.tier, "C", "The plan creates an approval proposal; the provider cannot apply the priority change.");
+    assert.equal(unchanged.tier, "C", "The retry creates an approval proposal; it does not apply the tier change directly.");
     const proposal = response.toolResults.find(item => item.tool === "update_task" && item.ok && item.result?.requiresConfirmation);
     assert.ok(proposal, "The resolved update remains an explicit approval preview.");
     const planEvent = await db.assistantWorkflowEvent.findFirstOrThrow({ where: { workflowId: workflow.workflow.id,
@@ -310,7 +384,12 @@ try {
     assert.equal(await transitionAssistantWorkflow(user.id, workflow.workflow.id, outcome.state, "integration_preview"), true);
     assert.equal((await approveChanges(user.id, proposal.result.approvalId)).appliedCount, 1);
     const approved = await db.task.findUniqueOrThrow({ where: { id: targetTask.id } });
-    assert.equal(approved.tier, "S", "Approval applied the proposed priority to the search-resolved task.");
+    assert.equal(approved.tier, "A", "Approval applied the proposed priority to the search-resolved habit.");
+    assert.equal(approved.repeatDays, "0,1,2,3,4,5,6");
+    assert.equal(approved.type, "WEEKLY");
+    assert.equal(approved.venue, null);
+    assert.equal(approved.plannedStartTime.toISOString(), "2026-12-21T13:30:00.000Z");
+    assert.equal(approved.plannedEndTime.toISOString(), "2026-12-21T14:30:00.000Z");
     assert.equal((await db.assistantWorkflow.findUniqueOrThrow({ where: { id: workflow.workflow.id } })).status, "AUTHORIZED");
     const continuation = await resumeApprovedAssistantWorkflow(user.id, workflow.workflow.id);
     assert.equal(continuation.resumed, true);
@@ -429,6 +508,33 @@ try {
       "A task whose title contains ‘Habit’ must not be rejected as an untitled habit request.");
     assert.equal(await db.task.count({ where: { userId: user.id, title: habitTrackerTitle, type: "BACKLOG" } }), 1,
       "The allowed task-title case is persisted through the production task service.");
+  } finally { globalThis.fetch = realFetch; }
+
+  const contextualTeaTitle = `Tea Time ${randomUUID().slice(0, 6)}`;
+  const contextualTeaC = await createTaskForUser(user.id, { title: contextualTeaTitle, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6", tier: "C" });
+  const contextualTeaA = await createTaskForUser(user.id, { title: contextualTeaTitle, type: "WEEKLY", repeatDays: "0,1,2,3,4,5,6", tier: "A" });
+  let contextualBody;
+  globalThis.fetch = async (_url, init) => {
+    contextualBody = JSON.parse(init.body);
+    return Response.json({ choices: [{ message: { content: `Which ${contextualTeaTitle} entry should I change?` } }] });
+  };
+  try {
+    const response = await runAssistantTurn(user.id, "Delete C tier and add the A tier",
+      { screen: "assistant", timeZone: "UTC", activeDate: new Date().toISOString() }, [
+        { role: "assistant", content: `I found two ${contextualTeaTitle} tasks: one is tier A and one is tier C.` },
+        { role: "user", content: "Delete C tier and add the A tier" },
+      ], { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, randomUUID());
+    assert.match(response.reply, new RegExp(`Which ${contextualTeaTitle} entry`, "i"));
+    const exposed = new Set(contextualBody.tools.find(tool => tool.function.name === "execute_workflow_plan")
+      .function.parameters.properties.steps.items.properties.capabilityId.enum);
+    assert.ok(exposed.has("tasks.delete") && exposed.has("tasks.update"));
+    assert.equal(exposed.has("tasks.create"), false);
+    const [unchangedC, unchangedA] = await Promise.all([
+      db.task.findUniqueOrThrow({ where: { id: contextualTeaC.id } }),
+      db.task.findUniqueOrThrow({ where: { id: contextualTeaA.id } }),
+    ]);
+    assert.equal(unchangedC.tier, "C");
+    assert.equal(unchangedA.tier, "A");
   } finally { globalThis.fetch = realFetch; }
 
   const rejectedTitle = `skar-provider-invalid-${randomUUID().slice(0, 8)}`;

@@ -121,6 +121,14 @@ test("local assistant distinguishes queued task changes from failed or unsynced 
   assert.equal(mutationOutcome.describeLocalMutation(null, "Task completed.", "Sync needs attention."), "Sync needs attention.");
 });
 
+test("ambiguous team/task inventory asks instead of presenting the wrong account data", async () => {
+  const reply = await localAssistant.runLocalTaskCommand("unused-account", {
+    kind: "clarifyInventory", prompt: "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names.",
+  });
+  assert.equal(reply.text, "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names.");
+  assert.equal(reply.choices, undefined);
+});
+
 test("assistant task reads do not present rejected or dependent outbox edits as effective state", async () => {
   const userId = "assistant_rejected_outbox_read_user";
   await dbMod.clearAccountData(userId);

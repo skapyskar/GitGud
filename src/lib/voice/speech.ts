@@ -5,6 +5,9 @@ import { isFillerOnlyTranscript, normalizeRecognitionTimeout, normalizeSilenceTi
 import { splitSpeechText } from "./speechText";
 import { clearWakeSessionNonce } from "./wakeSessionNonce";
 
+export type WakePhrase = "kivo" | "zuno" | "nova";
+export type WakeSensitivity = "balanced" | "high" | "conservative";
+
 const speech = registerPlugin<{
   addListener(event: "speechActivity", callback: () => void): Promise<PluginListenerHandle>;
   addListener(event: "speechPartial", callback: (data: { transcript: string }) => void): Promise<PluginListenerHandle>;
@@ -16,7 +19,11 @@ const speech = registerPlugin<{
   startWake(): Promise<void>;
   stopWake(): Promise<void>;
   resumeWake(): Promise<void>;
-  wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; enabled: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number; wakeCorrelationId?: string }>;
+  dismissWakeSurface(): Promise<void>;
+  runWakeCalibration(options: { phrase: WakePhrase; sensitivity: WakeSensitivity }): Promise<{ detected: boolean }>;
+  cancelWakeCalibration(): Promise<void>;
+  setWakeProfile(options: { phrase: WakePhrase; sensitivity: WakeSensitivity }): Promise<void>;
+  wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; failureReason?: string; enabled: boolean; phrase?: WakePhrase; sensitivity?: WakeSensitivity; sherpaAvailable?: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number; wakeCorrelationId?: string }>;
   acknowledgeWake(options: { correlationId: string; accountId: string; sessionNonce: string }): Promise<{ acknowledged: boolean }>;
   clearWakeSession(): Promise<void>;
 }>("GitGudSpeech");
@@ -41,11 +48,15 @@ export const DEFAULT_RECOGNITION_TIMEOUT_MS = 30_000;
 export const androidWake = {
   supported: () => Capacitor.getPlatform() === "android",
   start: () => speech.startWake(),
+  calibrate: (phrase: WakePhrase, sensitivity: WakeSensitivity) => speech.runWakeCalibration({ phrase, sensitivity }),
+  cancelCalibration: () => speech.cancelWakeCalibration(),
+  setProfile: (phrase: WakePhrase, sensitivity: WakeSensitivity) => speech.setWakeProfile({ phrase, sensitivity }),
   stop: () => speech.stopWake(),
   state: (accountId: string, sessionNonce: string) => speech.wakeState({ accountId, sessionNonce }),
   acknowledge: (correlationId: string, accountId: string, sessionNonce: string) => speech.acknowledgeWake({ correlationId, accountId, sessionNonce }),
   clearSession: () => Capacitor.getPlatform() === "android" ? speech.clearWakeSession() : Promise.resolve(),
   resume: () => speech.resumeWake(),
+  dismissSurface: () => speech.dismissWakeSurface(),
 };
 
 export async function clearWakeSession(): Promise<void> {

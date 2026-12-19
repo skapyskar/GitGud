@@ -1745,11 +1745,11 @@
         "status": "intentionally-restricted",
         "target": "server",
         "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "authorization": "Account header and active session; current password or single-use recent OAuth session proof for passwordless accounts",
+        "confirmation": "Explicit user submission; not an assistant tool",
+        "reversibility": "Username/password may be changed with fresh proof; password changes revoke other sessions",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /auth/complete-profile"
+        "operation": "Set or change account username and optional password"
       },
       {
         "route": "/auth/credentials-login",
@@ -2314,9 +2314,93 @@
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "PATCH /tasks/update"
+      },
+      {
+        "method": "DELETE",
+        "route": "/fam/invite",
+        "operation": "Revoke a pending single-use Fam invitation",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account; optional account binding; owner/admin revalidated within Fam transaction",
+        "confirmation": "Explicit Revoke action in Fam invitation UI; not an assistant tool",
+        "reversibility": "Revocation deletes the pending link; issue a new link if needed",
+        "evidence": "src/app/api/fam/invite/route.ts"
+      },
+      {
+        "method": "POST",
+        "route": "/fam/invite/preview",
+        "operation": "Preview a single-use Fam invitation",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account; optional account binding; unexpired pending link and active owner/admin issuer required",
+        "confirmation": "Read-only preview; separate explicit confirmation required to join",
+        "reversibility": "Read-only; no membership mutation",
+        "evidence": "src/app/api/fam/invite/preview/route.ts"
+      },
+      {
+        "route": "/auth/complete-profile",
+        "method": "GET",
+        "domain": "authentication",
+        "assistantCapabilities": [],
+        "status": "intentionally-restricted",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account plus matching X-GitGud-Account; no password/hash returned",
+        "confirmation": "Read only",
+        "reversibility": "Read only",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "Read current account username and password setup status"
+      },
+      {
+        "method": "DELETE",
+        "route": "/assistant/quality",
+        "operation": "Delete own shared quality report",
+        "domain": "assistant",
+        "assistantCapabilities": [],
+        "status": "implemented",
+        "target": "web and Android",
+        "offline": "requires connectivity",
+        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
+        "confirmation": "Explicit consent for submission; UI confirms deletion",
+        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
+        "evidence": "src/app/api/assistant/quality/route.ts"
+      },
+      {
+        "method": "GET",
+        "route": "/assistant/quality",
+        "operation": "Read own quality report status or authorized aggregate",
+        "domain": "assistant",
+        "assistantCapabilities": [],
+        "status": "implemented",
+        "target": "web and Android",
+        "offline": "requires connectivity",
+        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
+        "confirmation": "Explicit consent for submission; UI confirms deletion",
+        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
+        "evidence": "src/app/api/assistant/quality/route.ts"
+      },
+      {
+        "method": "POST",
+        "route": "/assistant/quality",
+        "operation": "Submit explicitly approved diagnostic counts",
+        "domain": "assistant",
+        "assistantCapabilities": [],
+        "status": "implemented",
+        "target": "web and Android",
+        "offline": "requires connectivity",
+        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
+        "confirmation": "Explicit consent for submission; UI confirms deletion",
+        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
+        "evidence": "src/app/api/assistant/quality/route.ts"
       }
     ],
-    "apiOperationCount": 77,
+    "apiOperationCount": 83,
     "sourceInventoryPaths": [
       "src/app/api/assistant/approve/cancel/route.ts",
       "src/app/api/assistant/approve/route.ts",
@@ -2404,6 +2488,12 @@
       {
         "route": "/",
         "page": "src/app/page.tsx"
+      },
+      {
+        "page": "src/app/fam/join/page.tsx",
+        "route": "/fam/join",
+        "status": "implemented UI; not an assistant capability",
+        "notes": "Authenticated preview and explicit join confirmation for single-use links; signed-out recipients sign in separately."
       }
     ],
     "nativeBridges": [

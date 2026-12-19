@@ -14,8 +14,7 @@ import VoiceAssistantDock from "./VoiceAssistantDock";
 import StatsPanel from "./StatsPanel";
 import { Modal, ModalTitle } from "../../components/ui";
 import { getOfflineSnapshot, hydrateLocalSnapshot } from "@/lib/offline/syncEngine";
-import { dispatchAudioCommand, parseAudioCommand } from "@/lib/assistant/audioCommands";
-import { dispatchFocusCommand, parseFocusCommand } from "@/lib/assistant/focusCommands";
+import { collectOpenFocusTasks, executeDeviceControl, parseDeviceControl } from "@/lib/assistant/deviceRuntime";
 import { runAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { clearWakeSession } from "@/lib/voice/speech";
 
@@ -169,10 +168,9 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
       <main className="desktop-workspace field-workspace">
         <VoiceAssistantDock key={user.id} userId={user.id} activeScreen={activePage === 0 ? "overview" : activePage === 1 ? "habits" : activePage === 2 ? "dump" : "fam"}
           runLocal={async phrase => {
-            const focusCommand = parseFocusCommand(phrase);
-            if (focusCommand) return dispatchFocusCommand(focusCommand).message;
-            const audioCommand = parseAudioCommand(phrase);
-            return audioCommand ? dispatchAudioCommand(audioCommand) : await runAssistantRuleCommand(user.id, phrase);
+            const control = parseDeviceControl(phrase);
+            return control ? executeDeviceControl(control, { openTasks: collectOpenFocusTasks([...hydratedDaily, ...hydratedWeekly, ...hydratedBacklog]) })
+              : await runAssistantRuleCommand(user.id, phrase);
           }}
           openRequest={assistantOpenRequest} onNavigate={destination => {
             if (destination === "today") { setShowAnalysis(false); scrollToRef(dashRef); return "Opened Today."; }

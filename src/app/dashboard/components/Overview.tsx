@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { TrendingUp, Plus } from "lucide-react";
 import type { Task, DayLog } from "../../../../prisma/generated/client";
 import { CopyTaskButton, PasteTaskControl } from "./TaskClipboardControls";
+import AccountCredentials from "../../components/AccountCredentials";
 import LogoutButton from "../../components/LogoutButton";
 import { MuteToggle, useRewards } from "../../components/RewardLayer";
 import ThemePicker from "../../components/ThemePicker";
@@ -73,6 +74,7 @@ export default function Overview({
   const [now, setNow] = useState<Date | null>(null);
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   React.useEffect(() => {
     setNow(new Date());
@@ -263,6 +265,10 @@ export default function Overview({
             </div>
           </details>
 
+          <details className="desktop-appearance" onToggle={e => setAccountOpen(e.currentTarget.open)}>
+            <summary>Account</summary>
+            {accountOpen && <div className="desktop-appearance-menu"><AccountCredentials key={userId} userId={userId} onSaved={() => router.refresh()} /></div>}
+          </details>
           <LogoutButton />
         </div>
       </header>

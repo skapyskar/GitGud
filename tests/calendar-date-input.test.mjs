@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 
-const { calendarDateInput, calendarDateKeyInTimeZone, calendarDaysBetween } = await import("../src/lib/dates.ts");
+const { calendarDateInput, calendarDateKeyInTimeZone, calendarDaysBetween, dayLogKey } = await import("../src/lib/dates.ts");
 const { localCalendarDateStart } = await import("../src/lib/assistant/taskSearch.ts");
 
 test("client calendar dates stay on the intended local day when queued for sync", () => {
@@ -46,4 +46,18 @@ test("account-local date boundaries and date arithmetic do not depend on the ser
   assert.equal(calendarDaysBetween("2026-12-14", "2026-12-13"), -1);
   assert.throws(() => calendarDaysBetween("2026-02-30", "2026-03-02"), /calendar date/i);
   assert.throws(() => calendarDateKeyInTimeZone(instant, "Not/A_Time_Zone"), /time zone/i);
+});
+
+test("DayLog calendar keys preserve PostgreSQL DATE and local-midnight representations", () => {
+  const originalTimeZone = process.env.TZ;
+  process.env.TZ = "Asia/Kolkata";
+  try {
+    assert.equal(dayLogKey(new Date("2026-12-14T00:00:00.000Z")), "2026-12-14",
+      "Prisma's UTC-midnight representation of PostgreSQL DATE must not advance a day");
+    assert.equal(dayLogKey(new Date("2026-12-13T18:30:00.000Z")), "2026-12-14",
+      "server-local midnight must retain its calendar date");
+  } finally {
+    if (originalTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimeZone;
+  }
 });

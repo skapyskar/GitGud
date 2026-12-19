@@ -131,7 +131,8 @@ test("rescheduling a task dismisses its old delivered alert and installs alerts 
   };
   const storage = { getItem: () => "[]", setItem: () => {}, removeItem: () => {} };
   const result = await reconcileTaskDeadlineAlerts("acct-a", [{ id: "task-a", title: "Submit lab", deadlineTime: new Date(Date.now() + 3 * 60 * 60_000) }],
-    { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true }, { isNative: true, notifications, storage });
+    { ...DEFAULT_DEADLINE_ALERT_SETTINGS, enabled: true, quietHoursStart: "00:00", quietHoursEnd: "00:00" },
+    { isNative: true, notifications, storage });
 
   assert.equal(result.ok, true);
   assert.equal(result.cancelled, 1);

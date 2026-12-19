@@ -123,6 +123,7 @@ export type OfflineSearchOptions = {
   category?: "DEV" | "ACADEMICS" | "HEALTH" | "LIFE";
   sortBy?: "priority" | "deadline" | "schedule" | "title" | "newest";
   referenceDate?: Date;
+  limit?: number;
 };
 
 export type NextTaskRecommendation<T extends OfflineSearchTask> = {
@@ -216,6 +217,8 @@ export function formatOfflineTaskDetails(task: OfflineSearchTask) {
 
 /** Search only the caller-supplied local projection; never performs network access. */
 export function searchOfflineTasks<T extends OfflineSearchTask>(tasks: readonly T[], query: string, list: OfflineSearchList, options: OfflineSearchOptions = {}) {
+  const requestedLimit = Number.isSafeInteger(options.limit) ? Number(options.limit) : 8;
+  const resultLimit = Math.max(1, Math.min(100, requestedLimit));
   const terms = query.normalize("NFKC").toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const referenceDate = options.referenceDate ?? new Date();
   const today = new Date(referenceDate);
@@ -276,5 +279,5 @@ export function searchOfflineTasks<T extends OfflineSearchTask>(tasks: readonly 
     }
     return a.title.localeCompare(b.title);
   });
-  return { matches: orderedMatches.slice(0, 8), total: orderedMatches.length };
+  return { matches: orderedMatches.slice(0, resultLimit), total: orderedMatches.length };
 }

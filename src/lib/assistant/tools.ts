@@ -166,6 +166,8 @@ export const ASSISTANT_TOOLS: ToolSchema[] = [
         category: { type: "string", enum: ["DEV", "ACADEMICS", "HEALTH", "LIFE"] },
         allocatedDuration: { type: "integer", minimum: 1, maximum: 1440, description: "Duration in minutes" },
         frequency: { type: "integer", minimum: 1, maximum: 50, description: "Required repetitions, between 1 and 50" },
+        plannedStartTime: { type: "string", minLength: 0, maxLength: 40, description: "ISO timestamp with explicit timezone offset; supply with plannedEndTime" },
+        plannedEndTime: { type: "string", minLength: 0, maxLength: 40, description: "ISO timestamp with explicit timezone offset; supply with plannedStartTime" },
         scheduledDate: { type: "string", minLength: 0, maxLength: 40, description: "ISO date or date-time for a daily task. Defaults to today." },
         plannedDate: { type: "string", minLength: 0, maxLength: 40, description: "Planned date; use an empty string to clear" },
         deadline: { type: "string", minLength: 0, maxLength: 40, description: "ISO date or date-time; use an empty string to clear" },

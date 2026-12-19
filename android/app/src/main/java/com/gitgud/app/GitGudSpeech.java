@@ -22,7 +22,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -48,8 +47,9 @@ public class GitGudSpeech extends Plugin {
 
     @PluginMethod
     public void startWake(PluginCall call) {
+        if (GitGudWakeService.calibrationActive()) { call.reject("Finish calibration first."); return; }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            call.reject("Hands-free Skar requires Android 12 or newer.");
+            call.reject("Hands-free assistant requires Android 12 or newer.");
             return;
         }
         var role = getContext().getSystemService(RoleManager.class);
@@ -68,7 +68,7 @@ public class GitGudSpeech extends Plugin {
     private void afterAssistantRole(PluginCall call, ActivityResult result) {
         if (call == null) return;
         if (!GitGudWakeService.isSelected(getContext())) {
-            call.reject("Choose GitGud as your default digital assistant to use hands-free Skar.");
+            call.reject("Choose GitGud as your default digital assistant to use hands-free assistant.");
             return;
         }
         requestWakePermissions(call);
@@ -90,10 +90,11 @@ public class GitGudSpeech extends Plugin {
                 call.reject("Enable microphone and notifications to use background listening.");
                 return;
             }
+            if (GitGudWakeService.calibrationActive()) { call.reject("Finish calibration first."); return; }
             try {
                 finish(null, "Starting background listening");
                 GitGudWakeService.setEnabled(getContext(), true);
-                ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GitGudWakeService.class));
+                GitGudWakeService.resumeIfEnabled(getContext());
                 call.resolve();
             } catch (RuntimeException error) { call.reject("Open GitGud to start background listening."); }
         });
@@ -115,6 +116,65 @@ public class GitGudSpeech extends Plugin {
         });
     }
 
+    /** Close the compact foreground surface without creating another WebView or task. */
+    @PluginMethod
+    public void dismissWakeSurface(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (GitGudWakeService.calibrationActive() || WakeHandoff.isPending(System.currentTimeMillis())) {
+                call.reject("A wake event is still pending.");
+                return;
+            }
+            finish(null, "Listening stopped");
+            finishSpeech(false);
+            if (voiceReady) voice.stop();
+            // Rearm while the activity is still foreground, not after minimization.
+            GitGudWakeService.resumeIfEnabled(getContext());
+            if (!getActivity().moveTaskToBack(true)) {
+                call.reject("Could not dismiss the assistant task.");
+                return;
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void runWakeCalibration(PluginCall call) {
+        WakeProfile profile = WakeProfile.create(call.getString("phrase"), call.getString("sensitivity"));
+        getActivity().runOnUiThread(() -> {
+            if (getPermissionState("mic") != PermissionState.GRANTED) {
+                call.reject("Grant GitGud microphone permission before calibrating."); return;
+            }
+            if (pending != null || speechReply != null || !getActivity().hasWindowFocus()) {
+                call.reject("Keep GitGud open and finish the current voice turn."); return;
+            }
+            boolean started = GitGudWakeService.startCalibration(getContext(), profile, (detected, error) -> {
+                if (error != null || detected == null) { call.reject(error == null ? "Calibration failed." : error); return; }
+                JSObject result = new JSObject();
+                result.put("detected", detected.booleanValue());
+                call.resolve(result);
+            });
+            if (!started) call.reject("Turn off hands-free listening, wait for microphone release, and use a Sherpa-enabled build.");
+        });
+    }
+
+    @PluginMethod
+    public void cancelWakeCalibration(PluginCall call) {
+        getActivity().runOnUiThread(() -> { GitGudWakeService.cancelCalibration(); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void setWakeProfile(PluginCall call) {
+        WakeProfile profile = WakeProfile.create(call.getString("phrase"), call.getString("sensitivity"));
+        if (profile == null) { call.reject("Unknown wake profile."); return; }
+        getActivity().runOnUiThread(() -> {
+            if (pending != null || speechReply != null || !GitGudWakeService.saveProfile(getContext(), profile)) {
+                call.reject("Turn off hands-free listening and finish the current voice turn before changing its settings.");
+                return;
+            }
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void wakeState(PluginCall call) {
         String accountId = call.getString("accountId", "").trim();
@@ -122,13 +182,18 @@ public class GitGudSpeech extends Plugin {
         getActivity().runOnUiThread(() -> {
             var result = new JSObject();
             result.put("status", GitGudWakeService.status);
+            result.put("failureReason", GitGudWakeService.failureReason);
             result.put("enabled", GitGudWakeService.isEnabled(getContext()) && GitGudWakeService.isSelected(getContext()));
+            WakeProfile profile = GitGudWakeService.readProfile(getContext());
+            result.put("phrase", profile.phrase);
+            result.put("sensitivity", profile.sensitivity);
+            result.put("sherpaAvailable", NovaKeywordDetector.available());
             WakeHandoff.Payload wake = GitGudWakeService.peekWake(getActivity().getIntent(), getContext(), accountId, sessionNonce);
             result.put("openedFromWake", wake != null);
             if (wake != null) result.put("wakeCorrelationId", wake.correlationId);
             if (wake != null && !wake.command.isEmpty()) result.put("wakeCommand", wake.command);
             if (wake != null && wake.confidence != null && Float.isFinite(wake.confidence)) result.put("wakeConfidence", wake.confidence);
-            else if (getActivity().getIntent().hasExtra(GitGudWakeService.WAKE_TOKEN)) {
+            else if (wake == null && getActivity().getIntent().hasExtra(GitGudWakeService.WAKE_TOKEN)) {
                 GitGudWakeService.clearWakeIntent(getActivity().getIntent());
                 getActivity().setIntent(getActivity().getIntent());
             }
@@ -169,6 +234,7 @@ public class GitGudSpeech extends Plugin {
             return;
         }
         getActivity().runOnUiThread(() -> {
+            if (GitGudWakeService.calibrationActive()) { call.reject("Finish calibration first."); return; }
             finishSpeech(false);
             if (!requestSpeechFocus()) {
                 call.reject("Audio focus is unavailable. Stop or pause other audio and try again.");
@@ -324,11 +390,12 @@ public class GitGudSpeech extends Plugin {
                 recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
                 recognizer.setRecognitionListener(new RecognitionListener() {
                     public void onReadyForSpeech(Bundle params) {}
-                    public void onBeginningOfSpeech() { notifyListeners("speechActivity", new JSObject()); }
+                    public void onBeginningOfSpeech() { if (pending == call) notifyListeners("speechActivity", new JSObject()); }
                     public void onRmsChanged(float rms) {}
                     public void onBufferReceived(byte[] buffer) {}
                     public void onEndOfSpeech() {}
                     public void onPartialResults(Bundle results) {
+                        if (pending != call) return;
                         notifyListeners("speechActivity", new JSObject());
                         ArrayList<String> partial = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         if (partial != null && !partial.isEmpty()) {
@@ -406,8 +473,15 @@ public class GitGudSpeech extends Plugin {
     }
 
     @Override
+    protected void handleOnPause() {
+        GitGudWakeService.cancelCalibration();
+        super.handleOnPause();
+    }
+
+    @Override
     protected void handleOnDestroy() {
         getActivity().runOnUiThread(() -> {
+            GitGudWakeService.cancelCalibration();
             finish(null, "Listening stopped");
             finishSpeech(false);
             if (voice != null) {

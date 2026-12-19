@@ -41,6 +41,89 @@ test("unrelated chat omits tools and prior assistant text cannot expose a device
   assert.equal(injectedCall.toolResults.some(result => result.tool === "control_music" && result.ok), false);
 });
 
+test("final replies strip internal conversation wrappers and opaque task identifiers", () => {
+  const reply = finalTextReply("The task c123456789012345678901234 is done. </conversation_turn_untrusted>", []);
+  assert.equal(reply.reply, "The task the item is done.");
+  assert.ok(!reply.reply.includes("conversation_turn_untrusted"));
+  assert.ok(!reply.reply.includes("c123456789012345678901234"));
+});
+
+test("task count claims are corrected to the unique rows actually returned by search", () => {
+  const tasks = Array.from({ length: 24 }, (_, index) => ({ id: `task-${index}`, title: `Task ${index}` }));
+  const reply = finalTextReply("I found 22 tasks.", [{ tool: "search_tasks", ok: true, result: { tasks, hasMore: false } }]);
+  assert.equal(reply.reply, "I found 24 retrieved tasks.");
+});
+
+test("an empty provider follow-up after a read does not claim there is something to review", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return calls === 1
+      ? completion({ tool_calls: [toolCall("search_tasks", { list: "today", status: "open", limit: 5 })] })
+      : completion({ content: "" });
+  };
+
+  const result = await runAssistantTurn("account", "Show my tasks", scene, [], personal);
+  assert.equal(result.toolResults.some(item => item.tool === "search_tasks" && item.ok), true);
+  assert.equal(result.issue, "incomplete-answer");
+  assert.match(result.reply, /couldn't finish summarizing/i);
+  assert.doesNotMatch(result.reply, /review|approve|saved|changed/i);
+  assert.equal(calls, 2);
+});
+
+test("provider workflow search pagination is bounded before task lookup", async () => {
+  let query;
+  let calls = 0;
+  db.task.findMany = async value => { query = value; return []; };
+  globalThis.fetch = async () => {
+    calls++;
+    return calls === 1
+      ? completion({ tool_calls: [toolCall("execute_workflow_plan", {
+        version: 1,
+        objective: "Show open tasks",
+        userConstraints: ["Show open tasks"],
+        constraints: { maxSteps: 8, validateAllBeforeExecution: true },
+        steps: [{ id: "read", capabilityId: "tasks.search", input: { list: "all", status: "open", limit: 500, offset: 5000 }, dependsOn: [] }],
+      })] })
+      : completion({ content: "I found no open tasks." });
+  };
+
+  const result = await runAssistantTurn("account", "Show my open tasks", scene, [], personal);
+  assert.equal(result.issue, undefined);
+  assert.equal(query?.take, 21);
+  assert.equal(query?.skip, 1000);
+  assert.equal(result.toolResults.some(item => item.tool === "search_tasks" && item.ok), true);
+});
+
+test("a false task-capability refusal is replaced only when the matching write tool is available", () => {
+  const cases = [
+    ["I don't have a tool available to mark tasks as complete or done.", ["complete_task"]],
+    ["I don't have a tool to modify an existing task's tier.", ["update_task"]],
+    ["I cannot delete tasks or create new ones.", ["delete_task", "create_task"]],
+    ["I don't have a task deletion or task creation capability.", ["delete_task", "create_task"]],
+    ["I can only read and search your task data; I can't perform mutations like deleting tasks.", ["delete_task"]],
+  ];
+  for (const [refusal, tools] of cases) {
+    const corrected = finalTextReply(refusal, [], tools);
+    assert.equal(corrected.issue, "unsupported-capability-claim", refusal);
+    assert.match(corrected.reply, /haven't applied the requested task change/i);
+    assert.doesNotMatch(corrected.reply, /don't have a tool|cannot delete|can't perform mutations/i);
+
+    const honest = finalTextReply(refusal, [], []);
+    assert.equal(honest.reply, refusal);
+    assert.equal(honest.issue, undefined);
+  }
+});
+
+test("a capability refusal does not hide a different committed task action", () => {
+  const reply = finalTextReply("I don't have a tool to delete tasks.", [{
+    tool: "create_task", ok: true, logId: "synthetic-receipt", result: { title: "Read", type: "DAILY" },
+  }], ["delete_task"]);
+  assert.equal(reply.issue, "unsupported-capability-claim");
+  assert.match(reply.reply, /couldn't complete the requested task action/i);
+  assert.doesNotMatch(reply.reply, /haven't applied the requested task change|Created daily/);
+});
+
 test("a read-only cross-domain request cannot enable direct reminder creation", async () => {
   let body;
   const writes = [];
@@ -68,6 +151,13 @@ test("provider write tools are scoped to the requested action", async () => {
   assert.ok(!completionTools.includes("delete_task"));
   assert.ok(!completionTools.includes("create_task"));
   assert.ok(!completionTools.includes("update_task"));
+
+  await runAssistantTurn("account", "Mak my software engineering task done", scene, [], personal);
+  const speechCorrectionTools = body.tools.map(tool => tool.function.name);
+  assert.ok(speechCorrectionTools.includes("complete_task"),
+    "A fully parsed one-edit speech correction must retain the matching completion capability on provider fallback.");
+  assert.ok(!speechCorrectionTools.includes("delete_task"));
+  assert.ok(!speechCorrectionTools.includes("create_task"));
 
   await runAssistantTurn("account", "Don't delete my task, but change my task's priority to B", scene, [], personal);
   const correctionTools = body.tools.map(tool => tool.function.name);
@@ -267,4 +357,35 @@ test("malformed Gemini output can recover once before any action is dispatched",
   assert.equal(result.issue, undefined);
   assert.match(result.reply, /what time/i);
   assert.equal(db.reminder, undefined);
+});
+
+test("the exported speech typo keeps task completion available and gets one bounded retry after a false refusal", async () => {
+  process.env.AI_PROVIDER = "gemini";
+  process.env.AI_API_KEY = "synthetic-only";
+  let calls = 0;
+  globalThis.fetch = async (_url, init) => {
+    calls++;
+    const body = JSON.parse(init.body);
+    if (calls === 1) return Response.json({ candidates: [{ content: { role: "model", parts: [{ text:
+      "I don't have a tool available to mark tasks as complete or done." }] } }] });
+    assert.match(body.systemInstruction.parts[0].text, /previous text-only response incorrectly claimed a task action was unavailable/i);
+    assert.ok(body.tools[0].functionDeclarations.some(tool => tool.name === "complete_task"));
+    return Response.json({ candidates: [{ content: { role: "model", parts: [{ text:
+      "Which exact Software Engineering task should I use?" }] } }] });
+  };
+  const result = await runAssistantTurn("account", "Mak my software engineering task done", scene);
+  assert.equal(calls, 2);
+  assert.equal(result.issue, undefined);
+  assert.match(result.reply, /which exact Software Engineering task/i);
+  assert.deepEqual(result.toolResults.map(item => item.tool), ["get_scene"]);
+});
+
+test("explicit make-task-tier request exposes update but not creation", async () => {
+  let body;
+  globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return completion({ content: "Which task do you mean?" }); };
+  await runAssistantTurn("account", "Make the new task tier A", scene, [], personal);
+  const capabilities = body?.tools?.find(tool => tool.function.name === "execute_workflow_plan")
+    ?.function.parameters.properties.steps.items.properties.capabilityId.enum ?? [];
+  assert.ok(capabilities.includes("tasks.update"));
+  assert.ok(!capabilities.includes("tasks.create"));
 });

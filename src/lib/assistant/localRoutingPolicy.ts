@@ -76,6 +76,7 @@ export function localCommandRoute(input: string, command: LocalCommand | null, o
     return { route: "local", reason: "incomplete-single-move-needs-date" };
   }
   if (!command) return { route: options.onlineEnabled ? "online" : "clarify", reason: "no-complete-local-command" };
+  if (command.kind === "clarifyInventory") return { route: "local", reason: "ambiguous-inventory-terms" };
   if (compoundMutation(text, command)) return { route: options.onlineEnabled ? "online" : "clarify", reason: "multiple-action-clauses" };
   const domains = conversationContextDomains((options.history ?? []).map(content => ({ content })), text);
   // Simple habit creation is an existing offline task operation even though
