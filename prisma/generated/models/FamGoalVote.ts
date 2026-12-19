@@ -158,7 +158,7 @@ export type FamGoalVoteGroupByOutputType = {
   _max: FamGoalVoteMaxAggregateOutputType | null
 }
 
-type GetFamGoalVoteGroupByPayload<T extends FamGoalVoteGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamGoalVoteGroupByPayload<T extends FamGoalVoteGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamGoalVoteGroupByOutputType, T['by']> &
       {
@@ -1248,6 +1248,11 @@ export type FamGoalVoteFindManyArgs<ExtArgs extends runtime.Types.Extensions.Int
    * Skip the first `n` FamGoalVotes.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamGoalVotes.
+   */
   distinct?: Prisma.FamGoalVoteScalarFieldEnum | Prisma.FamGoalVoteScalarFieldEnum[]
 }
 

@@ -158,7 +158,7 @@ export type FamSeasonGroupByOutputType = {
   _max: FamSeasonMaxAggregateOutputType | null
 }
 
-type GetFamSeasonGroupByPayload<T extends FamSeasonGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamSeasonGroupByPayload<T extends FamSeasonGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamSeasonGroupByOutputType, T['by']> &
       {
@@ -954,6 +954,11 @@ export type FamSeasonFindManyArgs<ExtArgs extends runtime.Types.Extensions.Inter
    * Skip the first `n` FamSeasons.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamSeasons.
+   */
   distinct?: Prisma.FamSeasonScalarFieldEnum | Prisma.FamSeasonScalarFieldEnum[]
 }
 

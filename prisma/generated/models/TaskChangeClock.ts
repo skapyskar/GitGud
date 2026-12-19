@@ -171,7 +171,7 @@ export type TaskChangeClockGroupByOutputType = {
   _max: TaskChangeClockMaxAggregateOutputType | null
 }
 
-type GetTaskChangeClockGroupByPayload<T extends TaskChangeClockGroupByArgs> = Prisma.PrismaPromise<
+export type GetTaskChangeClockGroupByPayload<T extends TaskChangeClockGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<TaskChangeClockGroupByOutputType, T['by']> &
       {
@@ -1032,6 +1032,11 @@ export type TaskChangeClockFindManyArgs<ExtArgs extends runtime.Types.Extensions
    * Skip the first `n` TaskChangeClocks.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of TaskChangeClocks.
+   */
   distinct?: Prisma.TaskChangeClockScalarFieldEnum | Prisma.TaskChangeClockScalarFieldEnum[]
 }
 

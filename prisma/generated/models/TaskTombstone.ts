@@ -151,7 +151,7 @@ export type TaskTombstoneGroupByOutputType = {
   _max: TaskTombstoneMaxAggregateOutputType | null
 }
 
-type GetTaskTombstoneGroupByPayload<T extends TaskTombstoneGroupByArgs> = Prisma.PrismaPromise<
+export type GetTaskTombstoneGroupByPayload<T extends TaskTombstoneGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<TaskTombstoneGroupByOutputType, T['by']> &
       {
@@ -1093,6 +1093,11 @@ export type TaskTombstoneFindManyArgs<ExtArgs extends runtime.Types.Extensions.I
    * Skip the first `n` TaskTombstones.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of TaskTombstones.
+   */
   distinct?: Prisma.TaskTombstoneScalarFieldEnum | Prisma.TaskTombstoneScalarFieldEnum[]
 }
 

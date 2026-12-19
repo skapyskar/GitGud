@@ -178,7 +178,7 @@ export type AuthAttemptLimitGroupByOutputType = {
   _max: AuthAttemptLimitMaxAggregateOutputType | null
 }
 
-type GetAuthAttemptLimitGroupByPayload<T extends AuthAttemptLimitGroupByArgs> = Prisma.PrismaPromise<
+export type GetAuthAttemptLimitGroupByPayload<T extends AuthAttemptLimitGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AuthAttemptLimitGroupByOutputType, T['by']> &
       {
@@ -942,6 +942,11 @@ export type AuthAttemptLimitFindManyArgs<ExtArgs extends runtime.Types.Extension
    * Skip the first `n` AuthAttemptLimits.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AuthAttemptLimits.
+   */
   distinct?: Prisma.AuthAttemptLimitScalarFieldEnum | Prisma.AuthAttemptLimitScalarFieldEnum[]
 }
 

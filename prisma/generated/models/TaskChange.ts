@@ -178,7 +178,7 @@ export type TaskChangeGroupByOutputType = {
   _max: TaskChangeMaxAggregateOutputType | null
 }
 
-type GetTaskChangeGroupByPayload<T extends TaskChangeGroupByArgs> = Prisma.PrismaPromise<
+export type GetTaskChangeGroupByPayload<T extends TaskChangeGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<TaskChangeGroupByOutputType, T['by']> &
       {
@@ -1102,6 +1102,11 @@ export type TaskChangeFindManyArgs<ExtArgs extends runtime.Types.Extensions.Inte
    * Skip the first `n` TaskChanges.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of TaskChanges.
+   */
   distinct?: Prisma.TaskChangeScalarFieldEnum | Prisma.TaskChangeScalarFieldEnum[]
 }
 

@@ -225,7 +225,7 @@ export type TaskRewardGroupByOutputType = {
   _max: TaskRewardMaxAggregateOutputType | null
 }
 
-type GetTaskRewardGroupByPayload<T extends TaskRewardGroupByArgs> = Prisma.PrismaPromise<
+export type GetTaskRewardGroupByPayload<T extends TaskRewardGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<TaskRewardGroupByOutputType, T['by']> &
       {
@@ -1297,6 +1297,11 @@ export type TaskRewardFindManyArgs<ExtArgs extends runtime.Types.Extensions.Inte
    * Skip the first `n` TaskRewards.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of TaskRewards.
+   */
   distinct?: Prisma.TaskRewardScalarFieldEnum | Prisma.TaskRewardScalarFieldEnum[]
 }
 

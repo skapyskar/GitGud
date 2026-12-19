@@ -195,7 +195,7 @@ export type AssistantActionLogGroupByOutputType = {
   _max: AssistantActionLogMaxAggregateOutputType | null
 }
 
-type GetAssistantActionLogGroupByPayload<T extends AssistantActionLogGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantActionLogGroupByPayload<T extends AssistantActionLogGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantActionLogGroupByOutputType, T['by']> &
       {
@@ -1517,6 +1517,11 @@ export type AssistantActionLogFindManyArgs<ExtArgs extends runtime.Types.Extensi
    * Skip the first `n` AssistantActionLogs.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantActionLogs.
+   */
   distinct?: Prisma.AssistantActionLogScalarFieldEnum | Prisma.AssistantActionLogScalarFieldEnum[]
 }
 
