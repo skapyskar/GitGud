@@ -51,6 +51,7 @@ export async function nativeGoogleExchange(body: Record<string, unknown>) {
       if (used.count !== 1) return error("This sign-in expired. Start again.", 401);
       const existing = await tx.account.findUnique({ where: { provider_providerAccountId: key }, select: { userId: true } });
       let userId: string;
+      if (linked && linked.userId !== existing?.userId) return error("Account changed. Start sign-in again.", 409);
       if (existing) {
         userId = existing.userId;
         await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
@@ -59,9 +60,8 @@ export async function nativeGoogleExchange(body: Record<string, unknown>) {
         const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { username: true, name: true } });
         if (!user.username) await tx.user.update({ where: { id: userId }, data: { username: generatedUsername(user.name, randomBytes(5).toString("hex")) } });
       } else {
-        if (linked) return error("Account changed. Start sign-in again.", 409);
         if (!verified.email) return error("Google did not provide a verified email for account creation.", 403);
-        if (await tx.user.findUnique({ where: { email: verified.email }, select: { id: true } })) {
+        if (await tx.user.findFirst({ where: { email: { equals: verified.email, mode: "insensitive" } }, select: { id: true } })) {
           return error("An account already uses this email. Sign in using your original method; accounts are not automatically linked.", 409);
         }
         const user = await tx.user.create({ data: { email: verified.email, name: verified.name, username: generatedUsername(verified.name, randomBytes(5).toString("hex")),

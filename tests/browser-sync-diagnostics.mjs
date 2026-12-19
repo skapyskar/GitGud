@@ -14,7 +14,7 @@ assert.ok(["127.0.0.1", "localhost"].includes(databaseUrl.hostname) && databaseU
 
 const pool = new Pool({ connectionString: databaseUrl.href });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium" });
-const context = await browser.newContext({ baseURL: origin.origin, viewport: { width: 360, height: 740 } });
+const context = await browser.newContext({ baseURL: origin.origin, timezoneId: "Asia/Kolkata", viewport: { width: 390, height: 844 } });
 const userId = `syncdiag_${randomUUID()}`;
 const username = `diag${randomUUID().replaceAll("-", "").slice(0, 20)}`;
 const password = `${randomUUID()}aZ!1`;
@@ -26,6 +26,9 @@ try {
     [userId, username, passwordHash, `${username}@example.invalid`, "Sync diagnostics browser fixture"],
   );
 
+  await pool.query(`INSERT INTO "Task" (id, "userId", title, type, "repeatDays", "plannedDate", "updatedAt")
+      VALUES ($1,$2,'Monday reading','WEEKLY','1',NOW(),NOW()),($3,$2,'Tuesday tea','WEEKLY','2',NOW(),NOW())`,
+    [randomUUID(), userId, randomUUID()]);
   const readiness = await context.request.get("/api/mobile/health");
   assert.equal(readiness.status(), 200, "isolated backend should be ready");
   assert.deepEqual(await readiness.json(), { status: "ready" });
@@ -64,6 +67,39 @@ try {
   await page.getByRole("button", { name: "Synced", exact: true }).waitFor();
   assert.equal(await page.getByRole("region", { name: "Sync needs attention" }).count(), 0,
     "a successful authoritative pull clears the failure panel");
+  let onlinePosts = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/api/assistant/chat")) onlinePosts++;
+  });
+  const ask = async text => {
+    await page.getByRole("button", { name: "Assistant", exact: true }).click();
+    const replies = page.locator(".field-assistant-messages .mobile-chat-reply");
+    const before = await replies.count();
+    await page.getByLabel("Assistant command").fill(text);
+    await page.getByTitle("Send").click();
+    await replies.nth(before).waitFor({ state: "attached", timeout: 8000 });
+    await page.getByRole("button", { name: "Assistant", exact: true }).click();
+    return replies.last().innerText();
+  };
+  const monday = await ask("what are my monday tasks?");
+  assert.match(monday, /Monday reading/);
+  assert.doesNotMatch(monday, /Tuesday tea/);
+  const habits = await ask("what are my habits?");
+  assert.match(habits, /Tuesday tea/);
+  assert.match(habits, /Monday reading/);
+  assert.match(await ask("start a focus timer of 25 mins"), /started.*25/i);
+  await page.getByRole("button", { name: "Focus", exact: true }).press("Enter");
+  const timer = page.locator('[data-focus-state="running"]');
+  await timer.waitFor();
+  assert.match(await timer.innerText(), /2[45]:[0-5]\d/);
+  assert.match(await ask("start a focus timer of 25 mins"), /already running/i);
+  assert.match(await ask("pause my focus timer"), /paused/i);
+  assert.match(await ask("start a focus timer of 25 mins"), /paused/i);
+  assert.match(await ask("stop my focus timer"), /stopped|reset/i);
+  assert.match(await ask("how much time is left on my focus timer?"), /active focus session/i);
+  assert.equal(onlinePosts, 0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM "Task" WHERE "userId"=$1 AND NOT "isCompleted"', [userId])).rows[0].n, 2);
+  console.log("Skar UI passed Monday recurrence, habits, Focus state, duplicate guard, pause and stop without chat API calls");
   await page.close();
   console.log("Browser sync diagnostics acceptance passed: authenticated failure, safe report, explicit retry and recovery.");
 } finally {

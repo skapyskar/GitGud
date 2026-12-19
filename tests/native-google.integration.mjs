@@ -37,7 +37,7 @@ try {
     claims.nonce = (await response.json()).nonce;
   };
   const exchange = (proof = verifier) => post({ mode: "native-google-exchange", idToken: "synthetic", verifier: proof });
-  const legacy = await db.user.create({ data: { email, name: "Legacy", xp: 123,
+  const legacy = await db.user.create({ data: { email: email.toUpperCase(), name: "Legacy", xp: 123,
     accounts: { create: { provider: "google", providerAccountId: sub, type: "oauth" } } } });
   users.push(legacy.id);
   await begin();
