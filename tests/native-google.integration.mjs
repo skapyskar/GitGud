@@ -48,6 +48,29 @@ try {
   assert.equal((await success.json()).userId, legacy.id);
   assert.match(success.headers.get("set-cookie"), /HttpOnly/i);
   assert.equal((await exchange()).status, 401);
+  if (process.env.GITGUD_TEST_REALTIME_AUTH === "1") {
+    const origin = new URL(process.env.GITGUD_TEST_ORIGIN);
+    assert.equal(origin.hostname, "127.0.0.1");
+    const cookie = success.headers.get("set-cookie").split(";")[0];
+    const request = (path, account, session = cookie) => fetch(new URL(path, origin), {
+      headers: { cookie: session, "X-GitGud-Account": account }, redirect: "error",
+    });
+    const endpoint = "/api/sync/realtime-token";
+    assert.equal((await request(endpoint, legacy.id, "")).status, 401);
+    assert.equal((await request(endpoint, randomUUID())).status, 403);
+    const granted = await request(endpoint, legacy.id);
+    assert.equal(granted.status, 200);
+    assert.match(granted.headers.get("cache-control"), /no-store/);
+    const config = await granted.json();
+    assert.equal(config.enabled, true);
+    const claims = JSON.parse(Buffer.from(config.token.split(".")[1], "base64url"));
+    assert.equal(claims.app_user_id, legacy.id);
+    assert.equal(claims.exp - claims.iat, 300);
+    const state = await request("/api/sync/pull?after=0&sharedBootstrap=1", legacy.id);
+    assert.equal(state.status, 200);
+    assert.equal((await state.json()).user.xp, 123);
+    console.log("Google session accepted by local sync pull and scoped Realtime token route, anonymous and mismatched accounts rejected.");
+  }
   assert.equal(await db.session.count({ where: { userId: legacy.id } }), 1);
   assert.equal((await db.user.findUniqueOrThrow({ where: { id: legacy.id } })).xp, 123);
   claims.sub = randomUUID();

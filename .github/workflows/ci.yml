@@ -34,6 +34,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx prisma migrate deploy
       - run: node tests/task-transactions.integration.mjs
+      - run: node tests/native-google.integration.mjs
       - run: npm test
       - run: npm run build
         env:
