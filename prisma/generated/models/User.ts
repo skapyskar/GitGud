@@ -289,7 +289,7 @@ export type UserGroupByOutputType = {
   _max: UserMaxAggregateOutputType | null
 }
 
-type GetUserGroupByPayload<T extends UserGroupByArgs> = Prisma.PrismaPromise<
+export type GetUserGroupByPayload<T extends UserGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<UserGroupByOutputType, T['by']> &
       {
@@ -326,6 +326,8 @@ export type UserWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   taskChangeClock?: Prisma.XOR<Prisma.TaskChangeClockNullableScalarRelationFilter, Prisma.TaskChangeClockWhereInput> | null
   taskChanges?: Prisma.TaskChangeListRelationFilter
+  syncChangeClock?: Prisma.XOR<Prisma.SyncChangeClockNullableScalarRelationFilter, Prisma.SyncChangeClockWhereInput> | null
+  syncChanges?: Prisma.SyncChangeListRelationFilter
   tasks?: Prisma.TaskListRelationFilter
   dayLogs?: Prisma.DayLogListRelationFilter
   inventory?: Prisma.InventoryItemListRelationFilter
@@ -345,6 +347,7 @@ export type UserWhereInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowListRelationFilter
   assistantConnection?: Prisma.XOR<Prisma.AssistantConnectionNullableScalarRelationFilter, Prisma.AssistantConnectionWhereInput> | null
   assistantSettings?: Prisma.XOR<Prisma.AssistantSettingsNullableScalarRelationFilter, Prisma.AssistantSettingsWhereInput> | null
+  assistantQualityReport?: Prisma.XOR<Prisma.AssistantQualityReportNullableScalarRelationFilter, Prisma.AssistantQualityReportWhereInput> | null
   assistantSessions?: Prisma.AssistantSessionListRelationFilter
   assistantMemories?: Prisma.AssistantMemoryListRelationFilter
   assistantRoutines?: Prisma.AssistantRoutineListRelationFilter
@@ -373,6 +376,8 @@ export type UserOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   taskChangeClock?: Prisma.TaskChangeClockOrderByWithRelationInput
   taskChanges?: Prisma.TaskChangeOrderByRelationAggregateInput
+  syncChangeClock?: Prisma.SyncChangeClockOrderByWithRelationInput
+  syncChanges?: Prisma.SyncChangeOrderByRelationAggregateInput
   tasks?: Prisma.TaskOrderByRelationAggregateInput
   dayLogs?: Prisma.DayLogOrderByRelationAggregateInput
   inventory?: Prisma.InventoryItemOrderByRelationAggregateInput
@@ -392,6 +397,7 @@ export type UserOrderByWithRelationInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowOrderByRelationAggregateInput
   assistantConnection?: Prisma.AssistantConnectionOrderByWithRelationInput
   assistantSettings?: Prisma.AssistantSettingsOrderByWithRelationInput
+  assistantQualityReport?: Prisma.AssistantQualityReportOrderByWithRelationInput
   assistantSessions?: Prisma.AssistantSessionOrderByRelationAggregateInput
   assistantMemories?: Prisma.AssistantMemoryOrderByRelationAggregateInput
   assistantRoutines?: Prisma.AssistantRoutineOrderByRelationAggregateInput
@@ -423,6 +429,8 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   taskChangeClock?: Prisma.XOR<Prisma.TaskChangeClockNullableScalarRelationFilter, Prisma.TaskChangeClockWhereInput> | null
   taskChanges?: Prisma.TaskChangeListRelationFilter
+  syncChangeClock?: Prisma.XOR<Prisma.SyncChangeClockNullableScalarRelationFilter, Prisma.SyncChangeClockWhereInput> | null
+  syncChanges?: Prisma.SyncChangeListRelationFilter
   tasks?: Prisma.TaskListRelationFilter
   dayLogs?: Prisma.DayLogListRelationFilter
   inventory?: Prisma.InventoryItemListRelationFilter
@@ -442,6 +450,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   assistantWorkflows?: Prisma.AssistantWorkflowListRelationFilter
   assistantConnection?: Prisma.XOR<Prisma.AssistantConnectionNullableScalarRelationFilter, Prisma.AssistantConnectionWhereInput> | null
   assistantSettings?: Prisma.XOR<Prisma.AssistantSettingsNullableScalarRelationFilter, Prisma.AssistantSettingsWhereInput> | null
+  assistantQualityReport?: Prisma.XOR<Prisma.AssistantQualityReportNullableScalarRelationFilter, Prisma.AssistantQualityReportWhereInput> | null
   assistantSessions?: Prisma.AssistantSessionListRelationFilter
   assistantMemories?: Prisma.AssistantMemoryListRelationFilter
   assistantRoutines?: Prisma.AssistantRoutineListRelationFilter
@@ -516,6 +525,8 @@ export type UserCreateInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -535,6 +546,7 @@ export type UserCreateInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -563,6 +575,8 @@ export type UserUncheckedCreateInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -582,6 +596,7 @@ export type UserUncheckedCreateInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -610,6 +625,8 @@ export type UserUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -629,6 +646,7 @@ export type UserUpdateInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -657,6 +675,8 @@ export type UserUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -676,6 +696,7 @@ export type UserUncheckedUpdateInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -855,6 +876,34 @@ export type UserUpdateOneRequiredWithoutTaskChangesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutTaskChangesInput, Prisma.UserUpdateWithoutTaskChangesInput>, Prisma.UserUncheckedUpdateWithoutTaskChangesInput>
 }
 
+export type UserCreateNestedOneWithoutSyncChangeClockInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSyncChangeClockInput, Prisma.UserUncheckedCreateWithoutSyncChangeClockInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSyncChangeClockInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutSyncChangeClockNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSyncChangeClockInput, Prisma.UserUncheckedCreateWithoutSyncChangeClockInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSyncChangeClockInput
+  upsert?: Prisma.UserUpsertWithoutSyncChangeClockInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSyncChangeClockInput, Prisma.UserUpdateWithoutSyncChangeClockInput>, Prisma.UserUncheckedUpdateWithoutSyncChangeClockInput>
+}
+
+export type UserCreateNestedOneWithoutSyncChangesInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSyncChangesInput, Prisma.UserUncheckedCreateWithoutSyncChangesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSyncChangesInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutSyncChangesNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSyncChangesInput, Prisma.UserUncheckedCreateWithoutSyncChangesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSyncChangesInput
+  upsert?: Prisma.UserUpsertWithoutSyncChangesInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSyncChangesInput, Prisma.UserUpdateWithoutSyncChangesInput>, Prisma.UserUncheckedUpdateWithoutSyncChangesInput>
+}
+
 export type NullableStringFieldUpdateOperationsInput = {
   set?: string | null
 }
@@ -877,10 +926,6 @@ export type FloatFieldUpdateOperationsInput = {
   decrement?: number
   multiply?: number
   divide?: number
-}
-
-export type DateTimeFieldUpdateOperationsInput = {
-  set?: Date | string
 }
 
 export type UserCreateNestedOneWithoutTasksInput = {
@@ -1251,6 +1296,20 @@ export type UserUpdateOneRequiredWithoutTaskTombstonesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutTaskTombstonesInput, Prisma.UserUpdateWithoutTaskTombstonesInput>, Prisma.UserUncheckedUpdateWithoutTaskTombstonesInput>
 }
 
+export type UserCreateNestedOneWithoutAssistantQualityReportInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutAssistantQualityReportInput, Prisma.UserUncheckedCreateWithoutAssistantQualityReportInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutAssistantQualityReportInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutAssistantQualityReportNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutAssistantQualityReportInput, Prisma.UserUncheckedCreateWithoutAssistantQualityReportInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutAssistantQualityReportInput
+  upsert?: Prisma.UserUpsertWithoutAssistantQualityReportInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutAssistantQualityReportInput, Prisma.UserUpdateWithoutAssistantQualityReportInput>, Prisma.UserUncheckedUpdateWithoutAssistantQualityReportInput>
+}
+
 export type UserCreateWithoutTaskChangeClockInput = {
   id?: string
   name?: string | null
@@ -1269,6 +1328,8 @@ export type UserCreateWithoutTaskChangeClockInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -1288,6 +1349,7 @@ export type UserCreateWithoutTaskChangeClockInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -1315,6 +1377,8 @@ export type UserUncheckedCreateWithoutTaskChangeClockInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -1334,6 +1398,7 @@ export type UserUncheckedCreateWithoutTaskChangeClockInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -1377,6 +1442,8 @@ export type UserUpdateWithoutTaskChangeClockInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -1396,6 +1463,7 @@ export type UserUpdateWithoutTaskChangeClockInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -1423,6 +1491,8 @@ export type UserUncheckedUpdateWithoutTaskChangeClockInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -1442,6 +1512,7 @@ export type UserUncheckedUpdateWithoutTaskChangeClockInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -1469,6 +1540,8 @@ export type UserCreateWithoutTaskChangesInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -1488,6 +1561,7 @@ export type UserCreateWithoutTaskChangesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -1515,6 +1589,8 @@ export type UserUncheckedCreateWithoutTaskChangesInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -1534,6 +1610,7 @@ export type UserUncheckedCreateWithoutTaskChangesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -1577,6 +1654,8 @@ export type UserUpdateWithoutTaskChangesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -1596,6 +1675,7 @@ export type UserUpdateWithoutTaskChangesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -1623,6 +1703,8 @@ export type UserUncheckedUpdateWithoutTaskChangesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -1642,6 +1724,431 @@ export type UserUncheckedUpdateWithoutTaskChangesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUncheckedUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUncheckedUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutSyncChangeClockInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
+  tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutSyncChangeClockInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
+  tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipUncheckedCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamUncheckedCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteUncheckedCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalUncheckedCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityUncheckedCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationUncheckedCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleUncheckedCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderUncheckedCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutSyncChangeClockInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutSyncChangeClockInput, Prisma.UserUncheckedCreateWithoutSyncChangeClockInput>
+}
+
+export type UserUpsertWithoutSyncChangeClockInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutSyncChangeClockInput, Prisma.UserUncheckedUpdateWithoutSyncChangeClockInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutSyncChangeClockInput, Prisma.UserUncheckedCreateWithoutSyncChangeClockInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutSyncChangeClockInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutSyncChangeClockInput, Prisma.UserUncheckedUpdateWithoutSyncChangeClockInput>
+}
+
+export type UserUpdateWithoutSyncChangeClockInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
+  tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutSyncChangeClockInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
+  tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUncheckedUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUncheckedUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUncheckedUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUncheckedUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUncheckedUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUncheckedUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUncheckedUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUncheckedUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUncheckedUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUncheckedUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUncheckedUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutSyncChangesInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutSyncChangesInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipUncheckedCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamUncheckedCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteUncheckedCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalUncheckedCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityUncheckedCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationUncheckedCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleUncheckedCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderUncheckedCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutSyncChangesInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutSyncChangesInput, Prisma.UserUncheckedCreateWithoutSyncChangesInput>
+}
+
+export type UserUpsertWithoutSyncChangesInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutSyncChangesInput, Prisma.UserUncheckedUpdateWithoutSyncChangesInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutSyncChangesInput, Prisma.UserUncheckedCreateWithoutSyncChangesInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutSyncChangesInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutSyncChangesInput, Prisma.UserUncheckedUpdateWithoutSyncChangesInput>
+}
+
+export type UserUpdateWithoutSyncChangesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutSyncChangesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUncheckedUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUncheckedUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUncheckedUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUncheckedUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUncheckedUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUncheckedUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUncheckedUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUncheckedUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUncheckedUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -1670,6 +2177,8 @@ export type UserCreateWithoutTasksInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
@@ -1688,6 +2197,7 @@ export type UserCreateWithoutTasksInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -1716,6 +2226,8 @@ export type UserUncheckedCreateWithoutTasksInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -1734,6 +2246,7 @@ export type UserUncheckedCreateWithoutTasksInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -1778,6 +2291,8 @@ export type UserUpdateWithoutTasksInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
@@ -1796,6 +2311,7 @@ export type UserUpdateWithoutTasksInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -1824,6 +2340,8 @@ export type UserUncheckedUpdateWithoutTasksInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -1842,6 +2360,7 @@ export type UserUncheckedUpdateWithoutTasksInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -1870,6 +2389,8 @@ export type UserCreateWithoutDayLogsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
@@ -1888,6 +2409,7 @@ export type UserCreateWithoutDayLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -1916,6 +2438,8 @@ export type UserUncheckedCreateWithoutDayLogsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -1934,6 +2458,7 @@ export type UserUncheckedCreateWithoutDayLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -1978,6 +2503,8 @@ export type UserUpdateWithoutDayLogsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
@@ -1996,6 +2523,7 @@ export type UserUpdateWithoutDayLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -2024,6 +2552,8 @@ export type UserUncheckedUpdateWithoutDayLogsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2042,6 +2572,7 @@ export type UserUncheckedUpdateWithoutDayLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -2070,6 +2601,8 @@ export type UserCreateWithoutInventoryInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
@@ -2088,6 +2621,7 @@ export type UserCreateWithoutInventoryInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -2116,6 +2650,8 @@ export type UserUncheckedCreateWithoutInventoryInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2134,6 +2670,7 @@ export type UserUncheckedCreateWithoutInventoryInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -2178,6 +2715,8 @@ export type UserUpdateWithoutInventoryInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
@@ -2196,6 +2735,7 @@ export type UserUpdateWithoutInventoryInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -2224,6 +2764,8 @@ export type UserUncheckedUpdateWithoutInventoryInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2242,6 +2784,7 @@ export type UserUncheckedUpdateWithoutInventoryInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -2270,6 +2813,8 @@ export type UserCreateWithoutOwnedFamsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -2288,6 +2833,7 @@ export type UserCreateWithoutOwnedFamsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -2316,6 +2862,8 @@ export type UserUncheckedCreateWithoutOwnedFamsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -2334,6 +2882,7 @@ export type UserUncheckedCreateWithoutOwnedFamsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -2378,6 +2927,8 @@ export type UserUpdateWithoutOwnedFamsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -2396,6 +2947,7 @@ export type UserUpdateWithoutOwnedFamsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -2424,6 +2976,8 @@ export type UserUncheckedUpdateWithoutOwnedFamsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -2442,6 +2996,7 @@ export type UserUncheckedUpdateWithoutOwnedFamsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -2470,6 +3025,8 @@ export type UserCreateWithoutFamMembershipsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -2488,6 +3045,7 @@ export type UserCreateWithoutFamMembershipsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -2516,6 +3074,8 @@ export type UserUncheckedCreateWithoutFamMembershipsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -2534,6 +3094,7 @@ export type UserUncheckedCreateWithoutFamMembershipsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -2578,6 +3139,8 @@ export type UserUpdateWithoutFamMembershipsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -2596,6 +3159,7 @@ export type UserUpdateWithoutFamMembershipsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -2624,6 +3188,8 @@ export type UserUncheckedUpdateWithoutFamMembershipsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -2642,6 +3208,7 @@ export type UserUncheckedUpdateWithoutFamMembershipsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -2670,6 +3237,8 @@ export type UserCreateWithoutSentInvitesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -2688,6 +3257,7 @@ export type UserCreateWithoutSentInvitesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -2716,6 +3286,8 @@ export type UserUncheckedCreateWithoutSentInvitesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -2734,6 +3306,7 @@ export type UserUncheckedCreateWithoutSentInvitesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -2778,6 +3351,8 @@ export type UserUpdateWithoutSentInvitesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -2796,6 +3371,7 @@ export type UserUpdateWithoutSentInvitesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -2824,6 +3400,8 @@ export type UserUncheckedUpdateWithoutSentInvitesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -2842,6 +3420,7 @@ export type UserUncheckedUpdateWithoutSentInvitesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -2870,6 +3449,8 @@ export type UserCreateWithoutProposedGoalsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -2888,6 +3469,7 @@ export type UserCreateWithoutProposedGoalsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -2916,6 +3498,8 @@ export type UserUncheckedCreateWithoutProposedGoalsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -2934,6 +3518,7 @@ export type UserUncheckedCreateWithoutProposedGoalsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -2978,6 +3563,8 @@ export type UserUpdateWithoutProposedGoalsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -2996,6 +3583,7 @@ export type UserUpdateWithoutProposedGoalsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -3024,6 +3612,8 @@ export type UserUncheckedUpdateWithoutProposedGoalsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -3042,6 +3632,7 @@ export type UserUncheckedUpdateWithoutProposedGoalsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -3070,6 +3661,8 @@ export type UserCreateWithoutGoalVotesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -3088,6 +3681,7 @@ export type UserCreateWithoutGoalVotesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -3116,6 +3710,8 @@ export type UserUncheckedCreateWithoutGoalVotesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -3134,6 +3730,7 @@ export type UserUncheckedCreateWithoutGoalVotesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -3178,6 +3775,8 @@ export type UserUpdateWithoutGoalVotesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -3196,6 +3795,7 @@ export type UserUpdateWithoutGoalVotesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -3224,6 +3824,8 @@ export type UserUncheckedUpdateWithoutGoalVotesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -3242,6 +3844,7 @@ export type UserUncheckedUpdateWithoutGoalVotesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -3270,6 +3873,8 @@ export type UserCreateWithoutFamActivitiesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -3288,6 +3893,7 @@ export type UserCreateWithoutFamActivitiesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -3316,6 +3922,8 @@ export type UserUncheckedCreateWithoutFamActivitiesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -3334,6 +3942,7 @@ export type UserUncheckedCreateWithoutFamActivitiesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -3378,6 +3987,8 @@ export type UserUpdateWithoutFamActivitiesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -3396,6 +4007,7 @@ export type UserUpdateWithoutFamActivitiesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -3424,6 +4036,8 @@ export type UserUncheckedUpdateWithoutFamActivitiesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -3442,6 +4056,7 @@ export type UserUncheckedUpdateWithoutFamActivitiesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -3470,6 +4085,8 @@ export type UserCreateWithoutChallengesSentInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -3488,6 +4105,7 @@ export type UserCreateWithoutChallengesSentInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -3516,6 +4134,8 @@ export type UserUncheckedCreateWithoutChallengesSentInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -3534,6 +4154,7 @@ export type UserUncheckedCreateWithoutChallengesSentInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -3567,6 +4188,8 @@ export type UserCreateWithoutChallengesReceivedInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -3585,6 +4208,7 @@ export type UserCreateWithoutChallengesReceivedInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -3613,6 +4237,8 @@ export type UserUncheckedCreateWithoutChallengesReceivedInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -3631,6 +4257,7 @@ export type UserUncheckedCreateWithoutChallengesReceivedInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -3664,6 +4291,8 @@ export type UserCreateWithoutWonChallengesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -3682,6 +4311,7 @@ export type UserCreateWithoutWonChallengesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -3710,6 +4340,8 @@ export type UserUncheckedCreateWithoutWonChallengesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -3728,6 +4360,7 @@ export type UserUncheckedCreateWithoutWonChallengesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -3772,6 +4405,8 @@ export type UserUpdateWithoutChallengesSentInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -3790,6 +4425,7 @@ export type UserUpdateWithoutChallengesSentInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -3818,6 +4454,8 @@ export type UserUncheckedUpdateWithoutChallengesSentInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -3836,6 +4474,7 @@ export type UserUncheckedUpdateWithoutChallengesSentInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -3875,6 +4514,8 @@ export type UserUpdateWithoutChallengesReceivedInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -3893,6 +4534,7 @@ export type UserUpdateWithoutChallengesReceivedInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -3921,6 +4563,8 @@ export type UserUncheckedUpdateWithoutChallengesReceivedInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -3939,6 +4583,7 @@ export type UserUncheckedUpdateWithoutChallengesReceivedInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -3978,6 +4623,8 @@ export type UserUpdateWithoutWonChallengesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -3996,6 +4643,7 @@ export type UserUpdateWithoutWonChallengesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -4024,6 +4672,8 @@ export type UserUncheckedUpdateWithoutWonChallengesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -4042,6 +4692,7 @@ export type UserUncheckedUpdateWithoutWonChallengesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -4070,6 +4721,8 @@ export type UserCreateWithoutAccountsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -4088,6 +4741,7 @@ export type UserCreateWithoutAccountsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -4116,6 +4770,8 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -4134,6 +4790,7 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -4178,6 +4835,8 @@ export type UserUpdateWithoutAccountsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -4196,6 +4855,7 @@ export type UserUpdateWithoutAccountsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -4224,6 +4884,8 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -4242,6 +4904,7 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -4270,6 +4933,8 @@ export type UserCreateWithoutSessionsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -4288,6 +4953,7 @@ export type UserCreateWithoutSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -4316,6 +4982,8 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -4334,6 +5002,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -4378,6 +5047,8 @@ export type UserUpdateWithoutSessionsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -4396,6 +5067,7 @@ export type UserUpdateWithoutSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -4424,6 +5096,8 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -4442,6 +5116,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -4470,6 +5145,8 @@ export type UserCreateWithoutSyncMutationsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -4488,6 +5165,7 @@ export type UserCreateWithoutSyncMutationsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -4516,6 +5194,8 @@ export type UserUncheckedCreateWithoutSyncMutationsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -4534,6 +5214,7 @@ export type UserUncheckedCreateWithoutSyncMutationsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -4578,6 +5259,8 @@ export type UserUpdateWithoutSyncMutationsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -4596,6 +5279,7 @@ export type UserUpdateWithoutSyncMutationsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -4624,6 +5308,8 @@ export type UserUncheckedUpdateWithoutSyncMutationsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -4642,6 +5328,7 @@ export type UserUncheckedUpdateWithoutSyncMutationsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -4670,6 +5357,8 @@ export type UserCreateWithoutAssistantLogsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -4688,6 +5377,7 @@ export type UserCreateWithoutAssistantLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -4716,6 +5406,8 @@ export type UserUncheckedCreateWithoutAssistantLogsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -4734,6 +5426,7 @@ export type UserUncheckedCreateWithoutAssistantLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -4778,6 +5471,8 @@ export type UserUpdateWithoutAssistantLogsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -4796,6 +5491,7 @@ export type UserUpdateWithoutAssistantLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -4824,6 +5520,8 @@ export type UserUncheckedUpdateWithoutAssistantLogsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -4842,6 +5540,7 @@ export type UserUncheckedUpdateWithoutAssistantLogsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -4870,6 +5569,8 @@ export type UserCreateWithoutAssistantWorkflowsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -4888,6 +5589,7 @@ export type UserCreateWithoutAssistantWorkflowsInput = {
   assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -4916,6 +5618,8 @@ export type UserUncheckedCreateWithoutAssistantWorkflowsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -4934,6 +5638,7 @@ export type UserUncheckedCreateWithoutAssistantWorkflowsInput = {
   assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -4978,6 +5683,8 @@ export type UserUpdateWithoutAssistantWorkflowsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -4996,6 +5703,7 @@ export type UserUpdateWithoutAssistantWorkflowsInput = {
   assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -5024,6 +5732,8 @@ export type UserUncheckedUpdateWithoutAssistantWorkflowsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -5042,6 +5752,7 @@ export type UserUncheckedUpdateWithoutAssistantWorkflowsInput = {
   assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -5070,6 +5781,8 @@ export type UserCreateWithoutAssistantRoutinesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -5089,6 +5802,7 @@ export type UserCreateWithoutAssistantRoutinesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
@@ -5116,6 +5830,8 @@ export type UserUncheckedCreateWithoutAssistantRoutinesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -5135,6 +5851,7 @@ export type UserUncheckedCreateWithoutAssistantRoutinesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
@@ -5178,6 +5895,8 @@ export type UserUpdateWithoutAssistantRoutinesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -5197,6 +5916,7 @@ export type UserUpdateWithoutAssistantRoutinesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
@@ -5224,6 +5944,8 @@ export type UserUncheckedUpdateWithoutAssistantRoutinesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -5243,6 +5965,7 @@ export type UserUncheckedUpdateWithoutAssistantRoutinesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
@@ -5270,6 +5993,8 @@ export type UserCreateWithoutAssistantRoutineRunsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -5289,6 +6014,7 @@ export type UserCreateWithoutAssistantRoutineRunsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -5316,6 +6042,8 @@ export type UserUncheckedCreateWithoutAssistantRoutineRunsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -5335,6 +6063,7 @@ export type UserUncheckedCreateWithoutAssistantRoutineRunsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -5378,6 +6107,8 @@ export type UserUpdateWithoutAssistantRoutineRunsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -5397,6 +6128,7 @@ export type UserUpdateWithoutAssistantRoutineRunsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -5424,6 +6156,8 @@ export type UserUncheckedUpdateWithoutAssistantRoutineRunsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -5443,6 +6177,7 @@ export type UserUncheckedUpdateWithoutAssistantRoutineRunsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -5470,6 +6205,8 @@ export type UserCreateWithoutAssistantRulesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -5489,6 +6226,7 @@ export type UserCreateWithoutAssistantRulesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -5516,6 +6254,8 @@ export type UserUncheckedCreateWithoutAssistantRulesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -5535,6 +6275,7 @@ export type UserUncheckedCreateWithoutAssistantRulesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -5578,6 +6319,8 @@ export type UserUpdateWithoutAssistantRulesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -5597,6 +6340,7 @@ export type UserUpdateWithoutAssistantRulesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -5624,6 +6368,8 @@ export type UserUncheckedUpdateWithoutAssistantRulesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -5643,6 +6389,7 @@ export type UserUncheckedUpdateWithoutAssistantRulesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -5670,6 +6417,8 @@ export type UserCreateWithoutAssistantConnectionInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -5688,6 +6437,7 @@ export type UserCreateWithoutAssistantConnectionInput = {
   assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -5716,6 +6466,8 @@ export type UserUncheckedCreateWithoutAssistantConnectionInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -5734,6 +6486,7 @@ export type UserUncheckedCreateWithoutAssistantConnectionInput = {
   assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -5778,6 +6531,8 @@ export type UserUpdateWithoutAssistantConnectionInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -5796,6 +6551,7 @@ export type UserUpdateWithoutAssistantConnectionInput = {
   assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -5824,6 +6580,8 @@ export type UserUncheckedUpdateWithoutAssistantConnectionInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -5842,6 +6600,7 @@ export type UserUncheckedUpdateWithoutAssistantConnectionInput = {
   assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -5870,6 +6629,8 @@ export type UserCreateWithoutAssistantSettingsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -5888,6 +6649,7 @@ export type UserCreateWithoutAssistantSettingsInput = {
   assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -5916,6 +6678,8 @@ export type UserUncheckedCreateWithoutAssistantSettingsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -5934,6 +6698,7 @@ export type UserUncheckedCreateWithoutAssistantSettingsInput = {
   assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -5978,6 +6743,8 @@ export type UserUpdateWithoutAssistantSettingsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -5996,6 +6763,7 @@ export type UserUpdateWithoutAssistantSettingsInput = {
   assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -6024,6 +6792,8 @@ export type UserUncheckedUpdateWithoutAssistantSettingsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -6042,6 +6812,7 @@ export type UserUncheckedUpdateWithoutAssistantSettingsInput = {
   assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -6070,6 +6841,8 @@ export type UserCreateWithoutAssistantSessionsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -6089,6 +6862,7 @@ export type UserCreateWithoutAssistantSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
@@ -6116,6 +6890,8 @@ export type UserUncheckedCreateWithoutAssistantSessionsInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -6135,6 +6911,7 @@ export type UserUncheckedCreateWithoutAssistantSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
@@ -6178,6 +6955,8 @@ export type UserUpdateWithoutAssistantSessionsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -6197,6 +6976,7 @@ export type UserUpdateWithoutAssistantSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
@@ -6224,6 +7004,8 @@ export type UserUncheckedUpdateWithoutAssistantSessionsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -6243,6 +7025,7 @@ export type UserUncheckedUpdateWithoutAssistantSessionsInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
@@ -6270,6 +7053,8 @@ export type UserCreateWithoutAssistantMemoriesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -6289,6 +7074,7 @@ export type UserCreateWithoutAssistantMemoriesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
@@ -6316,6 +7102,8 @@ export type UserUncheckedCreateWithoutAssistantMemoriesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -6335,6 +7123,7 @@ export type UserUncheckedCreateWithoutAssistantMemoriesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
@@ -6378,6 +7167,8 @@ export type UserUpdateWithoutAssistantMemoriesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -6397,6 +7188,7 @@ export type UserUpdateWithoutAssistantMemoriesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
@@ -6424,6 +7216,8 @@ export type UserUncheckedUpdateWithoutAssistantMemoriesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -6443,6 +7237,7 @@ export type UserUncheckedUpdateWithoutAssistantMemoriesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
@@ -6470,6 +7265,8 @@ export type UserCreateWithoutRemindersInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -6489,6 +7286,7 @@ export type UserCreateWithoutRemindersInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -6516,6 +7314,8 @@ export type UserUncheckedCreateWithoutRemindersInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -6535,6 +7335,7 @@ export type UserUncheckedCreateWithoutRemindersInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -6578,6 +7379,8 @@ export type UserUpdateWithoutRemindersInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -6597,6 +7400,7 @@ export type UserUpdateWithoutRemindersInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -6624,6 +7428,8 @@ export type UserUncheckedUpdateWithoutRemindersInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -6643,6 +7449,7 @@ export type UserUncheckedUpdateWithoutRemindersInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -6670,6 +7477,8 @@ export type UserCreateWithoutTaskTombstonesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
@@ -6689,6 +7498,7 @@ export type UserCreateWithoutTaskTombstonesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
@@ -6716,6 +7526,8 @@ export type UserUncheckedCreateWithoutTaskTombstonesInput = {
   updatedAt?: Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
   tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
   dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
   inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
@@ -6735,6 +7547,7 @@ export type UserUncheckedCreateWithoutTaskTombstonesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
   assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
@@ -6778,6 +7591,8 @@ export type UserUpdateWithoutTaskTombstonesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
@@ -6797,6 +7612,7 @@ export type UserUpdateWithoutTaskTombstonesInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
@@ -6824,6 +7640,220 @@ export type UserUncheckedUpdateWithoutTaskTombstonesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
+  tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUncheckedUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUncheckedUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUncheckedUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUncheckedUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUncheckedUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUncheckedUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUncheckedUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUncheckedUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUncheckedUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUncheckedUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutAssistantQualityReportInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
+  tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutAssistantQualityReportInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
+  tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipUncheckedCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamUncheckedCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteUncheckedCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalUncheckedCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityUncheckedCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationUncheckedCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleUncheckedCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderUncheckedCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutAssistantQualityReportInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutAssistantQualityReportInput, Prisma.UserUncheckedCreateWithoutAssistantQualityReportInput>
+}
+
+export type UserUpsertWithoutAssistantQualityReportInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutAssistantQualityReportInput, Prisma.UserUncheckedUpdateWithoutAssistantQualityReportInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutAssistantQualityReportInput, Prisma.UserUncheckedCreateWithoutAssistantQualityReportInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutAssistantQualityReportInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutAssistantQualityReportInput, Prisma.UserUncheckedUpdateWithoutAssistantQualityReportInput>
+}
+
+export type UserUpdateWithoutAssistantQualityReportInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
+  tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutAssistantQualityReportInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
   tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
   dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
   inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
@@ -6849,6 +7879,7 @@ export type UserUncheckedUpdateWithoutTaskTombstonesInput = {
   assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
   assistantRules?: Prisma.AssistantRuleUncheckedUpdateManyWithoutUserNestedInput
   reminders?: Prisma.ReminderUncheckedUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedUpdateManyWithoutUserNestedInput
 }
 
 
@@ -6858,6 +7889,7 @@ export type UserUncheckedUpdateWithoutTaskTombstonesInput = {
 
 export type UserCountOutputType = {
   taskChanges: number
+  syncChanges: number
   tasks: number
   dayLogs: number
   inventory: number
@@ -6886,6 +7918,7 @@ export type UserCountOutputType = {
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   taskChanges?: boolean | UserCountOutputTypeCountTaskChangesArgs
+  syncChanges?: boolean | UserCountOutputTypeCountSyncChangesArgs
   tasks?: boolean | UserCountOutputTypeCountTasksArgs
   dayLogs?: boolean | UserCountOutputTypeCountDayLogsArgs
   inventory?: boolean | UserCountOutputTypeCountInventoryArgs
@@ -6927,6 +7960,13 @@ export type UserCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensi
  */
 export type UserCountOutputTypeCountTaskChangesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.TaskChangeWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountSyncChangesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.SyncChangeWhereInput
 }
 
 /**
@@ -7117,6 +8157,8 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   updatedAt?: boolean
   taskChangeClock?: boolean | Prisma.User$taskChangeClockArgs<ExtArgs>
   taskChanges?: boolean | Prisma.User$taskChangesArgs<ExtArgs>
+  syncChangeClock?: boolean | Prisma.User$syncChangeClockArgs<ExtArgs>
+  syncChanges?: boolean | Prisma.User$syncChangesArgs<ExtArgs>
   tasks?: boolean | Prisma.User$tasksArgs<ExtArgs>
   dayLogs?: boolean | Prisma.User$dayLogsArgs<ExtArgs>
   inventory?: boolean | Prisma.User$inventoryArgs<ExtArgs>
@@ -7136,6 +8178,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   assistantWorkflows?: boolean | Prisma.User$assistantWorkflowsArgs<ExtArgs>
   assistantConnection?: boolean | Prisma.User$assistantConnectionArgs<ExtArgs>
   assistantSettings?: boolean | Prisma.User$assistantSettingsArgs<ExtArgs>
+  assistantQualityReport?: boolean | Prisma.User$assistantQualityReportArgs<ExtArgs>
   assistantSessions?: boolean | Prisma.User$assistantSessionsArgs<ExtArgs>
   assistantMemories?: boolean | Prisma.User$assistantMemoriesArgs<ExtArgs>
   assistantRoutines?: boolean | Prisma.User$assistantRoutinesArgs<ExtArgs>
@@ -7207,6 +8250,8 @@ export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = run
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   taskChangeClock?: boolean | Prisma.User$taskChangeClockArgs<ExtArgs>
   taskChanges?: boolean | Prisma.User$taskChangesArgs<ExtArgs>
+  syncChangeClock?: boolean | Prisma.User$syncChangeClockArgs<ExtArgs>
+  syncChanges?: boolean | Prisma.User$syncChangesArgs<ExtArgs>
   tasks?: boolean | Prisma.User$tasksArgs<ExtArgs>
   dayLogs?: boolean | Prisma.User$dayLogsArgs<ExtArgs>
   inventory?: boolean | Prisma.User$inventoryArgs<ExtArgs>
@@ -7226,6 +8271,7 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   assistantWorkflows?: boolean | Prisma.User$assistantWorkflowsArgs<ExtArgs>
   assistantConnection?: boolean | Prisma.User$assistantConnectionArgs<ExtArgs>
   assistantSettings?: boolean | Prisma.User$assistantSettingsArgs<ExtArgs>
+  assistantQualityReport?: boolean | Prisma.User$assistantQualityReportArgs<ExtArgs>
   assistantSessions?: boolean | Prisma.User$assistantSessionsArgs<ExtArgs>
   assistantMemories?: boolean | Prisma.User$assistantMemoriesArgs<ExtArgs>
   assistantRoutines?: boolean | Prisma.User$assistantRoutinesArgs<ExtArgs>
@@ -7243,6 +8289,8 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   objects: {
     taskChangeClock: Prisma.$TaskChangeClockPayload<ExtArgs> | null
     taskChanges: Prisma.$TaskChangePayload<ExtArgs>[]
+    syncChangeClock: Prisma.$SyncChangeClockPayload<ExtArgs> | null
+    syncChanges: Prisma.$SyncChangePayload<ExtArgs>[]
     tasks: Prisma.$TaskPayload<ExtArgs>[]
     dayLogs: Prisma.$DayLogPayload<ExtArgs>[]
     inventory: Prisma.$InventoryItemPayload<ExtArgs>[]
@@ -7262,6 +8310,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     assistantWorkflows: Prisma.$AssistantWorkflowPayload<ExtArgs>[]
     assistantConnection: Prisma.$AssistantConnectionPayload<ExtArgs> | null
     assistantSettings: Prisma.$AssistantSettingsPayload<ExtArgs> | null
+    assistantQualityReport: Prisma.$AssistantQualityReportPayload<ExtArgs> | null
     assistantSessions: Prisma.$AssistantSessionPayload<ExtArgs>[]
     assistantMemories: Prisma.$AssistantMemoryPayload<ExtArgs>[]
     assistantRoutines: Prisma.$AssistantRoutinePayload<ExtArgs>[]
@@ -7683,6 +8732,8 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   readonly [Symbol.toStringTag]: "PrismaPromise"
   taskChangeClock<T extends Prisma.User$taskChangeClockArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$taskChangeClockArgs<ExtArgs>>): Prisma.Prisma__TaskChangeClockClient<runtime.Types.Result.GetResult<Prisma.$TaskChangeClockPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   taskChanges<T extends Prisma.User$taskChangesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$taskChangesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TaskChangePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  syncChangeClock<T extends Prisma.User$syncChangeClockArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$syncChangeClockArgs<ExtArgs>>): Prisma.Prisma__SyncChangeClockClient<runtime.Types.Result.GetResult<Prisma.$SyncChangeClockPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  syncChanges<T extends Prisma.User$syncChangesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$syncChangesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SyncChangePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   tasks<T extends Prisma.User$tasksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$tasksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   dayLogs<T extends Prisma.User$dayLogsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$dayLogsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DayLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   inventory<T extends Prisma.User$inventoryArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$inventoryArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$InventoryItemPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -7702,6 +8753,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   assistantWorkflows<T extends Prisma.User$assistantWorkflowsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantWorkflowsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssistantWorkflowPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   assistantConnection<T extends Prisma.User$assistantConnectionArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantConnectionArgs<ExtArgs>>): Prisma.Prisma__AssistantConnectionClient<runtime.Types.Result.GetResult<Prisma.$AssistantConnectionPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   assistantSettings<T extends Prisma.User$assistantSettingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantSettingsArgs<ExtArgs>>): Prisma.Prisma__AssistantSettingsClient<runtime.Types.Result.GetResult<Prisma.$AssistantSettingsPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  assistantQualityReport<T extends Prisma.User$assistantQualityReportArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantQualityReportArgs<ExtArgs>>): Prisma.Prisma__AssistantQualityReportClient<runtime.Types.Result.GetResult<Prisma.$AssistantQualityReportPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   assistantSessions<T extends Prisma.User$assistantSessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantSessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssistantSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   assistantMemories<T extends Prisma.User$assistantMemoriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantMemoriesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   assistantRoutines<T extends Prisma.User$assistantRoutinesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$assistantRoutinesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssistantRoutinePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -7950,6 +9002,11 @@ export type UserFindManyArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
    * Skip the first `n` Users.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of Users.
+   */
   distinct?: Prisma.UserScalarFieldEnum | Prisma.UserScalarFieldEnum[]
 }
 
@@ -8182,6 +9239,49 @@ export type User$taskChangesArgs<ExtArgs extends runtime.Types.Extensions.Intern
   take?: number
   skip?: number
   distinct?: Prisma.TaskChangeScalarFieldEnum | Prisma.TaskChangeScalarFieldEnum[]
+}
+
+/**
+ * User.syncChangeClock
+ */
+export type User$syncChangeClockArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the SyncChangeClock
+   */
+  select?: Prisma.SyncChangeClockSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the SyncChangeClock
+   */
+  omit?: Prisma.SyncChangeClockOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.SyncChangeClockInclude<ExtArgs> | null
+  where?: Prisma.SyncChangeClockWhereInput
+}
+
+/**
+ * User.syncChanges
+ */
+export type User$syncChangesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the SyncChange
+   */
+  select?: Prisma.SyncChangeSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the SyncChange
+   */
+  omit?: Prisma.SyncChangeOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.SyncChangeInclude<ExtArgs> | null
+  where?: Prisma.SyncChangeWhereInput
+  orderBy?: Prisma.SyncChangeOrderByWithRelationInput | Prisma.SyncChangeOrderByWithRelationInput[]
+  cursor?: Prisma.SyncChangeWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.SyncChangeScalarFieldEnum | Prisma.SyncChangeScalarFieldEnum[]
 }
 
 /**
@@ -8628,6 +9728,25 @@ export type User$assistantSettingsArgs<ExtArgs extends runtime.Types.Extensions.
    */
   include?: Prisma.AssistantSettingsInclude<ExtArgs> | null
   where?: Prisma.AssistantSettingsWhereInput
+}
+
+/**
+ * User.assistantQualityReport
+ */
+export type User$assistantQualityReportArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AssistantQualityReport
+   */
+  select?: Prisma.AssistantQualityReportSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AssistantQualityReport
+   */
+  omit?: Prisma.AssistantQualityReportOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AssistantQualityReportInclude<ExtArgs> | null
+  where?: Prisma.AssistantQualityReportWhereInput
 }
 
 /**

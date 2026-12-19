@@ -49,3 +49,11 @@ export function adjustFocusSession(session: FocusSessionSnapshot, seconds: numbe
   return { ...session, durationSeconds, remainingSeconds, endsAt: active ? now + remainingSeconds * 1000 : null,
     paused: !active && session.paused && remainingSeconds > 0 };
 }
+
+/** Distinguish a live session from an elapsed deadline without discarding a paused timer. */
+export function focusStartBlock(session: FocusSessionSnapshot, requestedDuration: number, now = Date.now()): "running" | "paused" | "invalid-duration" | null {
+  if (!Number.isSafeInteger(requestedDuration) || requestedDuration < MIN_DURATION || requestedDuration > MAX_DURATION) return "invalid-duration";
+  if (session.endsAt !== null && session.endsAt > now) return "running";
+  if (session.paused && session.remainingSeconds > 0) return "paused";
+  return null;
+}

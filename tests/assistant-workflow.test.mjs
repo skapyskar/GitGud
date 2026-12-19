@@ -30,7 +30,10 @@ const basePlanCapabilities = registerAssistantCapabilities([
   { name: "update_task", description: "Update task", parameters: { type: "object", required: ["taskId"], properties: {
     taskId: { type: "string", minLength: 1, maxLength: 100 }, tier: { type: "string", enum: ["S", "A", "B", "C"] },
   } } },
-  { name: "search_tasks", description: "Search tasks", parameters: { type: "object", properties: { query: { type: "string" } } } },
+  { name: "search_tasks", description: "Search tasks", parameters: { type: "object", properties: {
+    query: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 20 },
+    offset: { type: "integer", minimum: 0, maximum: 1000 },
+  } } },
 ]);
 const planCapabilities = [...basePlanCapabilities, ...routineCapabilities(basePlanCapabilities).filter(capability => capability.target === "device")];
 const planConstraints = { maxSteps: 8, validateAllBeforeExecution: true };
@@ -84,6 +87,29 @@ test("resuming a plan skips completed effects and restores their results for dep
   assert.equal(calls[0].taskId, "task-from-prior-result");
 });
 
+test("independent approval steps run before direct writes and resume without replay", async () => {
+  const checked = validateWorkflowPlan({ version: 1, constraints: planConstraints, steps: [
+    { id: "replacement", capabilityId: "tasks.create", dependsOn: [], input: { title: "Tea Time", type: "DAILY" } },
+    { id: "remove-old", capabilityId: "tasks.update", dependsOn: [], input: { taskId: "old-tea", tier: "A" } },
+  ] }, planCapabilities);
+  assert.equal(checked.valid, true, checked.valid ? undefined : checked.error);
+  const firstCalls = [];
+  const paused = await executeValidatedWorkflowPlan({ plan: checked.plan, execute: async step => {
+    firstCalls.push(step.id);
+    return { ok: true, result: { requiresConfirmation: true, approvalId: "approval-1" }, pause: "WAITING_APPROVAL" };
+  } });
+  assert.equal(paused.status, "WAITING_APPROVAL");
+  assert.deepEqual(firstCalls, ["remove-old"], "No replacement create may commit before the destructive edit is approved.");
+  const resumedCalls = [];
+  const resumed = await executeValidatedWorkflowPlan({ plan: checked.plan, completedStepIds: ["remove-old"],
+    initialResults: { "remove-old": { committed: true } }, execute: async step => {
+      resumedCalls.push(step.id);
+      return { ok: true, result: { title: "Tea Time" } };
+    } });
+  assert.equal(resumed.status, "COMPLETED");
+  assert.deepEqual(resumedCalls, ["replacement"]);
+});
+
 test("plan validation rejects cycles, undeclared result references, unavailable capabilities and denied authorization", () => {
   const step = { id: "read", capabilityId: "tasks.search", input: { query: "math" }, dependsOn: [] };
   assert.equal(validateWorkflowPlan({ version: 1, constraints: planConstraints, steps: [
@@ -105,6 +131,28 @@ test("plan validation rejects cycles, undeclared result references, unavailable 
     { id: "x", capabilityId: "device.execute", input: {}, dependsOn: [] },
   ] }, planCapabilities).valid, false);
   assert.equal(validateWorkflowPlan({ version: 1, constraints: planConstraints, steps: [step] }, planCapabilities, () => false).valid, false);
+});
+
+test("workflow prevalidation applies only bounded search pagination normalization", () => {
+  const checked = validateWorkflowPlan({ version: 1, constraints: planConstraints, steps: [
+    { id: "read", capabilityId: "tasks.search", input: { query: "today", limit: 500, offset: 5000 }, dependsOn: [] },
+  ] }, planCapabilities);
+  assert.equal(checked.valid, true, checked.valid ? undefined : checked.error);
+  assert.deepEqual(checked.plan.steps[0].input, { query: "today", limit: 20, offset: 1000 });
+
+  const malformed = validateWorkflowPlan({ version: 1, constraints: planConstraints, steps: [
+    { id: "read", capabilityId: "tasks.search", input: { query: "today", limit: 2.5 }, dependsOn: [] },
+  ] }, planCapabilities);
+  assert.equal(malformed.valid, false, "Non-integer arguments must still fail the production schema.");
+});
+
+test("workflow prevalidation rejects duplicate task creations before any write can begin", () => {
+  const duplicate = validateWorkflowPlan({ version: 1, constraints: planConstraints, steps: [
+    { id: "create-a", capabilityId: "tasks.create", input: { title: "Tea Time", type: "WEEKLY" }, dependsOn: [] },
+    { id: "create-b", capabilityId: "tasks.create", input: { title: "  tea   time ", type: "DAILY" }, dependsOn: [] },
+  ] }, planCapabilities);
+  assert.equal(duplicate.valid, false);
+  assert.match(duplicate.error, /same task more than once/i);
 });
 
 test("unknown device outcomes stop a plan without replaying later steps", async () => {
@@ -200,6 +248,10 @@ test("workflow outcome distinguishes proposals, commits, partial results and unk
   assert.deepEqual(partial.summary.approvalIds, ["approve-2"]);
 
   assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "complete_task", ok: true }] }).state, "COMMITTED");
+  assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "create_reminder", ok: true,
+    result: { saved: true, scheduleState: "scheduled" } }] }).state, "COMMITTED");
+  assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "set_habit_occurrence", ok: true,
+    result: { success: true } }] }).state, "COMMITTED");
   assert.equal(classifyAssistantWorkflowOutcome({ toolResults: [{ tool: "focus.start", ok: true,
     result: { pendingDeviceAction: { actionId: "pending" } } }] }).state, "WAITING_DEVICE");
   assert.equal(classifyAssistantWorkflowOutcome({ issue: "outcome-unknown" }).state, "OUTCOME_UNKNOWN");

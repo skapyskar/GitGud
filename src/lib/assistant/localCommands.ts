@@ -4,12 +4,13 @@ type SearchList = "all" | "backlog" | "habits";
 
 export type LocalCommand =
   | { kind: "compound"; actions: Array<Extract<LocalCommand, { kind: "create" | "rename" | "prioritize" }>> }
+  | { kind: "clarifyInventory"; prompt: string }
   | { kind: "help" | "progress" | "next" | "greet" | "thanks" | "syncStatus" | "retrySync" }
   | { kind: "list"; list: List }
   | { kind: "list"; list: "weekday"; weekday: number; nextWeek: boolean }
   | { kind: "search"; query: string; list: SearchList | "today" | "tomorrow" | "overdue";
       status?: "open" | "completed" | "all"; tier?: "S" | "A" | "B" | "C";
-      category?: "DEV" | "ACADEMICS" | "HEALTH" | "LIFE"; sortBy?: "priority" | "deadline" | "schedule" | "title" | "newest" }
+      category?: "DEV" | "ACADEMICS" | "HEALTH" | "LIFE"; sortBy?: "priority" | "deadline" | "schedule" | "title" | "newest"; titlesOnly?: boolean }
   | { kind: "create"; title: string; list: Day | "backlog" | "daily habit" | "weekly habit"; repeatDays?: string }
   | { kind: "move"; target: string; day: Day }
   | { kind: "repeat"; target: string; repeatDays: string }
@@ -27,6 +28,28 @@ export type LocalInterpretation = {
   constraints: string[];
   clauses: Array<{ text: string; action: LocalCommand | null; entities: string[]; constraints: string[]; executable: boolean }>;
 };
+
+export type LocalFollowUpIntent = "what-changed" | "why-recommendation" | null;
+
+/** Classify short follow-ups against the immediately preceding local turn. */
+export function classifyLocalFollowUp(value: string): LocalFollowUpIntent {
+  const text = value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const asksWhy = /\bwhy\b/.test(text) &&
+    (/\b(?:recommend(?:ed|ation)?|suggest(?:ed|ion)?|choose|chose|pick|picked)\b/.test(text) ||
+      /^why (?:that|this) (?:one|task|option)$/.test(text));
+  if (asksWhy) return "why-recommendation";
+  const asksWhatChanged = /\bwhat\b/.test(text) &&
+    /\b(?:change|changed|changes|update|updated|updates|do|did|happen|saved?)\b/.test(text) &&
+    (/\b(?:you|just|previous|previously|last|reply|response|earlier)\b/.test(text) ||
+      /^what changed$/.test(text));
+  return asksWhatChanged ? "what-changed" : null;
+}
+
+export function formatLocalChangeFollowUp(lastLocalAction?: string, lastLocalResponse?: string): string | null {
+  if (lastLocalAction) return `My last local action was: ${lastLocalAction}`;
+  if (lastLocalResponse) return `My previous local reply was: ${lastLocalResponse}`;
+  return null;
+}
 
 export type LocalTaskMetadataChange = { taskId: string; expectedVersion: number; title?: string; tier?: "S" | "A" | "B" | "C" };
 
@@ -60,6 +83,12 @@ export function resolveLocalTaskMetadataUpdates(
 
 /** Parse a bounded compound request only when every clause independently maps to a supported command. */
 export function interpretLocalRequest(input: string): LocalInterpretation {
+  const previousPromptCorrection = PREVIOUS_PROMPT_CORRECTION.exec(input.trim());
+  if (previousPromptCorrection) {
+    const corrected = interpretLocalRequest(previousPromptCorrection[1]);
+    if (corrected.intent !== "unresolved" && corrected.actions.length > 0 &&
+        corrected.actions.every(action => LOCAL_READ_COMMANDS.has(action.kind))) return corrected;
+  }
   const normalized = normalizeUtterance(input);
   const pieces = splitLocalClauses(normalized).flatMap(text => {
     const multiple = parseCoordinatedTaskCreation(text);
@@ -71,17 +100,27 @@ export function interpretLocalRequest(input: string): LocalInterpretation {
   const taskCreateAndMetadataUpdates = resolved.length > 0 &&
     resolved.every(item => item.kind === "create" || item.kind === "rename" || item.kind === "prioritize") &&
     resolved.some(item => item.kind === "create") && resolved.some(item => item.kind === "rename" || item.kind === "prioritize");
-  const supported = resolved.length === pieces.length && resolved.length > 0 && pieces.length <= 4 &&
-    (allCreates || allMetadataUpdates || taskCreateAndMetadataUpdates) && !hasNegationOrException(normalized);
+  // A phrase such as “create a 25-minute reading habit” must not fall through
+  // the generic task parser as a one-off task title. The user asked for a
+  // recurring habit, which needs recurrence details and a weekly-task shape.
+  const ambiguousHabitClauses = pieces.filter(item => item.action?.kind === "create" &&
+    item.action.list !== "daily habit" && item.action.list !== "weekly habit" &&
+    /\bhabit\b/i.test(item.text) && !/\b(?:task|quest)\s+(?:called|named)\b/i.test(item.text));
+  const ambiguousHabitText = new Set(ambiguousHabitClauses.map(item => item.text));
+  const unresolvedClauses = pieces.filter(item => !item.action || ambiguousHabitText.has(item.text)).map(item => item.text);
+  const negatedOrExcepted = hasNegationOrException(normalized);
+  const completeSingle = pieces.length === 1 && resolved.length === 1 && unresolvedClauses.length === 0 && !negatedOrExcepted;
+  const supportedCompound = resolved.length === pieces.length && unresolvedClauses.length === 0 && resolved.length > 1 && pieces.length <= 4 &&
+    (allCreates || allMetadataUpdates || taskCreateAndMetadataUpdates) && !negatedOrExcepted;
+  const supported = completeSingle || supportedCompound;
   const clauseEntities = (action: LocalCommand | null) => action ? action.kind === "create" ? [action.title] : "target" in action ? [action.target] : [] : [];
   const clauseConstraints = (text: string) => text.match(/\b(?:today|tomorrow|backlog|daily|weekly|every\s+[a-z, ]+)\b/gi) ?? [];
   const clauses = pieces.map(item => ({ text: item.text, action: item.action, entities: clauseEntities(item.action),
     constraints: clauseConstraints(item.text), executable: supported }));
-  const unresolvedClauses = pieces.filter((_, index) => !pieces[index].action).map(item => item.text);
   const constraints = clauses.flatMap(item => item.constraints);
   const entities = resolved.flatMap(item => item.kind === "create" ? [item.title] : "target" in item ? [item.target] : []);
   if (supported) return { intent: resolved.length > 1 ? "compound" : "single", actions: resolved, unresolvedClauses: [], entities, constraints, clauses };
-  const unresolved = resolved.length === 0 || pieces.length > 1 || unresolvedClauses.length > 0 || hasNegationOrException(normalized);
+  const unresolved = resolved.length === 0 || pieces.length > 1 || unresolvedClauses.length > 0 || negatedOrExcepted;
   if (unresolved) return { intent: "unresolved", actions: [], unresolvedClauses: pieces.map(item => item.text), entities, constraints, clauses };
   return { intent: "single", actions: resolved, unresolvedClauses: [], entities, constraints, clauses };
 }
@@ -142,6 +181,26 @@ function inferBacklogRead(input: string): LocalCommand | null {
   return { kind: "list", list: "backlog" };
 }
 
+/** Read a task inventory/count request without routing simple, offline facts to a model. */
+function inferTaskInventoryRead(input: string): LocalCommand | null {
+  const phrase = normalizeUtterance(input).toLowerCase().replace(/[?!.,]+$/g, "").trim();
+  if (/\b(?:add|create|make|new|put|drop|save|move|reschedule|complete|finish|delete|remove|rename|change|set|mark|skip|restore|schedule|start|pause|resume|stop)\b/.test(phrase)) return null;
+  const countRequest = /\b(?:how many|count|number of)\b/.test(phrase);
+  const titleRequest = /\b(?:titles?|names?)\b/.test(phrase);
+  const inventoryRequest = /\b(?:show|list|give|tell|what|which|have|got|open|pending|completed|done|total|all)\b/.test(phrase);
+  if (!countRequest && !(titleRequest && inventoryRequest)) return null;
+  const taskInventory = /\b(?:tasks?|quests?|to-dos?)\b/.test(phrase);
+  const teamInventory = /\bteams?\b/.test(phrase);
+  if (teamInventory && !taskInventory && /\b(?:open|pending|completed|done)\b/.test(phrase)) {
+    return { kind: "clarifyInventory", prompt: "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names." };
+  }
+  if (!taskInventory) return null;
+  const status = /\b(?:completed|done)\b/.test(phrase) ? "completed" as const :
+    /\b(?:all|total)\b/.test(phrase) ? "all" as const : "open" as const;
+  const titlesOnly = titleRequest && /\b(?:titles?|names?)\s+only\b/.test(phrase);
+  return { kind: "search", query: "", list: "all", status, ...(titlesOnly && { titlesOnly: true }) };
+}
+
 /** Resolve a clear, read-only agenda question from date and question intent cues. */
 function inferAgendaRead(input: string): LocalCommand | null {
   const phrase = normalizeUtterance(input).toLowerCase().replace(/[?!.,]+$/g, "").trim();
@@ -155,6 +214,9 @@ function inferAgendaRead(input: string): LocalCommand | null {
 }
 
 function parseWeekdaySelection(input: string): string | null {
+  if (/^(?:every\s+day|daily|all\s+(?:7|seven)\s+days(?:\s+of\s+the\s+week)?|across\s+all\s+(?:7|seven)\s+days(?:\s+of\s+the\s+week)?)$/i.test(input.trim())) {
+    return "0,1,2,3,4,5,6";
+  }
   const days: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
   const tokens = input.toLowerCase().replace(/\bevery\b/g, " ").replace(/\ball days\b/g, "weekdays weekend")
     .replace(/&/g, " and ").replace(/\band\b/g, ",").split(/[\s,]+/)
@@ -172,7 +234,7 @@ function parseWeekdaySelection(input: string): string | null {
 }
 
 export function normalizeUtterance(input: string) {
-  return input.trim().replace(/^(?:(?:hey git\s*(?:gud|good)|(?:hey\s+)?skar)[,!]?\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i, "")
+  return input.trim().replace(/^(?:(?:hey git\s*(?:gud|good)|(?:hey\s+)?(?:skar|nova))[,!]?\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i, "")
     .replace(/^(?:(?:actually|correction|what i meant was|i meant)\s*[:,]?\s*)/i, "")
     .replace(/[.!?]+$/, "").replace(/,?\s+please$/i, "").trim();
 }
@@ -251,7 +313,7 @@ const navigationAliases: Record<NavigationDestination, string[]> = {
   focus: ["focus", "focus timer", "timer", "music", "audio"],
   analysis: ["analysis", "analytics", "stats", "statistics", "progress"],
   fam: ["fam", "family", "group", "community"],
-  assistant: ["assistant", "skar", "chat"],
+  assistant: ["assistant", "nova", "skar", "chat"],
   settings: ["settings", "preferences", "appearance", "theme", "themes"],
 };
 
@@ -260,7 +322,13 @@ export function parseNavigationCommand(input: string): NavigationDestination | n
   const phrase = normalizeUtterance(input).toLowerCase().replace(/[.!?]+$/, "").trim();
   const request = phrase.match(/^(?:open|show(?: me)?|go to|take me to|navigate to|switch to|bring up|let me see)\s+(.+)$/);
   if (!request) return null;
+  const explicitPageCue = /\s+(?:tab|page|screen)$/.test(request[1]);
   const destination = request[1].replace(/\s+(?:tab|page|screen)$/, "").replace(/^(?:my|the)\s+/, "").trim();
+  // “Show my task(s)” is a content request, and speech recognition often
+  // drops the final plural marker. Require an explicit navigation verb or a
+  // page cue before treating task aliases as navigation.
+  if (["task", "tasks", "quest", "quests"].includes(destination) &&
+      /^(?:show(?: me)?|let me see)\s+/.test(phrase) && !explicitPageCue) return null;
   const matches = (Object.entries(navigationAliases) as Array<[NavigationDestination, string[]]>)
     .filter(([, aliases]) => aliases.includes(destination));
   return matches.length === 1 ? matches[0][0] : null;
@@ -283,8 +351,55 @@ export function parseReminderCancellation(input: string): { title: string | null
   return { title: title && !/^(?:please|it|that)$/i.test(title) ? title : null };
 }
 
+function oneEditAway(left: string, right: string): boolean {
+  if (left === right) return false;
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (left.length > right.length) i++;
+    else if (right.length > left.length) j++;
+    else { i++; j++; }
+  }
+  return edits + Number(i < left.length || j < right.length) <= 1;
+}
+
+const LOCAL_ACTION_VERBS = ["add", "create", "make", "new", "put", "drop", "save", "move", "shift", "reschedule",
+  "complete", "finish", "mark", "check", "tick", "delete", "remove", "rename", "change", "set", "skip", "restore"];
+const LOCAL_READ_COMMANDS = new Set(["list", "search", "next", "progress", "details", "syncStatus"]);
+const PREVIOUS_PROMPT_CORRECTION = /^(?:i meant|actually|correction|what i meant was)\s+(.+?)\s+(?:in|on|from)\s+(?:my|the)\s+(?:last|previous|earlier)\s+(?:prompt|message|request)[.!?]*$/i;
+
+function recoverLocalActionVerb(command: string): { parsed: LocalCommand; normalized: string } | null {
+  const leadingVerb = command.match(/^([a-z]+)(\s+.+)$/i);
+  if (!leadingVerb) return null;
+  const candidates = LOCAL_ACTION_VERBS.filter(verb => oneEditAway(leadingVerb[1].toLowerCase(), verb))
+    .map(verb => ({ verb, parsed: parseNormalizedLocalCommand(`${verb}${leadingVerb[2]}`, false) }))
+    .filter((candidate): candidate is { verb: string; parsed: LocalCommand } => candidate.parsed !== null);
+  const distinct = new Map(candidates.map(candidate => [JSON.stringify(candidate.parsed), candidate]));
+  if (distinct.size !== 1) return null;
+  const candidate = [...distinct.values()][0];
+  return { parsed: candidate.parsed, normalized: `${candidate.verb}${leadingVerb[2]}` };
+}
+
+/** Return a corrected action phrase only when the local grammar has one unique
+ * command interpretation after a single action-verb edit. */
+export function recoverLocalActionVerbCorrection(input: string) {
+  return recoverLocalActionVerb(normalizeUtterance(input));
+}
+
 export function parseLocalCommand(input: string): LocalCommand | null {
-  const command = normalizeUtterance(input);
+  const previousPromptCorrection = PREVIOUS_PROMPT_CORRECTION.exec(input.trim());
+  if (previousPromptCorrection) {
+    const intended = parseLocalCommand(previousPromptCorrection[1]);
+    if (intended && LOCAL_READ_COMMANDS.has(intended.kind)) return intended;
+  }
+  return parseNormalizedLocalCommand(normalizeUtterance(input), true);
+}
+
+function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean): LocalCommand | null {
   const coordinated = parseCoordinatedTaskCreation(command);
   if (coordinated) return { kind: "compound", actions: coordinated };
   if (/^(?:add|create|make|new)\s+(?:two|three|four|\d+)\s+(?:new\s+)?(?:tasks?|quests?)\b/i.test(command)) return null;
@@ -345,7 +460,7 @@ export function parseLocalCommand(input: string): LocalCommand | null {
     return { kind: "list", list: "today" };
   }
   if (/^(?:what(?:['’]s| is) overdue|am i behind on anything|which tasks are late)$/i.test(command)) return { kind: "list", list: "overdue" };
-  if (/^(?:(?:what(?:['’]s| is| do i have) (?:left )?(?:for )?today)|(?:show|list) (?:me )?(?:my )?(?:today['’]s tasks|tasks (?:for )?today))$/i.test(command)) {
+  if (/^(?:(?:what(?:['’]s| is| do i have) (?:left )?(?:for )?today)|(?:show|list) (?:me )?(?:my )?(?:today['’]s tasks|tasks (?:for )?today)|(?:my )?today['’]s tasks?)$/i.test(command)) {
     return { kind: "list", list: "today" };
   }
   if (/^(?:(?:try|retry) (?:sync(?:ing)?|upload(?:ing)?) (?:my )?(?:changes|tasks)(?: again)?|sync (?:my )?(?:pending )?(?:changes|tasks) again|upload (?:my )?(?:pending )?(?:changes|tasks))$/i.test(command)) {
@@ -388,7 +503,7 @@ export function parseLocalCommand(input: string): LocalCommand | null {
     if (!query || query.length > 100) return null;
     return { kind: "search", query, list: listText === "backlog" ? "backlog" : listText === "habits" ? "habits" : "all" };
   }
-  const list = command.match(/^(?:show|list) (?:me )?(?:my )?(tomorrow['’]s tasks|tasks (?:for )?tomorrow|overdue tasks|backlog|(?:all )?tasks)$/i);
+  const list = command.match(/^(?:show|list) (?:me )?(?:my )?(tomorrow['’]s tasks?|tasks? (?:for )?tomorrow|overdue tasks?|backlog|(?:all )?tasks?)$/i);
   if (list) {
     const key = list[1].toLowerCase();
     return { kind: "list", list: key.includes("tomorrow") ? "tomorrow" : key.startsWith("overdue") ? "overdue" : key === "backlog" ? "backlog" : "all" };
@@ -398,15 +513,26 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   }
   const inferredBacklogRead = inferBacklogRead(command);
   if (inferredBacklogRead) return inferredBacklogRead;
+  const inferredTaskInventory = inferTaskInventoryRead(command);
+  if (inferredTaskInventory) return inferredTaskInventory;
+  if (/\bteams?\b/i.test(command) && !/\b(?:tasks?|quests?|to-dos?)\b/i.test(command)) return null;
   const habit = command.match(/^(?:add|create|new|make) (?:a )?(?:(daily|weekly) )?habit (?:called |named )?(.+?)(?: (every|on) (.+))?$/i);
   if (habit) {
     const cadence = habit[1]?.toLowerCase();
     const title = unquote(habit[2]);
-    const repeatDays = habit[4] ? parseWeekdaySelection(habit[4]) : null;
-    if (!title || title.length > 200) return null;
-    if (habit[4]) return repeatDays && cadence !== "daily"
-      ? { kind: "create", title, list: "weekly habit", repeatDays } : null;
-    if (cadence === "daily") return { kind: "create", title, list: "daily habit" };
+    const daysPhrase = habit[4] ?? (title.match(/\s+(across all (?:7|seven) days(?: of the week)?)$/i)?.[1]);
+    const cleanTitle = daysPhrase && !habit[4] ? title.slice(0, -daysPhrase.length).trim() : title;
+    const repeatDays = daysPhrase && habit[3]?.toLowerCase() === "every" && /^day$/i.test(daysPhrase.trim())
+      ? "0,1,2,3,4,5,6"
+      : daysPhrase ? parseWeekdaySelection(daysPhrase) : null;
+    // Schedule, tier and other unsupported fields must go through the richer
+    // planner; never turn them into part of a habit title or partially create.
+    if (/\b(?:from|between|at|around)\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\btier\s+[sabc]\b/i.test(cleanTitle)) return null;
+    if (/^(?:across all (?:7|seven) days(?: of the week)?|all (?:7|seven) days)$/i.test(cleanTitle)) return null;
+    if (!cleanTitle || cleanTitle.length > 200) return null;
+    if (daysPhrase) return repeatDays && (cadence !== "daily" || repeatDays === "0,1,2,3,4,5,6")
+      ? { kind: "create", title: cleanTitle, list: "weekly habit", repeatDays } : null;
+    if (cadence === "daily") return { kind: "create", title: cleanTitle, list: "daily habit" };
     return null;
   }
   if (/^(?:add|create|new|make) (?:a )?(?:weekly |daily )?habit\b/i.test(command)) return null;
@@ -457,6 +583,7 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   const create = command.match(/^(?:add|create|new)\s+(?:(?:a\s+)?(?:task|quest)(?:\s+(?:called|named))?\s+)?(.+?)(?:\s+(?:for\s+(today|tomorrow)|to\s+(?:my\s+|the\s+)?(backlog)))?$/i);
   if (create) {
     const title = unquote(create[1]);
+    if (/^(?:a\s+)?(?:team|group|fam)(?:\s+(?:called|named)\b)/i.test(title)) return null;
     if (/^(?:a )?(?:task|quest)$/i.test(title) || /^(?:for )?(?:today|tomorrow)$/i.test(title) || /^(?:in|into|to|on) (?:my |the )?(?:backlog|brain dump)$/i.test(title) || !title || title.length > 200) return null;
     return { kind: "create", title, list: create[3] ? "backlog" : create[2]?.toLowerCase() === "tomorrow" ? "tomorrow" : "today" };
   }
@@ -468,6 +595,12 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   if (move) return { kind: "move", target: unquote(move[1]), day: move[2].toLowerCase() as Day };
   const rename = command.match(/^rename (.+?) to (.+)$/i);
   if (rename) return { kind: "rename", target: unquote(rename[1]), title: unquote(rename[2]) };
+  const explicitTier = command.match(/^(?:make|set) (.+?) (?:to |as )?tier\s+([sabc])$/i) ??
+    command.match(/^(?:change|update) (.+?) (?:to|as) tier\s+([sabc])$/i) ??
+    command.match(/^the existing task (?:called|named) (.+?) (?:change|update) it to tier\s+([sabc])$/i);
+  if (explicitTier && !/\b(?:and|also|then|but|except|unless|while)\b/i.test(explicitTier[1])) {
+    return { kind: "prioritize", target: unquote(explicitTier[1]), tier: explicitTier[2].toUpperCase() as "S" | "A" | "B" | "C" };
+  }
   const priority = command.match(/^set (.+?) to (urgent|high|medium|low) priority$/i) ??
     command.match(/^make (.+?) (urgent|high|medium|low)(?: priority)?$/i);
   if (priority) {
@@ -486,14 +619,23 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   const complete = command.match(/^(?:complete (.+)|mark (.+) (?:as )?(?:done|complete)|(?:check|tick) (.+) off|(?:i finished|i wrapped up|i['’]m done with|i got) (.+?)(?: done)?|finish (.+))$/i);
   if (complete) return { kind: "complete", target: unquote(complete[1] ?? complete[2] ?? complete[3] ?? complete[4] ?? complete[5]) };
   const deletion = command.match(/^(?:delete|remove) (.+)$/i);
-  return deletion ? { kind: "delete", target: unquote(deletion[1]) } : null;
+  if (deletion) return { kind: "delete", target: unquote(deletion[1]) };
+  if (!allowTypoRecovery) return null;
+  return recoverLocalActionVerb(command)?.parsed ?? null;
 }
 
 export type TaskCommand = Extract<LocalCommand, { target: string }>;
 
-export function taskReference(text: string) {
+/** A current-tier selector is not a request to change the destination tier. */
+export function parseCurrentTierChoice(text: string): "S" | "A" | "B" | "C" | null {
+  const match = normalizeUtterance(text).match(/^(?:(?:the task i want to change is |i mean |i meant )?the (?:task|one|item) (?:with|at|currently at) (?:tier\s+([sabc])|([sabc])[- ]tier))$/i);
+  return match ? (match[1] ?? match[2]).toUpperCase() as "S" | "A" | "B" | "C" : null;
+}
+
+export function taskReference(text: string): "current" | "previous" | number | null {
   const value = normalizeUtterance(text).toLowerCase();
   if (/^(?:it|this|that)(?: (?:task|quest|one))?$/.test(value)) return "current";
+  if (/^(?:the )?previous(?: (?:task|quest|one))?$/.test(value)) return "previous";
   if (/^(?:(?:the )?(?:one(?: (?:task|quest))?|task|quest)(?: (?:that|which))?(?: (?:you|i|we))?(?: just)? (?:found|created|mentioned|showed|selected)(?: me)?|that (?:one(?: (?:task|quest))?|task|quest)(?: (?:you|i|we))?(?: just)? (?:found|created|mentioned|showed|selected))$/.test(value)) return "current";
   if (/^(?:(?:the )?first(?: one)?|(?:option|number) (?:1|one))$/.test(value)) return 0;
   if (/^(?:(?:the )?second(?: one)?|(?:option|number) (?:2|two))$/.test(value)) return 1;

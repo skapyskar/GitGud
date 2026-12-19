@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
+import { APPROVAL_RECEIPT_FIELDS } from "./approvalPresentation";
 
-export const CONFIRMED_ASSISTANT_ACTION_TOOLS = ["create_task", "complete_task", "approved", "approved_timetable"] as const;
+// These tools write an AssistantActionLog in the same transaction as their domain change.
+// Proposal records remain excluded until their approved change has actually committed.
+export const CONFIRMED_ASSISTANT_ACTION_TOOLS = [
+  "create_task", "complete_task", "set_habit_occurrence", "create_reminder", "approved", "approved_timetable",
+] as const;
 
-const RECEIPT_FIELDS = ["title", "description", "type", "tier", "category", "scheduledDate", "deadline",
-  "allocatedDuration", "repeatDays", "isCompleted"] as const;
+const RECEIPT_FIELDS = APPROVAL_RECEIPT_FIELDS;
 
 export function approvedChangeReceipt(args: unknown) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
@@ -17,6 +21,18 @@ export function approvedChangeReceipt(args: unknown) {
     const fields = RECEIPT_FIELDS.flatMap(field => Object.hasOwn(input, field) ? [{ field, value: input[field] }] : []);
     return [{ title: typeof change.title === "string" ? change.title.slice(0, 200) : null,
       kind: typeof change.kind === "string" ? change.kind : null, fields }];
+  });
+}
+
+/** Timetable approvals persist their source task list directly instead of a { changes } proposal. */
+export function approvedTimetableReceipt(args: unknown) {
+  if (!Array.isArray(args)) return [];
+  return args.slice(0, 60).flatMap(value => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const task = value as Record<string, unknown>;
+    const fields = RECEIPT_FIELDS.filter(field => field !== "title")
+      .flatMap(field => Object.hasOwn(task, field) ? [{ field, value: task[field] }] : []);
+    return [{ title: typeof task.title === "string" ? task.title.slice(0, 200) : null, kind: "create", fields }];
   });
 }
 

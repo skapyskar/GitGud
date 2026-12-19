@@ -24,6 +24,7 @@ async function call<T>(
   body: Record<string, unknown>, entityId: string, pendingResult: T
 ): Promise<(T & { syncState: "queued" }) | null> {
   body = { ...body,
+    timeZone: typeof body.timeZone === "string" ? body.timeZone : (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
     ...(Object.hasOwn(body, "scheduledDate") && { scheduledDate: calendarDateInput(body.scheduledDate) }),
     ...(Object.hasOwn(body, "plannedDate") && { plannedDate: calendarDateInput(body.plannedDate) }),
   };
@@ -73,6 +74,7 @@ export async function createTasks(payloads: Record<string, unknown>[]) {
   const tasks = payloads.map(payload => {
     const id = typeof payload.id === "string" ? payload.id : `local_${generateMutationId()}`;
     return { id, payload: { ...payload, id,
+      timeZone: typeof payload.timeZone === "string" ? payload.timeZone : (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
       ...(Object.hasOwn(payload, "scheduledDate") && { scheduledDate: calendarDateInput(payload.scheduledDate) }),
       ...(Object.hasOwn(payload, "plannedDate") && { plannedDate: calendarDateInput(payload.plannedDate) }),
     } };
@@ -89,7 +91,9 @@ export function completeTask(payload: {
   count?: number;
   expectedVersion?: number;
 }) {
-  return call<CompleteResponse>("COMPLETE_TASK", payload, payload.taskId, {
+  return call<CompleteResponse>("COMPLETE_TASK", {
+    ...payload, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }, payload.taskId, {
     success: true, isFullyCompleted: false, newCompletedFrequency: payload.count ?? 1,
     xpGained: 0, coinsGained: 0,
   } as CompleteResponse);
@@ -100,7 +104,8 @@ export function uncompleteTask(taskId: string, count = 1, expectedVersion?: numb
 }
 
 export function deleteTask(taskId: string, expectedVersion?: number) {
-  return call("DELETE_TASK", { taskId, ...(expectedVersion !== undefined && { expectedVersion }) }, taskId, { success: true });
+  return call("DELETE_TASK", { taskId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(expectedVersion !== undefined && { expectedVersion }) }, taskId, { success: true });
 }
 
 export function updateTask(payload: Record<string, unknown> & { taskId: string }) {
@@ -185,5 +190,6 @@ export function setHabitOccurrenceSkipped(payload: { taskId: string; instanceId:
   return call(payload.skipped ? "SKIP_HABIT_OCCURRENCE" : "RESTORE_HABIT_OCCURRENCE", {
     taskId: payload.taskId, instanceId: payload.instanceId, skipped: payload.skipped,
     scheduledDate: dayKey(dayStart(payload.occurrenceDate)),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }, payload.taskId, { success: true });
 }

@@ -3,9 +3,11 @@
 import { signOut } from "next-auth/react";
 import { LogOut } from "lucide-react";
 import { setActiveOfflineUserId } from "../dashboard/components/taskApi";
+import { clearWakeSession } from "@/lib/voice/speech";
 
 export default function LogoutButton() {
   const handleLogout = async () => {
+    await clearWakeSession().catch(() => {});
     setActiveOfflineUserId(null);
     await signOut({ callbackUrl: "/" });
   };

@@ -144,7 +144,7 @@ export type AssistantConnectionGroupByOutputType = {
   _max: AssistantConnectionMaxAggregateOutputType | null
 }
 
-type GetAssistantConnectionGroupByPayload<T extends AssistantConnectionGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantConnectionGroupByPayload<T extends AssistantConnectionGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantConnectionGroupByOutputType, T['by']> &
       {
@@ -1008,6 +1008,11 @@ export type AssistantConnectionFindManyArgs<ExtArgs extends runtime.Types.Extens
    * Skip the first `n` AssistantConnections.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantConnections.
+   */
   distinct?: Prisma.AssistantConnectionScalarFieldEnum | Prisma.AssistantConnectionScalarFieldEnum[]
 }
 

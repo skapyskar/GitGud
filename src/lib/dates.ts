@@ -18,6 +18,42 @@ export function dayKey(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+/** YYYY-MM-DD calendar key for an instant in an explicit IANA time zone. */
+export function calendarDateKeyInTimeZone(instant: Date, timeZone: string): string {
+  if (!(instant instanceof Date) || !Number.isFinite(instant.getTime()) ||
+      typeof timeZone !== "string" || !timeZone || timeZone.length > 100) {
+    throw new RangeError("Invalid time zone date input");
+  }
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(instant);
+  } catch {
+    throw new RangeError("Invalid time zone");
+  }
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  if (!values.year || !values.month || !values.day) throw new RangeError("Could not resolve the calendar date in this time zone");
+  return `${values.year.padStart(4, "0")}-${values.month}-${values.day}`;
+}
+
+/** Whole calendar days between YYYY-MM-DD keys, independent of DST or host time zone. */
+export function calendarDaysBetween(from: string, to: string): number {
+  const ordinal = (value: string) => {
+    const match = typeof value === "string" ? value.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+    if (!match) throw new RangeError("Invalid calendar date");
+    const [year, month, day] = match.slice(1).map(Number);
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+      throw new RangeError("Invalid calendar date");
+    }
+    return date.getTime() / 86_400_000;
+  };
+  return ordinal(to) - ordinal(from);
+}
+
 /** Serialize a client-local calendar date without turning it into a UTC instant. */
 export function calendarDateInput(value: unknown): unknown {
   if (!(value instanceof Date)) return value;
@@ -82,8 +118,14 @@ export function compareHabitSchedule(
   return order(a) - order(b) || time(a).localeCompare(time(b));
 }
 
-/** Recover the business date for a PostgreSQL DATE stored from a server-local midnight. */
+/** Recover a calendar key from either a date-only UTC value or a server-local midnight. */
 export function dayLogKey(date: Date): string {
+  // Prisma maps PostgreSQL DATE values to UTC midnight. Values passed from task
+  // calendar dates may instead be local midnight; keep both representations
+  // stable so logs are not shifted across a timezone boundary.
+  if (date.getUTCHours() === 0 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0) {
+    return date.toISOString().slice(0, 10);
+  }
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   const day = date.getUTCDate();

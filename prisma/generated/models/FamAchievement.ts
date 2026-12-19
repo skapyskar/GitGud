@@ -151,7 +151,7 @@ export type FamAchievementGroupByOutputType = {
   _max: FamAchievementMaxAggregateOutputType | null
 }
 
-type GetFamAchievementGroupByPayload<T extends FamAchievementGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamAchievementGroupByPayload<T extends FamAchievementGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamAchievementGroupByOutputType, T['by']> &
       {
@@ -1093,6 +1093,11 @@ export type FamAchievementFindManyArgs<ExtArgs extends runtime.Types.Extensions.
    * Skip the first `n` FamAchievements.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamAchievements.
+   */
   distinct?: Prisma.FamAchievementScalarFieldEnum | Prisma.FamAchievementScalarFieldEnum[]
 }
 

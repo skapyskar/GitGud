@@ -10,7 +10,7 @@ import ThemeProvider from "../src/app/components/theme";
 import Mascot from "../src/app/components/Mascot";
 import { getOfflineSnapshot, synchronizeNow } from "../src/lib/offline/syncEngine";
 import { activeKey, cancelGoogleSignIn, checkMobileBackend, installMobileTransport, openGoogleSignIn, finishGoogleSignIn, signOut } from "./platform";
-import { reminderDeviceId, snoozeDeviceReminder } from "../src/lib/assistant/reminderDevice";
+import { cancelOtherAccountReminderNotifications, reminderDeviceId, snoozeDeviceReminder } from "../src/lib/assistant/reminderDevice";
 import { cancelStaleRuleNotifications, deliverRuleNotices, supportsAssistantRuleNotifications, synchronizeScheduledRule } from "../src/lib/assistant/ruleDevice";
 import { renderAssistantRuleBody } from "../src/lib/assistant/dailyBriefing";
 import { readDeadlineAlertSettings, reconcileTaskDeadlineAlerts, type DeadlineTask } from "../src/lib/assistant/taskDeadlineNotifications";
@@ -44,6 +44,7 @@ function MobileApp() {
     let active = true;
     let inFlight = false;
     let rerun = false;
+    void cancelOtherAccountReminderNotifications(account);
     const runSync = async () => {
       try {
         const snapshot = await getOfflineSnapshot(account);
@@ -239,7 +240,7 @@ function MobileApp() {
         const snoozedUntil = action === "snoozed" ? new Date(Date.now() + 10 * 60_000).toISOString() : undefined;
         if (snoozedUntil) {
           const snoozeId = Number(extra.snoozeNotificationId);
-          const scheduled = await snoozeDeviceReminder({ reminderId: extra.reminderId, title: event.notification.body,
+          const scheduled = await snoozeDeviceReminder({ accountId: account, reminderId: extra.reminderId, title: event.notification.body,
             notificationId: snoozeId, snoozedUntil });
           if (!scheduled) return;
         }

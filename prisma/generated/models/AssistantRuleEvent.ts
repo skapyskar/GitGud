@@ -186,7 +186,7 @@ export type AssistantRuleEventGroupByOutputType = {
   _max: AssistantRuleEventMaxAggregateOutputType | null
 }
 
-type GetAssistantRuleEventGroupByPayload<T extends AssistantRuleEventGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantRuleEventGroupByPayload<T extends AssistantRuleEventGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantRuleEventGroupByOutputType, T['by']> &
       {
@@ -1268,6 +1268,11 @@ export type AssistantRuleEventFindManyArgs<ExtArgs extends runtime.Types.Extensi
    * Skip the first `n` AssistantRuleEvents.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantRuleEvents.
+   */
   distinct?: Prisma.AssistantRuleEventScalarFieldEnum | Prisma.AssistantRuleEventScalarFieldEnum[]
 }
 

@@ -4,7 +4,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import AudioDock from "../src/app/dashboard/components/AudioDock";
 import { Playback } from "./Playback";
 import ThemeArtwork from "../src/app/components/ThemeArtwork";
-import { adjustFocusSession, normalizeFocusSession } from "../src/lib/assistant/focusSession";
+import { adjustFocusSession, focusStartBlock, normalizeFocusSession } from "../src/lib/assistant/focusSession";
 import { focusEndCuePlan, scheduleFocusEndCue } from "../src/lib/assistant/focusEndCue";
 
 const FOCUS_SESSION_KEY = "gitgud-focus-session-v1";
@@ -170,19 +170,20 @@ export function Focus({ visible, native, userId, tasks = [] }: { visible: boolea
 
   useEffect(() => {
     const start = (event: Event) => {
-      const detail = (event as CustomEvent<number | { minutes?: number; taskId?: string | null; taskTitle?: string | null; handled?: boolean; state?: { state: "running"; remainingSeconds: number; durationSeconds: number; taskId: string | null; taskTitle: string | null } }>).detail;
-      const request = typeof detail === "number" ? { minutes: detail } : detail ?? {};
+      const detail = (event as CustomEvent<number | { minutes?: number; taskId?: string | null; taskTitle?: string | null; handled?: boolean; blockedBy?: "running" | "paused" | "invalid-duration"; state?: { state: "running"; remainingSeconds: number; durationSeconds: number; taskId: string | null; taskTitle: string | null } }>).detail;
+      if (detail == null) return;
+      const request = typeof detail === "number" ? { minutes: detail } : detail;
       const requestedDuration = Number(request.minutes ?? 25) * 60;
-      if (endsAt || paused) {
-        if (typeof detail !== "number") detail.handled = false;
+      const blockedBy = focusStartBlock({ durationSeconds: duration, remainingSeconds: seconds, endsAt, paused }, requestedDuration);
+      if (blockedBy) {
+        if (typeof detail !== "number") {
+          detail.handled = false;
+          detail.blockedBy = blockedBy;
+        }
         return;
       }
       setRoutineCueEnabled(false);
       try { localStorage.removeItem(ROUTINE_FOCUS_END_CUE_KEY); } catch { /* Clear the old session-only cue in memory below. */ }
-      if (!Number.isSafeInteger(requestedDuration) || requestedDuration < 60 || requestedDuration > 180 * 60) {
-        if (typeof detail !== "number") detail.handled = false;
-        return;
-      }
       setView("Timer");
       setDuration(requestedDuration);
       setSeconds(requestedDuration);
@@ -194,7 +195,7 @@ export function Focus({ visible, native, userId, tasks = [] }: { visible: boolea
       if (typeof detail !== "number") {
         detail.handled = true;
         detail.state = { state: "running", remainingSeconds: requestedDuration, durationSeconds: requestedDuration,
-          taskId: request.taskId ?? null, taskTitle: request.taskTitle ?? null };
+          taskId: request.taskId === undefined ? taskId : request.taskId, taskTitle: request.taskTitle === undefined ? taskTitle : request.taskTitle };
       }
       reportFocusStarted(nextEndsAt);
     };

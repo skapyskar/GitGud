@@ -3,6 +3,10 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { isFillerOnlyTranscript, normalizeRecognitionTimeout, normalizeSilenceTimeout, speechEndpointDelay } from "./speechEndpoint";
 import { splitSpeechText } from "./speechText";
+import { clearWakeSessionNonce } from "./wakeSessionNonce";
+
+export type WakePhrase = "kivo" | "zuno" | "nova";
+export type WakeSensitivity = "balanced" | "high" | "conservative";
 
 const speech = registerPlugin<{
   addListener(event: "speechActivity", callback: () => void): Promise<PluginListenerHandle>;
@@ -15,7 +19,13 @@ const speech = registerPlugin<{
   startWake(): Promise<void>;
   stopWake(): Promise<void>;
   resumeWake(): Promise<void>;
-  wakeState(): Promise<{ status: string; enabled: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number }>;
+  dismissWakeSurface(): Promise<void>;
+  runWakeCalibration(options: { phrase: WakePhrase; sensitivity: WakeSensitivity }): Promise<{ detected: boolean }>;
+  cancelWakeCalibration(): Promise<void>;
+  setWakeProfile(options: { phrase: WakePhrase; sensitivity: WakeSensitivity }): Promise<void>;
+  wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; failureReason?: string; enabled: boolean; phrase?: WakePhrase; sensitivity?: WakeSensitivity; sherpaAvailable?: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number; wakeCorrelationId?: string }>;
+  acknowledgeWake(options: { correlationId: string; accountId: string; sessionNonce: string }): Promise<{ acknowledged: boolean }>;
+  clearWakeSession(): Promise<void>;
 }>("GitGudSpeech");
 
 function usableConfidence(value: unknown): value is number {
@@ -38,10 +48,21 @@ export const DEFAULT_RECOGNITION_TIMEOUT_MS = 30_000;
 export const androidWake = {
   supported: () => Capacitor.getPlatform() === "android",
   start: () => speech.startWake(),
+  calibrate: (phrase: WakePhrase, sensitivity: WakeSensitivity) => speech.runWakeCalibration({ phrase, sensitivity }),
+  cancelCalibration: () => speech.cancelWakeCalibration(),
+  setProfile: (phrase: WakePhrase, sensitivity: WakeSensitivity) => speech.setWakeProfile({ phrase, sensitivity }),
   stop: () => speech.stopWake(),
-  state: () => speech.wakeState(),
+  state: (accountId: string, sessionNonce: string) => speech.wakeState({ accountId, sessionNonce }),
+  acknowledge: (correlationId: string, accountId: string, sessionNonce: string) => speech.acknowledgeWake({ correlationId, accountId, sessionNonce }),
+  clearSession: () => Capacitor.getPlatform() === "android" ? speech.clearWakeSession() : Promise.resolve(),
   resume: () => speech.resumeWake(),
+  dismissSurface: () => speech.dismissWakeSurface(),
 };
+
+export async function clearWakeSession(): Promise<void> {
+  clearWakeSessionNonce();
+  if (androidWake.supported()) await androidWake.clearSession();
+}
 
 export function isSpeechRecognitionSupported(): boolean {
   if (Capacitor.getPlatform() === "android") return true;
@@ -153,15 +174,18 @@ export function startListening(onResult: (text: string, confidence?: number) => 
   let stopSegment: (() => void) | undefined;
   let silence: ReturnType<typeof setTimeout>;
   let restart: ReturnType<typeof setTimeout>;
+  let finalizationTimeout: ReturnType<typeof setTimeout>;
   let lastActivity = Date.now();
   const androidOneShot = Capacitor.getPlatform() === "android";
   const recognitionTimeout = normalizeRecognitionTimeout(timeoutConfig?.recognitionTimeoutMs ?? DEFAULT_RECOGNITION_TIMEOUT_MS);
   const silenceTimeout = normalizeSilenceTimeout(timeoutConfig?.silenceTimeoutMs);
+  let hasMeaningfulSpeech = false;
+  let finalizing = false;
 
   function resetEndpoint() {
     clearTimeout(silence);
     onActivity?.();
-    const quietMs = speechEndpointDelay(segments.length > 0, silenceTimeout);
+    const quietMs = speechEndpointDelay(hasMeaningfulSpeech, silenceTimeout);
     silence = setTimeout(function checkSilence() {
       const remaining = quietMs - (Date.now() - lastActivity);
       if (remaining > 0) silence = setTimeout(checkSilence, remaining);
@@ -174,13 +198,36 @@ export function startListening(onResult: (text: string, confidence?: number) => 
     clearTimeout(silence);
     clearTimeout(hardStop);
     clearTimeout(restart);
-    stopSegment?.();
+    clearTimeout(finalizationTimeout);
+    const stop = stopSegment;
+    stopSegment = undefined;
+    stop?.();
   }
 
-  function finish() {
+  function complete() {
+    if (closed) return;
     close();
     if (segments.length) onResult(segments.join(" "), confidences.length ? Math.min(...confidences) : undefined);
     else onError("no-speech");
+  }
+
+  function finish() {
+    if (closed || finalizing) return;
+    if (!androidOneShot) {
+      complete();
+      return;
+    }
+
+    // Android's SpeechRecognizer can still be producing a final result after
+    // partial callbacks. Ask it to finalize instead of cancelling its PluginCall
+    // with stop(); retain the existing safe partial-draft path if final results
+    // never arrive.
+    finalizing = true;
+    clearTimeout(silence);
+    finalizationTimeout = setTimeout(complete, 3_000);
+    void finishCurrentListening().then(finalized => {
+      if (!finalized) complete();
+    });
   }
 
   function listen() {
@@ -189,18 +236,27 @@ export function startListening(onResult: (text: string, confidence?: number) => 
       if (closed) return;
       if (!isFillerOnlyTranscript(text)) {
         segments.push(text.trim());
+        hasMeaningfulSpeech = true;
         if (usableConfidence(confidence)) confidences.push(confidence);
       }
       lastActivity = Date.now();
+      if (androidOneShot) {
+        complete();
+        return;
+      }
+      const stop = stopSegment;
+      stopSegment = undefined;
+      stop?.();
       resetEndpoint();
-      stopSegment?.();
-      if (!androidOneShot) restart = setTimeout(listen, 150);
+      restart = setTimeout(listen, 150);
     }, error => {
       if (closed) return;
       if (/^(?:no-speech|no-match|aborted)$/i.test(error)) {
-        if (androidOneShot) finish();
+        if (androidOneShot) complete();
         else {
-          stopSegment?.();
+          const stop = stopSegment;
+          stopSegment = undefined;
+          stop?.();
           restart = setTimeout(listen, 150);
         }
       } else {
@@ -214,6 +270,7 @@ export function startListening(onResult: (text: string, confidence?: number) => 
     }, partial => {
       if (closed) return;
       lastActivity = Date.now();
+      if (!isFillerOnlyTranscript(partial)) hasMeaningfulSpeech = true;
       resetEndpoint();
       onPartial?.(partial);
     });

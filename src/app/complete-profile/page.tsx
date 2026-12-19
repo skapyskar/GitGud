@@ -14,7 +14,7 @@ export default async function CompleteProfilePage() {
 
   const user = await prisma.user.findUnique({
     where: { email: session.user.email },
-    select: { username: true },
+    select: { id: true, username: true },
   });
   if (!user) {
     redirect("/login");
@@ -25,7 +25,7 @@ export default async function CompleteProfilePage() {
 
   return (
     <main className="field-auth-page">
-      <CompleteProfileForm />
+      <CompleteProfileForm userId={user.id} />
     </main>
   );
 }

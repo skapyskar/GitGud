@@ -80,12 +80,12 @@ export type PrismaVersion = {
 }
 
 /**
- * Prisma Client JS version: 7.2.0
- * Query Engine version: 0c8ef2ce45c83248ab3df073180d5eda9e8be7a3
+ * Prisma Client JS version: 7.10.1
+ * Query Engine version: d1b3f377ca835d73fd50954a5e22128b9ebdd6b8
  */
 export const prismaVersion: PrismaVersion = {
-  client: "7.2.0",
-  engine: "0c8ef2ce45c83248ab3df073180d5eda9e8be7a3"
+  client: "7.10.1",
+  engine: "d1b3f377ca835d73fd50954a5e22128b9ebdd6b8"
 }
 
 /**
@@ -156,6 +156,19 @@ export type Subset<T, U> = {
 };
 
 /**
+ * Resolved type of the argument passed to the `PrismaClient` constructor.
+ *
+ * When called without a narrower options type (the common case), this resolves
+ * to `PrismaClientOptions` directly, which produces a clear TypeScript error
+ * message (`not assignable to parameter of type 'PrismaClientOptions'`) when
+ * the argument is missing or incomplete. When the user supplies a narrower
+ * options type (e.g. via a literal), it falls back to `Subset` to keep
+ * filtering out unknown properties.
+ */
+export type PrismaClientConstructorArgs<Options extends PrismaClientOptions> =
+  [PrismaClientOptions] extends [Options] ? PrismaClientOptions : Subset<Options, PrismaClientOptions>;
+
+/**
  * SelectSubset
  * @desc From `T` pick properties that exist in `U`. Simple version of Intersection.
  * Additionally, it validates, if both select and include are present. If the case, it errors.
@@ -187,7 +200,7 @@ type Without<T, U> = { [P in Exclude<keyof T, keyof U>]?: never };
 export type XOR<T, U> =
   T extends object ?
   U extends object ?
-    (Without<T, U> & U) | (Without<U, T> & T)
+    ((Without<T, U> & U) | (Without<U, T> & T)) & object
   : U : T
 
 
@@ -386,6 +399,8 @@ type FieldRefInputType<Model, FieldType> = Model extends never ? never : FieldRe
 export const ModelName = {
   TaskChangeClock: 'TaskChangeClock',
   TaskChange: 'TaskChange',
+  SyncChangeClock: 'SyncChangeClock',
+  SyncChange: 'SyncChange',
   User: 'User',
   TaskReward: 'TaskReward',
   Task: 'Task',
@@ -420,7 +435,9 @@ export const ModelName = {
   AssistantMemory: 'AssistantMemory',
   Reminder: 'Reminder',
   ReminderDelivery: 'ReminderDelivery',
-  TaskTombstone: 'TaskTombstone'
+  TaskTombstone: 'TaskTombstone',
+  AssistantQualityReport: 'AssistantQualityReport',
+  AuthAttemptLimit: 'AuthAttemptLimit'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -436,7 +453,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "taskChangeClock" | "taskChange" | "user" | "taskReward" | "task" | "dayLog" | "inventoryItem" | "fam" | "famMembership" | "famInvite" | "famGoal" | "famGoalVote" | "famAchievement" | "famActivity" | "famChallenge" | "famSeason" | "famDailyStat" | "account" | "session" | "verificationToken" | "syncMutation" | "assistantActionLog" | "assistantWorkflow" | "assistantWorkflowEvent" | "assistantWorkflowStep" | "assistantRoutine" | "assistantRoutineVersion" | "assistantRoutineRun" | "assistantRule" | "assistantRuleEvent" | "assistantConnection" | "assistantSettings" | "assistantSession" | "assistantMemory" | "reminder" | "reminderDelivery" | "taskTombstone"
+    modelProps: "taskChangeClock" | "taskChange" | "syncChangeClock" | "syncChange" | "user" | "taskReward" | "task" | "dayLog" | "inventoryItem" | "fam" | "famMembership" | "famInvite" | "famGoal" | "famGoalVote" | "famAchievement" | "famActivity" | "famChallenge" | "famSeason" | "famDailyStat" | "account" | "session" | "verificationToken" | "syncMutation" | "assistantActionLog" | "assistantWorkflow" | "assistantWorkflowEvent" | "assistantWorkflowStep" | "assistantRoutine" | "assistantRoutineVersion" | "assistantRoutineRun" | "assistantRule" | "assistantRuleEvent" | "assistantConnection" | "assistantSettings" | "assistantSession" | "assistantMemory" | "reminder" | "reminderDelivery" | "taskTombstone" | "assistantQualityReport" | "authAttemptLimit"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -585,6 +602,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.TaskChangeCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.TaskChangeCountAggregateOutputType> | number
+        }
+      }
+    }
+    SyncChangeClock: {
+      payload: Prisma.$SyncChangeClockPayload<ExtArgs>
+      fields: Prisma.SyncChangeClockFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.SyncChangeClockFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.SyncChangeClockFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>
+        }
+        findFirst: {
+          args: Prisma.SyncChangeClockFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.SyncChangeClockFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>
+        }
+        findMany: {
+          args: Prisma.SyncChangeClockFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>[]
+        }
+        create: {
+          args: Prisma.SyncChangeClockCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>
+        }
+        createMany: {
+          args: Prisma.SyncChangeClockCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.SyncChangeClockCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>[]
+        }
+        delete: {
+          args: Prisma.SyncChangeClockDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>
+        }
+        update: {
+          args: Prisma.SyncChangeClockUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>
+        }
+        deleteMany: {
+          args: Prisma.SyncChangeClockDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.SyncChangeClockUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.SyncChangeClockUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>[]
+        }
+        upsert: {
+          args: Prisma.SyncChangeClockUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangeClockPayload>
+        }
+        aggregate: {
+          args: Prisma.SyncChangeClockAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateSyncChangeClock>
+        }
+        groupBy: {
+          args: Prisma.SyncChangeClockGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncChangeClockGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.SyncChangeClockCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncChangeClockCountAggregateOutputType> | number
+        }
+      }
+    }
+    SyncChange: {
+      payload: Prisma.$SyncChangePayload<ExtArgs>
+      fields: Prisma.SyncChangeFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.SyncChangeFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.SyncChangeFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>
+        }
+        findFirst: {
+          args: Prisma.SyncChangeFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.SyncChangeFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>
+        }
+        findMany: {
+          args: Prisma.SyncChangeFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>[]
+        }
+        create: {
+          args: Prisma.SyncChangeCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>
+        }
+        createMany: {
+          args: Prisma.SyncChangeCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.SyncChangeCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>[]
+        }
+        delete: {
+          args: Prisma.SyncChangeDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>
+        }
+        update: {
+          args: Prisma.SyncChangeUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>
+        }
+        deleteMany: {
+          args: Prisma.SyncChangeDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.SyncChangeUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.SyncChangeUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>[]
+        }
+        upsert: {
+          args: Prisma.SyncChangeUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncChangePayload>
+        }
+        aggregate: {
+          args: Prisma.SyncChangeAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateSyncChange>
+        }
+        groupBy: {
+          args: Prisma.SyncChangeGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncChangeGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.SyncChangeCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncChangeCountAggregateOutputType> | number
         }
       }
     }
@@ -3178,6 +3343,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AssistantQualityReport: {
+      payload: Prisma.$AssistantQualityReportPayload<ExtArgs>
+      fields: Prisma.AssistantQualityReportFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AssistantQualityReportFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AssistantQualityReportFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>
+        }
+        findFirst: {
+          args: Prisma.AssistantQualityReportFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AssistantQualityReportFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>
+        }
+        findMany: {
+          args: Prisma.AssistantQualityReportFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>[]
+        }
+        create: {
+          args: Prisma.AssistantQualityReportCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>
+        }
+        createMany: {
+          args: Prisma.AssistantQualityReportCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AssistantQualityReportCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>[]
+        }
+        delete: {
+          args: Prisma.AssistantQualityReportDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>
+        }
+        update: {
+          args: Prisma.AssistantQualityReportUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>
+        }
+        deleteMany: {
+          args: Prisma.AssistantQualityReportDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AssistantQualityReportUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AssistantQualityReportUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>[]
+        }
+        upsert: {
+          args: Prisma.AssistantQualityReportUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssistantQualityReportPayload>
+        }
+        aggregate: {
+          args: Prisma.AssistantQualityReportAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAssistantQualityReport>
+        }
+        groupBy: {
+          args: Prisma.AssistantQualityReportGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AssistantQualityReportGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AssistantQualityReportCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AssistantQualityReportCountAggregateOutputType> | number
+        }
+      }
+    }
+    AuthAttemptLimit: {
+      payload: Prisma.$AuthAttemptLimitPayload<ExtArgs>
+      fields: Prisma.AuthAttemptLimitFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AuthAttemptLimitFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AuthAttemptLimitFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>
+        }
+        findFirst: {
+          args: Prisma.AuthAttemptLimitFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AuthAttemptLimitFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>
+        }
+        findMany: {
+          args: Prisma.AuthAttemptLimitFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>[]
+        }
+        create: {
+          args: Prisma.AuthAttemptLimitCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>
+        }
+        createMany: {
+          args: Prisma.AuthAttemptLimitCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AuthAttemptLimitCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>[]
+        }
+        delete: {
+          args: Prisma.AuthAttemptLimitDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>
+        }
+        update: {
+          args: Prisma.AuthAttemptLimitUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>
+        }
+        deleteMany: {
+          args: Prisma.AuthAttemptLimitDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AuthAttemptLimitUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AuthAttemptLimitUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>[]
+        }
+        upsert: {
+          args: Prisma.AuthAttemptLimitUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AuthAttemptLimitPayload>
+        }
+        aggregate: {
+          args: Prisma.AuthAttemptLimitAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAuthAttemptLimit>
+        }
+        groupBy: {
+          args: Prisma.AuthAttemptLimitGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AuthAttemptLimitGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AuthAttemptLimitCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AuthAttemptLimitCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -3232,6 +3545,27 @@ export const TaskChangeScalarFieldEnum = {
 } as const
 
 export type TaskChangeScalarFieldEnum = (typeof TaskChangeScalarFieldEnum)[keyof typeof TaskChangeScalarFieldEnum]
+
+
+export const SyncChangeClockScalarFieldEnum = {
+  userId: 'userId',
+  revision: 'revision'
+} as const
+
+export type SyncChangeClockScalarFieldEnum = (typeof SyncChangeClockScalarFieldEnum)[keyof typeof SyncChangeClockScalarFieldEnum]
+
+
+export const SyncChangeScalarFieldEnum = {
+  userId: 'userId',
+  revision: 'revision',
+  entityType: 'entityType',
+  entityId: 'entityId',
+  operation: 'operation',
+  entityVersion: 'entityVersion',
+  createdAt: 'createdAt'
+} as const
+
+export type SyncChangeScalarFieldEnum = (typeof SyncChangeScalarFieldEnum)[keyof typeof SyncChangeScalarFieldEnum]
 
 
 export const UserScalarFieldEnum = {
@@ -3678,7 +4012,9 @@ export const AssistantSettingsScalarFieldEnum = {
   userId: 'userId',
   onlineEnabled: 'onlineEnabled',
   memoryEnabled: 'memoryEnabled',
+  memoryAutoVersion: 'memoryAutoVersion',
   sessionSyncEnabled: 'sessionSyncEnabled',
+  sessionSyncVersion: 'sessionSyncVersion',
   availabilityProfile: 'availabilityProfile',
   updatedAt: 'updatedAt'
 } as const
@@ -3758,6 +4094,25 @@ export const TaskTombstoneScalarFieldEnum = {
 } as const
 
 export type TaskTombstoneScalarFieldEnum = (typeof TaskTombstoneScalarFieldEnum)[keyof typeof TaskTombstoneScalarFieldEnum]
+
+
+export const AssistantQualityReportScalarFieldEnum = {
+  userId: 'userId',
+  counts: 'counts',
+  submittedAt: 'submittedAt',
+  expiresAt: 'expiresAt'
+} as const
+
+export type AssistantQualityReportScalarFieldEnum = (typeof AssistantQualityReportScalarFieldEnum)[keyof typeof AssistantQualityReportScalarFieldEnum]
+
+
+export const AuthAttemptLimitScalarFieldEnum = {
+  key: 'key',
+  count: 'count',
+  expiresAt: 'expiresAt'
+} as const
+
+export type AuthAttemptLimitScalarFieldEnum = (typeof AuthAttemptLimitScalarFieldEnum)[keyof typeof AuthAttemptLimitScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -4040,19 +4395,10 @@ export type BatchPayload = {
 export const defineExtension = runtime.Extensions.defineExtension as unknown as runtime.Types.Extensions.ExtendsHook<"define", TypeMapCb, runtime.Types.Extensions.DefaultArgs>
 export type DefaultPrismaClient = PrismaClient
 export type ErrorFormat = 'pretty' | 'colorless' | 'minimal'
-export type PrismaClientOptions = ({
-  /**
-   * Instance of a Driver Adapter, e.g., like one provided by `@prisma/adapter-pg`.
-   */
-  adapter: runtime.SqlDriverAdapterFactory
-  accelerateUrl?: never
-} | {
-  /**
-   * Prisma Accelerate URL allowing the client to connect through Accelerate instead of a direct database.
-   */
-  accelerateUrl: string
-  adapter?: never
-}) & {
+/**
+ * Options common to all variants of `PrismaClientOptions`, regardless of whether you connect to your database through a driver adapter or through Prisma Accelerate.
+ */
+export interface PrismaClientBaseOptions {
   /**
    * @default "colorless"
    */
@@ -4123,10 +4469,77 @@ export type PrismaClientOptions = ({
    * ```
    */
   comments?: runtime.SqlCommenterPlugin[]
+  /**
+   * Optional maximum size for the query plan cache. If not provided, a default size will be used.
+   * A value of `0` can be used to disable the cache entirely. A higher cache size can improve
+   * performance for applications that execute a large number of unique queries, while a smaller
+   * cache size can reduce memory usage.
+   *
+   * @example
+   * ```
+   * const prisma = new PrismaClient({
+   *   adapter,
+   *   queryPlanCacheMaxSize: 100,
+   * })
+   * ```
+   */
+  queryPlanCacheMaxSize?: number
 }
+
+/**
+ * `PrismaClient` options for connecting to your database through Prisma Accelerate instead of a driver adapter.
+ *
+ * Learn more: https://pris.ly/d/accelerate
+ */
+export interface PrismaClientOptionsWithAccelerateUrl extends PrismaClientBaseOptions {
+  /**
+   * The Prisma Accelerate connection URL. Use this option to connect to your database through Prisma Accelerate instead of using a driver adapter to connect directly.
+   *
+   * Learn more: https://pris.ly/d/accelerate
+   */
+  accelerateUrl: string
+  adapter?: never
+}
+
+/**
+ * `PrismaClient` options for connecting to your database through a driver adapter. This is the common case in Prisma 7.
+ *
+ * Learn more: https://pris.ly/d/driver-adapters
+ */
+export interface PrismaClientOptionsWithAdapter extends PrismaClientBaseOptions {
+  /**
+   * A driver adapter that PrismaClient uses to connect to your database, such as the ones provided by `@prisma/adapter-pg`, `@prisma/adapter-libsql`, `@prisma/adapter-planetscale`, etc.
+   *
+   * A driver adapter is **required** unless you connect to your database through Prisma Accelerate (in which case use `accelerateUrl` instead).
+   *
+   * Learn more: https://pris.ly/d/driver-adapters
+   *
+   * @example
+   * ```ts
+   * import { PrismaPg } from '@prisma/adapter-pg'
+   * import { PrismaClient } from './generated/prisma/client'
+   *
+   * const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL })
+   * const prisma = new PrismaClient({ adapter })
+   * ```
+   */
+  adapter: runtime.SqlDriverAdapterFactory
+  accelerateUrl?: never
+}
+
+/**
+ * Options passed to the `PrismaClient` constructor.
+ *
+ * A driver adapter (or, alternatively, a Prisma Accelerate URL) is **required**. See {@link PrismaClientOptionsWithAdapter} and {@link PrismaClientOptionsWithAccelerateUrl} for the two variants. All other properties live in {@link PrismaClientBaseOptions} and are optional.
+ *
+ * Learn more about driver adapters: https://pris.ly/d/driver-adapters
+ */
+export type PrismaClientOptions = PrismaClientOptionsWithAccelerateUrl | PrismaClientOptionsWithAdapter
 export type GlobalOmitConfig = {
   taskChangeClock?: Prisma.TaskChangeClockOmit
   taskChange?: Prisma.TaskChangeOmit
+  syncChangeClock?: Prisma.SyncChangeClockOmit
+  syncChange?: Prisma.SyncChangeOmit
   user?: Prisma.UserOmit
   taskReward?: Prisma.TaskRewardOmit
   task?: Prisma.TaskOmit
@@ -4162,6 +4575,8 @@ export type GlobalOmitConfig = {
   reminder?: Prisma.ReminderOmit
   reminderDelivery?: Prisma.ReminderDeliveryOmit
   taskTombstone?: Prisma.TaskTombstoneOmit
+  assistantQualityReport?: Prisma.AssistantQualityReportOmit
+  authAttemptLimit?: Prisma.AuthAttemptLimitOmit
 }
 
 /* Types for Logging */

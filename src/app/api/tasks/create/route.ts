@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       deadlineTime,
       allocatedDuration,
       frequency: body.frequency,
-    });
+    }, undefined, typeof body.timeZone === "string" ? body.timeZone : undefined);
 
     return NextResponse.json({ success: true, task });
   } catch (err) {

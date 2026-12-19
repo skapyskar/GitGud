@@ -13,10 +13,10 @@ export async function requireUser(): Promise<
   { user: User; error?: undefined } | { user?: undefined; error: NextResponse }
 > {
   const session = await getServerSession(authOptions);
-  if (!session?.user?.email) {
+  if (!session?.user?.id) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }
-  const user = await prisma.user.findUnique({ where: { email: session.user.email } });
+  const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) {
     return { error: NextResponse.json({ error: "User not found" }, { status: 404 }) };
   }

@@ -165,7 +165,7 @@ export type FamActivityGroupByOutputType = {
   _max: FamActivityMaxAggregateOutputType | null
 }
 
-type GetFamActivityGroupByPayload<T extends FamActivityGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamActivityGroupByPayload<T extends FamActivityGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamActivityGroupByOutputType, T['by']> &
       {
@@ -1287,6 +1287,11 @@ export type FamActivityFindManyArgs<ExtArgs extends runtime.Types.Extensions.Int
    * Skip the first `n` FamActivities.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamActivities.
+   */
   distinct?: Prisma.FamActivityScalarFieldEnum | Prisma.FamActivityScalarFieldEnum[]
 }
 

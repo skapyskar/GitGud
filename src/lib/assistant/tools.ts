@@ -7,7 +7,7 @@ import { Prisma } from "../../../prisma/generated/client";
 import { prisma } from "@/lib/db";
 import { createReminderForUser, findActiveRemindersForUser } from "./reminderService";
 import { validOffsetDateTime } from "./reminderPolicy";
-import { dayLogKey, dayStart } from "@/lib/dates";
+import { dayLogKey } from "@/lib/dates";
 import { getMembership, famDailyTotals, famMemberContribution, famHabitDistribution } from "@/lib/fam";
 import { levelProgress, rankForLevel } from "@/lib/gamification";
 import {
@@ -166,6 +166,8 @@ export const ASSISTANT_TOOLS: ToolSchema[] = [
         category: { type: "string", enum: ["DEV", "ACADEMICS", "HEALTH", "LIFE"] },
         allocatedDuration: { type: "integer", minimum: 1, maximum: 1440, description: "Duration in minutes" },
         frequency: { type: "integer", minimum: 1, maximum: 50, description: "Required repetitions, between 1 and 50" },
+        plannedStartTime: { type: "string", minLength: 0, maxLength: 40, description: "ISO timestamp with explicit timezone offset; supply with plannedEndTime" },
+        plannedEndTime: { type: "string", minLength: 0, maxLength: 40, description: "ISO timestamp with explicit timezone offset; supply with plannedStartTime" },
         scheduledDate: { type: "string", minLength: 0, maxLength: 40, description: "ISO date or date-time for a daily task. Defaults to today." },
         plannedDate: { type: "string", minLength: 0, maxLength: 40, description: "Planned date; use an empty string to clear" },
         deadline: { type: "string", minLength: 0, maxLength: 40, description: "ISO date or date-time; use an empty string to clear" },
@@ -467,7 +469,8 @@ export async function executeAssistantTool(
       break;
     }
     case "preview_timetable":
-      return { ok: true, result: await proposeTimetable(userId, args.items, { operationId, requestId, workflowId, toolName, arguments: args }) };
+      return { ok: true, result: await proposeTimetable(userId, args.items,
+        { operationId, requestId, workflowId, toolName, arguments: args, timeZone: scene.timeZone }) };
     case "get_scene": {
       const domains = new Set(scene.contextDomains ?? []);
       const today = localCalendarDateStart(new Date(scene.activeDate ?? Date.now()), scene.timeZone ?? "UTC");
@@ -480,7 +483,7 @@ export async function executeAssistantTool(
           select: { xp: true, level: true, coins: true, streakDays: true },
         }) : Promise.resolve(null),
         domains.has("tasks") ? prisma.task.findMany({
-          where: { userId, isCompleted: false },
+          where: { userId, isCompleted: false, isSkipped: false },
           orderBy: [{ plannedDate: "asc" }, { id: "asc" }],
           select: { id: true, title: true, description: true, venue: true, category: true, tier: true, type: true, deadline: true,
             scheduledDate: true, plannedStartTime: true, plannedEndTime: true, deadlineTime: true, allocatedDuration: true,
@@ -489,12 +492,12 @@ export async function executeAssistantTool(
         }) : Promise.resolve([]),
         domains.has("tasks") && scene.selectedTaskId ? prisma.task.findFirst({
           where: { userId, id: scene.selectedTaskId },
-          select: { id: true, title: true, description: true, venue: true, category: true, type: true, tier: true, isCompleted: true,
+          select: { id: true, title: true, description: true, venue: true, category: true, type: true, tier: true, isCompleted: true, isSkipped: true,
             scheduledDate: true, plannedStartTime: true, plannedEndTime: true, deadline: true, deadlineTime: true,
             allocatedDuration: true, frequency: true, completedFrequency: true },
         }) : Promise.resolve(null),
         domains.has("schedule") ? prisma.task.findMany({
-          where: { userId, OR: [
+          where: { userId, isCompleted: false, isSkipped: false, OR: [
             { type: "WEEKLY", plannedStartTime: { not: null }, plannedEndTime: { not: null } },
             { type: "DAILY", plannedStartTime: { lt: windowEnd }, plannedEndTime: { gt: windowStart } },
           ] },
@@ -551,9 +554,10 @@ export async function executeAssistantTool(
     case "get_productivity": {
       const days = Number(args.days);
       if (days > 30) return { ok: false, result: { error: "Choose between 1 and 30 days" } };
-      const today = dayStart();
-      const firstDay = new Date(today);
-      firstDay.setDate(firstDay.getDate() - days + 1);
+      const now = new Date();
+      const timeZone = scene.timeZone ?? "UTC";
+      const today = localCalendarDateStart(now, timeZone);
+      const firstDay = localCalendarDateStart(now, timeZone, -days + 1);
       const logs = await prisma.dayLog.findMany({
         where: { userId, date: { gte: firstDay, lte: today } },
         select: { date: true, totalXP: true, tasksDone: true, streakAtEnd: true },
@@ -599,13 +603,20 @@ export async function executeAssistantTool(
       const timeZone = typeof args.timeZone === "string" ? args.timeZone : scene.timeZone ?? "UTC";
       const requestFingerprint = assistantOperationFingerprint(toolName, { ...args, operationId: operationId ?? requestId ?? "single-turn" });
       const clientRequestId = requestFingerprint.slice(0, 64);
+      const reminderOperationId = operationId ?? clientRequestId;
       try {
-        const saved = await createReminderForUser(userId, { ...args, scheduledAt, timeZone, clientRequestId });
-        const reminder = saved.reminder;
-        result = { saved: true, reused: saved.reused, title: reminder.title, scheduledAt: reminder.scheduledAt.toISOString(),
-          timeZone: reminder.timeZone, repeatDays: reminder.repeatDays,
-          scheduleState: reminder.status === "SCHEDULED" ? "scheduled-recorded" : "saved-pending-device-reconciliation",
-          deliveryDisclaimer: "Saved reminder state does not confirm operating-system scheduling or delivery." };
+        const saved = await executeLoggedMutation(userId, toolName, args, async tx => {
+          const created = await createReminderForUser(userId, { ...args, scheduledAt, timeZone, clientRequestId }, tx);
+          const reminder = created.reminder;
+          return { result: { saved: true, reused: created.reused, title: reminder.title,
+            scheduledAt: reminder.scheduledAt.toISOString(), timeZone: reminder.timeZone, repeatDays: reminder.repeatDays,
+            scheduleState: reminder.status === "SCHEDULED" ? "scheduled-recorded" : "saved-pending-device-reconciliation",
+            deliveryDisclaimer: "Saved reminder state does not confirm operating-system scheduling or delivery." },
+          undoJson: null };
+        }, reminderOperationId, requestId, workflowId);
+        if ("cancelled" in saved && saved.cancelled) return { ok: false, result: saved.result };
+        result = saved.result;
+        logId = saved.logId;
       } catch (error) {
         return { ok: false, result: { error: error instanceof Error ? error.message : "Could not save the reminder." } };
       }
@@ -623,7 +634,7 @@ export async function executeAssistantTool(
       const created = await executeLoggedMutation(userId, toolName, args, async tx => {
         const task = await createTaskForUser(userId, {
           ...input, type, ...(type === "DAILY" && !input.scheduledDate && { scheduledDate: localCalendarDateStart(new Date(scene.activeDate ?? Date.now()), scene.timeZone ?? "UTC") }),
-        }, tx);
+        }, tx, scene.timeZone);
         return { result: task, undoJson: { operation: "DELETE_TASK", taskId: task.id } };
       }, operationId, requestId, workflowId);
       if ("cancelled" in created && created.cancelled) return { ok: false, result: created.result };
@@ -638,7 +649,8 @@ export async function executeAssistantTool(
       }
       const before = await prisma.task.findFirst({ where: { id: args.taskId, userId } });
       if (!before) return { ok: false, result: { error: "Task not found" } };
-      result = await proposeChanges(userId, [{ kind: "update", taskId: before.id, input: args as unknown as UpdateTaskInput }], undefined, undefined,
+      result = await proposeChanges(userId, [{ kind: "update", taskId: before.id,
+        input: { ...args, timeZone: scene.timeZone } as unknown as UpdateTaskInput }], undefined, undefined,
         { operationId, requestId, workflowId, toolName, arguments: args });
       break;
     }
@@ -686,7 +698,7 @@ export async function executeAssistantTool(
       }
       const target = await prisma.task.findFirst({ where: { id: args.taskId, userId } });
       if (!target) return { ok: false, result: { error: "Task not found" } };
-      result = await proposeChanges(userId, [{ kind: "delete", taskId: target.id }], undefined, undefined,
+      result = await proposeChanges(userId, [{ kind: "delete", taskId: target.id, timeZone: scene.timeZone }], undefined, undefined,
         { operationId, requestId, workflowId, toolName, arguments: args });
       break;
     }
@@ -700,6 +712,7 @@ export async function executeAssistantTool(
         const completion = await completeTaskForUser(userId, args.taskId as string, {
           durationMet: typeof args.durationMet === "boolean" ? args.durationMet : undefined,
           count: typeof args.count === "number" ? args.count : undefined,
+          timeZone: scene.timeZone,
         }, tx);
         return { result: completion, undoJson: { operation: "UNCOMPLETE_TASK", taskId: completion.task.id, count: args.count ?? 1 } };
       }, operationId, requestId, workflowId);
@@ -736,7 +749,7 @@ export async function executeAssistantTool(
       const stableInstanceId = `local_${assistantOperationFingerprint(toolName, args).slice(0, 32)}`;
       const changed = await executeLoggedMutation(userId, toolName, args, async tx => {
         const outcome = await setHabitOccurrenceSkippedForUser(userId, taskId, args.skipped as boolean,
-          stableInstanceId, expectedVersion, occurrenceDate, tx);
+          stableInstanceId, expectedVersion, occurrenceDate, tx, scene.timeZone);
         return { result: { success: outcome.success, alreadyApplied: outcome.alreadyApplied,
           task: { id: outcome.task.id, title: outcome.task.title, scheduledDate: outcome.task.scheduledDate,
             isSkipped: outcome.task.isSkipped, version: outcome.task.version } }, undoJson: null };
@@ -1081,10 +1094,10 @@ export async function executeAssistantTool(
         if (tasks.length === 0 || tasks.some(task => typeof task?.id !== "string" || !Number.isSafeInteger(task.version))) {
           return { ok: false, result: { error: "This timetable has no valid rollback receipt." } };
         }
-        result = await proposeChanges(userId, tasks.map(({ id, version }) => ({ kind: "delete", taskId: id, importVersion: version })),
+        result = await proposeChanges(userId, tasks.map(({ id, version }) => ({ kind: "delete", taskId: id, importVersion: version, timeZone: scene.timeZone })),
           last.id, undefined, { operationId, requestId, workflowId, toolName, arguments: args });
       } else if (undo.operation === "DELETE_TASK") {
-        result = await proposeChanges(userId, [{ kind: "delete", taskId: String(undo.taskId) }], last.id, undefined,
+        result = await proposeChanges(userId, [{ kind: "delete", taskId: String(undo.taskId), timeZone: scene.timeZone }], last.id, undefined,
           { operationId, requestId, workflowId, toolName, arguments: args });
       } else if (undo.operation === "UNCOMPLETE_TASK") {
         result = await proposeChanges(userId, [{ kind: "undo_progress", taskId: String(undo.taskId), count: Number(undo.count ?? 1) }], last.id, undefined,

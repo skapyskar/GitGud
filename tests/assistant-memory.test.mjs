@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 
-const { validateAssistantMemory, explicitPreferenceFromUtterance, memoryForOnlineContext, parsePreferenceCommand } =
+const { validateAssistantMemory, explicitPreferenceFromUtterance, isContextualPreferenceTarget, memoryForOnlineContext, parsePreferenceCommand } =
   await import("../src/lib/assistant/memoryPolicy.ts");
 
 test("preference memory is explicit, normalized and bounded", () => {
@@ -34,7 +34,14 @@ test("preference follow-ups parse explicitly without becoming task deletion requ
   assert.deepEqual(parsePreferenceCommand("What do you remember about my preferences for mornings?"), { kind: "read", query: "mornings" });
   assert.deepEqual(parsePreferenceCommand('Change preference "I study after 10 AM" to "I study after 9 AM"'),
     { kind: "update", target: "I study after 10 AM", content: "I study after 9 AM" });
+  assert.deepEqual(parsePreferenceCommand("Actually, change that preference to after 11 PM"),
+    { kind: "update", target: "that", content: "after 11 PM" });
+  assert.deepEqual(parsePreferenceCommand("Forget the preference I just mentioned"),
+    { kind: "remove", target: "I just mentioned" });
   assert.deepEqual(parsePreferenceCommand("Forget that preference"), { kind: "remove", target: "that" });
+  assert.equal(isContextualPreferenceTarget("I just mentioned"), true);
+  assert.equal(isContextualPreferenceTarget("that preference"), true);
+  assert.equal(isContextualPreferenceTarget("the preference about mornings"), false);
   assert.equal(parsePreferenceCommand("delete that task"), null);
   assert.equal(parsePreferenceCommand("forget my password preference"), null);
 });

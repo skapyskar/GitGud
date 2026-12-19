@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adjustFocusSession, normalizeFocusSession, remainingFocusSeconds } from "../src/lib/assistant/focusSession.ts";
+import { adjustFocusSession, focusStartBlock, normalizeFocusSession, remainingFocusSeconds } from "../src/lib/assistant/focusSession.ts";
 
 test("focus session restores running time from its absolute deadline after restart", () => {
   const session = normalizeFocusSession({ durationSeconds: 1500, remainingSeconds: 1450, endsAt: 106_000, paused: false }, 101_000);
@@ -44,4 +44,14 @@ test("focus timer adjustments preserve running or paused state and enforce durat
   assert.equal(adjustFocusSession({ durationSeconds: 10_800, remainingSeconds: 100, endsAt: 1_100_000, paused: false }, 60, 1_000_000), null);
   assert.equal(adjustFocusSession({ durationSeconds: 900, remainingSeconds: 300, endsAt: null, paused: true }, -180, 1_000_000).remainingSeconds, 120);
   assert.equal(adjustFocusSession({ durationSeconds: 900, remainingSeconds: 300, endsAt: null, paused: false }, 60, 1_000_000), null);
+});
+
+test("starting focus distinguishes live, paused and expired sessions", () => {
+  const session = { durationSeconds: 1500, remainingSeconds: 900, endsAt: 2000, paused: false };
+  assert.equal(focusStartBlock(session, 1500, 1000), "running");
+  assert.equal(focusStartBlock(session, 1500, 2000), null);
+  assert.equal(focusStartBlock({ ...session, endsAt: null, paused: true }, 1500, 2000), "paused");
+  assert.equal(focusStartBlock({ ...session, endsAt: null, paused: false }, 1500, 2000), null);
+  assert.equal(focusStartBlock(session, 59, 1000), "invalid-duration");
+  assert.equal(focusStartBlock(session, 10801, 1000), "invalid-duration");
 });

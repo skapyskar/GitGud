@@ -1,0 +1,113 @@
+package com.gitgud.app;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.SystemClock;
+import com.k2fsa.sherpa.onnx.KeywordSpotter;
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig;
+import com.k2fsa.sherpa.onnx.OnlineModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineStream;
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
+
+/** Local experimental wake detector. PCM is transient; no recordings or network calls. */
+final class NovaKeywordDetector {
+    interface Callback {
+        void listening(NovaKeywordDetector source);
+        void detected(NovaKeywordDetector source);
+        void stopped(NovaKeywordDetector source, boolean released, boolean failed);
+    }
+    private static final int RATE = 16000;
+    private static final String DIR = "nova-kws/";
+    private final Context context;
+    private final Callback callback;
+    private final WakeProfile profile;
+    private volatile boolean stopping;
+
+    static boolean available() { return true; }
+    NovaKeywordDetector(Context context, WakeProfile profile, Callback callback) {
+        this.context = context;
+        this.callback = callback;
+        this.profile = profile;
+    }
+    void start() { new Thread(this::run, "nova-keyword-spotter").start(); }
+    void requestStop() { stopping = true; }
+
+    // All recorder and JNI access stays on the same worker, including teardown.
+    @SuppressLint("MissingPermission")
+    private void run() {
+        KeywordSpotter spotter = null;
+        OnlineStream stream = null;
+        AudioRecord recorder = null;
+        boolean released = true;
+        boolean failed = false;
+        try {
+            OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig();
+            transducer.setEncoder(DIR + "encoder-epoch-12-avg-2-chunk-16-left-64.onnx");
+            transducer.setDecoder(DIR + "decoder-epoch-12-avg-2-chunk-16-left-64.onnx");
+            transducer.setJoiner(DIR + "joiner-epoch-12-avg-2-chunk-16-left-64.onnx");
+            OnlineModelConfig model = new OnlineModelConfig();
+            model.setTransducer(transducer);
+            model.setTokens(DIR + "tokens.txt");
+            model.setModelType("zipformer2");
+            model.setNumThreads(1);
+            KeywordSpotterConfig config = new KeywordSpotterConfig();
+            config.setModelConfig(model);
+            config.setKeywordsFile(profile.keywordAsset());
+            // Balanced uses the pinned defaults; other profiles specify a threshold in the keyword file.
+            spotter = new KeywordSpotter(context.getAssets(), config);
+            if (stopping) return;
+            stream = spotter.createStream("");
+            if (stopping) return;
+            int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (min <= 0) throw new IllegalStateException("Recorder configuration unsupported");
+            recorder = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 2, 6400));
+            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Recorder unavailable");
+            if (stopping) return;
+            recorder.startRecording();
+            if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("Recorder not recording");
+            if (stopping) return;
+            callback.listening(this);
+            short[] buffer = new short[1600];
+            long lastSamples = SystemClock.elapsedRealtime();
+            while (!stopping) {
+                int count = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_NON_BLOCKING);
+                if (count < 0) throw new IllegalStateException("Recorder read failed");
+                if (count == 0) {
+                    if (SystemClock.elapsedRealtime() - lastSamples > 3000L) throw new IllegalStateException("Recorder stalled");
+                    SystemClock.sleep(20);
+                    continue;
+                }
+                lastSamples = SystemClock.elapsedRealtime();
+                float[] samples = new float[count];
+                for (int i = 0; i < count; i++) samples[i] = buffer[i] / 32768f;
+                stream.acceptWaveform(samples, RATE);
+                while (!stopping && spotter.isReady(stream)) {
+                    spotter.decode(stream);
+                    String keyword = spotter.getResult(stream).getKeyword();
+                    if (keyword != null && !keyword.isEmpty()) {
+                        spotter.reset(stream);
+                        if (!stopping && "GITGUD_WAKE".equals(keyword)) callback.detected(this);
+                    }
+                }
+            }
+        } catch (RuntimeException | LinkageError error) {
+            failed = !stopping;
+        } finally {
+            if (recorder != null) {
+                try { if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) recorder.stop(); }
+                catch (RuntimeException ignored) { }
+                try { recorder.release(); }
+                catch (RuntimeException error) { released = false; }
+            }
+            try { if (stream != null) stream.release(); }
+            catch (RuntimeException | LinkageError error) { failed = !stopping; }
+            try { if (spotter != null) spotter.release(); }
+            catch (RuntimeException | LinkageError error) { failed = !stopping; }
+            callback.stopped(this, released, failed);
+        }
+    }
+}

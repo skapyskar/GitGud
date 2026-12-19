@@ -1,10 +1,11 @@
 {
-  "runDate": "2026-12-07T22:00:02.993Z",
+  "runDate": "2026-12-13T07:08:46.633Z",
   "environment": {
     "app": "temporary local Next.js worktree",
-    "database": "gitgud_manual",
+    "database": "gitgud_test",
     "provider": "request-specific synthetic fixture",
-    "browser": "headless Chromium"
+    "browser": "headless Chromium",
+    "connectionIndicator": "Playwright supplied synthetic connected/enabled state; authenticated chat API used the local fixture endpoint"
   },
   "voiceEntry": {
     "mode": "synthetic browser SpeechRecognition transcript",
@@ -12,6 +13,13 @@
     "confidence": 0.98
   },
   "request": "Find my highest-priority task, start a 25-minute Focus session linked to it, then pause music.",
+  "providerTaskFollowUp": {
+    "searchMatched": true,
+    "followupMatched": true,
+    "followupPath": "provider re-resolution after cache miss",
+    "taskIdResolvedFromSearch": true,
+    "taskCompleted": true
+  },
   "proposedPlan": {
     "version": 1,
     "objective": "Start Focus linked to the account's highest-priority open task, then pause music.",
@@ -113,11 +121,15 @@
         "shuffle": false,
         "duration": 182.021224,
         "repeatMode": "all",
-        "currentTime": 3.639728
+        "currentTime": 3.671655
       }
     }
   ],
   "browserControlChecks": [
+    "provider task search → cache-missing conversational reference → online re-resolution; PostgreSQL state verified",
+    "local task completion and latest-turn follow-up; PostgreSQL state verified",
+    "natural task reference clarification and selected completion; PostgreSQL state verified",
+    "compound metadata cache miss reaches provider; no task mutation before confirmation",
     "Focus remaining-time query",
     "Focus pause",
     "Focus resume",
@@ -125,8 +137,14 @@
     "Focus stop",
     "Music status and volume",
     "Music play, next, previous, and pause",
+    "conversational preference save/read/correction/removal; persisted row verified",
     "Missing Focus handler reports unavailable without starting a timer",
-    "Missing audio handler reports unavailable without claiming a pause"
+    "Missing audio handler reports unavailable without claiming a pause",
+    "provider network failure is disclosed; no task side effect",
+    "provider-disabled compound clarification; no request and no persisted mutation",
+    "online AI remains disabled until an account-level provider connection exists",
+    "memory-disabled ephemeral preference lifecycle; correction/removal and new-session expiry, no durable row",
+    "same-browser account switch; assistant backlog remains account-scoped"
   ],
   "provider": "synthetic fixture; no live model call",
   "hardware": "Android not exercised"

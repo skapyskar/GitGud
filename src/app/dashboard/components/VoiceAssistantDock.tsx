@@ -1,27 +1,39 @@
 "use client";
 
+import { canDismissCompactSurface } from "@/lib/assistant/compactSurface";
+
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { createTask, getActiveOfflineUserId, setHabitOccurrenceSkipped } from "./taskApi";
 import { getOfflineSnapshot, synchronizeNow, getSyncStatus } from "@/lib/offline/syncEngine";
-import React, { useEffect, useEffectEvent, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Star, Trash2, Copy, ClipboardPaste, Share2, Mic, MicOff, Send, Sparkles, Volume2, X, Play, Paperclip } from "lucide-react";
 import { assistantCancellationOutcome } from "@/lib/assistant/cancellation";
-import { assistantRequestNeedsTaskState, flushTaskStateBeforeOnlinePlanning, taskSyncBlocksOnlinePlanning } from "@/lib/assistant/effectiveState";
-import { conversationContextDomains, parseApprovalFollowUp, parseRoutineDraftFollowUp, routineDraftHistoryContent } from "@/lib/assistant/contextPolicy";
+import { taskSyncBlocksOnlinePlanning } from "@/lib/assistant/effectiveState";
+import { sendOnlineAssistantRequest } from "@/lib/assistant/onlineRuntime";
+import { decodeOnlineAssistantReply } from "@/lib/assistant/onlineReply";
+import { isContextualTaskTitleQuery, parseRoutineDraftFollowUp } from "@/lib/assistant/contextPolicy";
+import { learnAutomaticPreference } from "@/lib/assistant/automaticMemory";
+import { prepareAssistantTurn, supersedeAssistantPreviews } from "@/lib/assistant/turnRuntime";
+import { fetchActionReceipt, fetchAssistantWorkflow } from "@/lib/assistant/receiptClient";
 import { VoiceSessionController } from "@/lib/voice/voiceSession";
 import { cleanSpokenText, spokenOutcomeSummary } from "@/lib/voice/spokenSummary";
-import { isPreferenceManagementMutation, localCommandRoute } from "@/lib/assistant/localRoutingPolicy";
-import { parseAudioCommand } from "@/lib/assistant/audioCommands";
-import { parseFocusCommand } from "@/lib/assistant/focusCommands";
-import { parseFocusAudioCommand } from "@/lib/assistant/compoundCommands";
-import { androidWake, finishCurrentListening, isSpeechRecognitionSupported, pauseSpeaking, resumeSpeaking, speakText, startListening, stopSpeaking, type VoiceState } from "@/lib/voice/speech";
-import { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
+import { reviewablePartialTranscript } from "@/lib/voice/speechEndpoint";
+import { speechRecognitionErrorMessage } from "@/lib/voice/speechErrors";
+import { isPreferenceManagementMutation, localCommandRoute, mayExecuteLocalAction } from "@/lib/assistant/localRoutingPolicy";
+import { parseDeviceControl } from "@/lib/assistant/deviceRuntime";
+import { androidWake, isSpeechRecognitionSupported, pauseSpeaking, resumeSpeaking, speakText, startListening, stopSpeaking, type VoiceState } from "@/lib/voice/speech";
+import type { WakePhrase, WakeSensitivity } from "@/lib/voice/speech";
+import { getWakeSessionNonce } from "@/lib/voice/wakeSessionNonce";
+import { shouldRearmWake, wakeFailureMessage } from "@/lib/voice/wakeDiagnostics";
+import { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseCurrentTierChoice, parseLocalCommand, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
 import { parseAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { parseHabitReminderWorkflow, type HabitReminderWorkflowDraft } from "@/lib/assistant/habitReminderWorkflow";
-import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
-import { approveLocalDelete, runLocalTaskCommand, type DeleteProposal, type FollowUpOffer, type TaskChoice } from "./localAssistant";
+import { ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
+import { approveLocalDelete, referencesFromTaskSearchResults, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type LocalReferences, type TaskChoice } from "./localAssistant";
 import OpenRouterSettings from "./OpenRouterSettings";
+import WakeCalibrationPanel from "./WakeCalibrationPanel";
+import QualityReportPanel from "./QualityReportPanel";
 import { runAssistantWorkflowWithDeviceActions, runRoutineWithDeviceActions } from "@/lib/assistant/routineDeviceClient";
 import { habitWeekdayLabel, weekdayOrder } from "@/lib/dates";
 import Mascot from "../../components/Mascot";
@@ -29,13 +41,18 @@ import { readClipboard, shareChatMarkdown, writeClipboard } from "@/lib/deviceSh
 import { jsonObject } from "@/lib/assistant/providerReply";
 import { DEFAULT_FOLLOW_UP_TIMEOUT, FOLLOW_UP_TIMEOUTS, followUpExpiresAt, isFollowUpSessionActive, normalizeFollowUpTimeout } from "@/lib/voice/followUpSession";
 import { normalizeRecognitionTimeout, normalizeSilenceTimeout, RECOGNITION_TIMEOUTS_MS, SILENCE_TIMEOUTS_MS } from "@/lib/voice/speechEndpoint";
-import { explicitPreferenceFromUtterance, parsePreferenceCommand } from "@/lib/assistant/memoryPolicy";
+import { explicitPreferenceFromUtterance, isContextualPreferenceTarget, parsePreferenceCommand } from "@/lib/assistant/memoryPolicy";
 import { unsupportedSensitiveActionReply } from "@/lib/assistant/securityPolicy";
 import { parseReminderRequest } from "@/lib/assistant/reminderPolicy";
 import { cancelDeviceReminder, reminderDeviceId, scheduleDeviceReminder, supportsDeviceReminders } from "@/lib/assistant/reminderDevice";
-import { mergeAssistantSessions, normalizeAssistantSessions, type SyncedAssistantSession } from "@/lib/assistant/sessionSync";
+import { updateLocalChatMessages } from "@/lib/assistant/localChatState";
+import { normalizeAssistantSessions, type SyncedAssistantSession } from "@/lib/assistant/sessionSync";
+import { isSessionConsentVersion } from "@/lib/assistant/sessionConsent";
+import { browserSessionRevisions, getRevision, parseSessionRevisions, reconcileRevision, type SessionRevisions } from "@/lib/assistant/sessionRevisions";
 import { THEME_CATALOG, useTheme } from "@/app/components/theme";
 import { extractTimetableDocument, type ExtractedTimetableDocument } from "@/lib/assistant/documentExtractor";
+import { createSkarDiagnostics, type SkarDiagnosticCode, type SkarDiagnosticEvent } from "@/lib/voice/diagnostics";
+import { approvalChangesForDisplay, approvalPreviewsForDisplay } from "@/lib/assistant/approvalPresentation";
 
 interface Approval {
   approvalId: string;
@@ -105,11 +122,6 @@ interface Message {
   bulkMoveSummary?: { included: Array<{ id: string; title: string }>; excluded: Array<{ id: string; title: string; reason: string }>; targetDate: string };
 }
 
-interface ActionReceipt {
-  tool: string; title: string | null; taskId: string | null; savedAt: string;
-  changes?: Array<{ title: string | null; kind: string | null; fields: Array<{ field: string; value: unknown }> }>;
-}
-
 function reminderDaysLabel(value: string | null | undefined) {
   if (!value) return null;
   const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -118,53 +130,11 @@ function reminderDaysLabel(value: string | null | undefined) {
   return days.map(day => names[day]).join(", ");
 }
 
-async function fetchActionReceipt(userId: string, requestId: string): Promise<ActionReceipt[] | null> {
-  try {
-    const response = await fetch(`/api/assistant/receipt?requestId=${encodeURIComponent(requestId)}`, {
-      headers: { "X-GitGud-Account": userId }, cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const data = jsonObject(await response.json().catch(() => null));
-    if (!Array.isArray(data?.actions)) return null;
-    return data.actions.flatMap(value => {
-      const action = jsonObject(value);
-      return typeof action?.tool === "string" && typeof action.savedAt === "string" ? [{
-        tool: action.tool,
-        title: typeof action.title === "string" ? action.title : null,
-        taskId: typeof action.taskId === "string" ? action.taskId : null,
-        savedAt: action.savedAt,
-        changes: Array.isArray(action.changes) ? action.changes.flatMap(value => {
-          const change = jsonObject(value);
-          return change && Array.isArray(change.fields) ? [{ title: typeof change.title === "string" ? change.title : null,
-            kind: typeof change.kind === "string" ? change.kind : null,
-            fields: change.fields.flatMap(fieldValue => {
-              const field = jsonObject(fieldValue);
-              return field && typeof field.field === "string" && Object.hasOwn(field, "value")
-                ? [{ field: field.field, value: field.value }] : [];
-            }) }] : [];
-        }) : [],
-      }] : [];
-    });
-  } catch { return null; }
-}
-
-async function fetchAssistantWorkflow(userId: string, requestId: string): Promise<Record<string, unknown> | null> {
-  try {
-    const response = await fetch(`/api/assistant/workflow?requestId=${encodeURIComponent(requestId)}`, {
-      headers: { "X-GitGud-Account": userId }, cache: "no-store",
-    });
-    const value = jsonObject(await response.json().catch(() => null));
-    return response.ok ? value ?? null : null;
-  } catch { return null; }
-}
-
 function chatMarkdown(messages: Message[]) {
   const sections = messages.map(message => {
     const heading = message.role === "user" ? "You" : "GitGud Assistant";
-    const previews = message.approvals?.flatMap(approval => approval.changes.map(change => ({
-      kind: change.kind, title: change.title, input: change.input, count: change.count,
-      status: approval.applied ? "applied" : "awaiting approval",
-    })));
+    const previews = message.approvals?.flatMap(approval => approvalPreviewsForDisplay(approval.changes,
+      approval.applied ? "applied" : "awaiting approval"));
     const details = previews?.length ? "\n\nApproval preview\n\n````json\n" +
       JSON.stringify(previews, null, 2) + "\n````" : "";
     return `## ${heading}\n\n${message.text}${message.issue ? `\n\nDiagnostic: \`${message.issue}\`` : ""}${details}`;
@@ -210,23 +180,36 @@ function ApprovalChanges({ changes }: { changes: Approval["changes"] }) {
       </li>)}</ul>
     </section>;
   })}</div>;
-  return <ul>{changes.map((c, i) => c.kind === "timetable" && c.input ? (
+  const safeChanges = approvalChangesForDisplay(changes);
+  return <ul>{safeChanges.map((c, i) => c.kind === "timetable" && changes[i]?.input ? (
     <li key={i} className="my-2"><strong>{c.title}</strong>
-      <div>{c.input.type === "WEEKLY" ? habitWeekdayLabel(String(timetableWeekday(c))) : String(c.input.start).slice(0, 10)}
-        {" · "}{String(c.input.start).slice(11, 16)} to {String(c.input.end).slice(11, 16)}</div>
-      <div>{c.input.type === "WEEKLY" ? "Habit" : c.input.type === "BACKLOG" ? "Dump" : "Scheduled task"} · Tier {String(c.input.tier)}{c.input.venue ? ` · ${c.input.venue}` : ""}</div>
+      <div>{String(changes[i].input?.type) === "WEEKLY" ? habitWeekdayLabel(String(timetableWeekday(changes[i]))) : String(changes[i].input?.start).slice(0, 10)}
+        {" · "}{String(changes[i].input?.start).slice(11, 16)} to {String(changes[i].input?.end).slice(11, 16)}</div>
+      <div>{String(changes[i].input?.type) === "WEEKLY" ? "Habit" : String(changes[i].input?.type) === "BACKLOG" ? "Dump" : "Scheduled task"} · Tier {String(changes[i].input?.tier)}{changes[i].input?.venue ? ` · ${String(changes[i].input.venue)}` : ""}</div>
     </li>
-  ) : <li key={i}>{c.kind} · {c.title}
-    {c.input && <pre className="whitespace-pre-wrap">{JSON.stringify(c.input, null, 2)}</pre>}
-    {c.count && ` × ${c.count}`}</li>)}</ul>;
+  ) : <li key={i} className="my-2"><strong>{c.title ?? c.kind ?? "Change"}</strong>
+    {c.kind && c.title && <span className="ml-1 text-ink2">· {c.kind}</span>}
+    {c.fields.length > 0 && <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-sm">
+      {c.fields.map(field => <React.Fragment key={field.field}>
+        <dt className="text-ink2">{field.field.replace(/([A-Z])/g, " $1").toLowerCase()}</dt>
+        <dd>{String(field.value ?? "—")}</dd>
+      </React.Fragment>)}
+    </dl>}
+    {c.count !== null && ` × ${c.count}`}</li>)}</ul>;
 }
 
-export default function VoiceAssistantDock({ activeScreen, userId, embedded = false, selectedTask, visible = true, runLocal, onNavigate, openRequest = 0, onWake, settingsContainer }: {
+export default function VoiceAssistantDock({ activeScreen, userId, embedded = false, selectedTask, visible = true, runLocal, onNavigate, openRequest = 0, onWake, settingsContainer, compact = false, compactDismissRequest = 0, onCompactDismiss, onCompactExpand }: {
   activeScreen: string; userId: string; embedded?: boolean; visible?: boolean;
   selectedTask?: { id: string; title: string } | null; runLocal?: (text: string) => string | null | Promise<string | null>;
   onNavigate?: (destination: NavigationDestination) => string | null; openRequest?: number;
   onWake?: () => void; settingsContainer?: HTMLElement | null;
+  compact?: boolean; compactDismissRequest?: number; onCompactDismiss?: () => void; onCompactExpand?: () => void;
 }) {
+  const [wakeSession, setWakeSession] = useState(() => ({ userId, nonce: getWakeSessionNonce() }));
+  useEffect(() => {
+    if (wakeSession.userId !== userId) setWakeSession({ userId, nonce: getWakeSessionNonce() });
+  }, [userId, wakeSession.userId]);
+  const wakeSessionNonce = wakeSession.userId === userId ? wakeSession.nonce : "";
   const { update: updateTheme } = useTheme();
   const router = useRouter();
   const [approving, setApproving] = useState<string | null>(null);
@@ -286,7 +269,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         }
         return { ...m, approvals };
       }),
-        { role: "assistant", text: `${continuedApprovals.length ? "The first approval was saved." : `Applied ${data.appliedCount} approved change(s).`}${continuationText}${messages.some(message => message.bulkMoveSummary && message.approvals?.some(action => action.approvalId === approvalId)) ? " To undo this batch, ask Skar to undo the last action; it will show a separate review before reverting." : ""}`,
+        { role: "assistant", text: `${continuedApprovals.length ? "The first approval was saved." : `Applied ${data.appliedCount} approved change(s).`}${continuationText}${messages.some(message => message.bulkMoveSummary && message.approvals?.some(action => action.approvalId === approvalId)) ? " To undo this batch, ask Nova to undo the last action; it will show a separate review before reverting." : ""}`,
           ...(sourceRequestId && { requestId: sourceRequestId }),
           ...(continuedApprovals.length && { approvals: continuedApprovals, workflowId: sourceWorkflow, workflowStatus: "AWAITING_APPROVAL" }) }]);
       await reconcile();
@@ -618,22 +601,108 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       text: `${item.text}\nSaved workflow status: ${String(workflow.status).toLowerCase().replaceAll("_", " ")}.${detail}` } : item));
   };
   const [open, setOpen] = useState(false);
+  const [compactClosing, setCompactClosing] = useState(false);
+  const compactClosingRef = useRef(false);
   useEffect(() => { if (openRequest > 0) setOpen(true); }, [openRequest]);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [liveTranscript, setLiveTranscript] = useState("");
+  const liveTranscriptRef = useRef("");
   const [speechPaused, setSpeechPaused] = useState(false);
   const [onlineAI, setOnlineAI] = useState(false);
   const [onlineAIError, setOnlineAIError] = useState("");
+  const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
+  const [diagnosticsAccountId, setDiagnosticsAccountId] = useState(userId);
+  const [diagnosticEvents, setDiagnosticEvents] = useState<SkarDiagnosticEvent[]>([]);
+  const [diagnosticSyncState, setDiagnosticSyncState] = useState<string | null>(null);
+  const [diagnosticExportNotice, setDiagnosticExportNotice] = useState("");
+  const [lastWakeOutcome, setLastWakeOutcome] = useState("not observed");
+  const [lastRecognitionFailure, setLastRecognitionFailure] = useState<string | null>(null);
+  const pendingWakeCorrelationId = useRef<string | null>(null);
+  const diagnostics = (() => {
+    try { return typeof window !== "undefined" && userId ? createSkarDiagnostics(window.localStorage, userId) : null; }
+    catch { return null; }
+  })();
+  const logDiagnostic = (event: Omit<SkarDiagnosticEvent, "at">) => {
+    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+    try {
+      diagnostics.record(event);
+      setDiagnosticEvents(diagnostics.read());
+    } catch { /* Diagnostic storage failure must not interrupt assistant behavior. */ }
+  };
+  useEffect(() => {
+    setDiagnosticsEnabled(false);
+    setDiagnosticEvents([]);
+    setDiagnosticsAccountId(userId);
+    setDiagnosticSyncState(null);
+    setDiagnosticExportNotice("");
+    setLastWakeOutcome("not observed");
+    setLastRecognitionFailure(null);
+    pendingWakeCorrelationId.current = null;
+    try {
+      const scoped = createSkarDiagnostics(window.localStorage, userId);
+      setDiagnosticsEnabled(scoped.enabled());
+      setDiagnosticEvents(scoped.read());
+    } catch { /* Diagnostics are optional and must not affect app startup. */ }
+  }, [userId]);
+  const setDiagnosticConsent = (enabled: boolean) => {
+    try {
+      const scoped = createSkarDiagnostics(window.localStorage, userId);
+      scoped.setEnabled(enabled);
+      setDiagnosticsAccountId(userId);
+      setDiagnosticsEnabled(enabled);
+      setDiagnosticEvents(scoped.read());
+    } catch { setDiagnosticsEnabled(false); }
+  };
+  const refreshDiagnosticStatus = async () => {
+    try {
+      const status = await getSyncStatus(userId);
+      const lastSuccess = status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : "never";
+      setDiagnosticSyncState(`${status.state}; ${status.pendingCount} pending; ${status.conflicts.length} conflicts; last success ${lastSuccess}; last failure ${status.lastFailureCode ?? "none"}`);
+      const diagnosticCode: SkarDiagnosticCode | undefined = status.lastFailureCode === "NETWORK" ? "network" :
+        status.lastFailureCode === "AUTHENTICATION" || status.lastFailureCode === "ACCESS_DENIED" ? "permission" :
+          status.lastFailureCode === "TEMPORARY_SERVER" || status.lastFailureCode === "SERVER_REJECTED" ? "provider" :
+            status.lastFailureCode ? "other" : undefined;
+      logDiagnostic({ kind: "sync", outcome: status.lastFailureCode ? "failed" : status.state === "synced" ? "succeeded" : "pending",
+        ...(diagnosticCode && { code: diagnosticCode }) });
+    } catch { setDiagnosticSyncState("unavailable"); logDiagnostic({ kind: "sync", outcome: "unknown" }); }
+  };
+  const exportDiagnostics = async (copy = false) => {
+    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+    setDiagnosticExportNotice("");
+    try {
+      if (!diagnostics.enabled()) return;
+      const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), events: diagnostics.read() }, null, 2);
+      if (copy) {
+        await writeClipboard(payload);
+        setDiagnosticExportNotice("Safe log copied.");
+      } else {
+        // Use the existing Android FileProvider/share bridge, not a WebView blob download.
+        await shareChatMarkdown("# GitGud safe diagnostics\n\n```json\n" + payload + "\n```\n");
+        setDiagnosticExportNotice("Export opened. Choose where to share or save the log.");
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
+      setDiagnosticExportNotice(copy ? "Could not copy the safe log." : "Could not export the safe log. Try Copy safe log instead.");
+    }
+  };
   const [followUp, setFollowUp] = useState(true);
   const [followUpTimeout, setFollowUpTimeout] = useState(DEFAULT_FOLLOW_UP_TIMEOUT);
   const [recognitionTimeoutMs, setRecognitionTimeoutMs] = useState(30_000);
   const [silenceTimeoutMs, setSilenceTimeoutMs] = useState(2_000);
   const [wakeState, setWakeState] = useState("off");
+  const [wakeFailureReason, setWakeFailureReason] = useState("");
   const [wakeEnabled, setWakeEnabled] = useState(false);
+  const [wakePhrase, setWakePhrase] = useState<WakePhrase | null>(null);
+  const [wakeSensitivity, setWakeSensitivity] = useState<WakeSensitivity>("balanced");
+  const [sherpaAvailable, setSherpaAvailable] = useState(false);
+  const [wakeProfileSaving, setWakeProfileSaving] = useState(false);
+  const wakeProfileBusy = useRef(false);
+  const wakePhraseLabel = wakePhrase ? ({ kivo: "Hey Kivo", zuno: "Hey Zuno", nova: "Hey Nova" } as const)[wakePhrase] : "Wake phrase";
   const [wakeError, setWakeError] = useState("");
   const [wakeRequested, setWakeRequested] = useState(false);
   const [wakeCommand, setWakeCommand] = useState("");
   const [wakeConfidence, setWakeConfidence] = useState<number | undefined>();
+  const acceptedWakeCorrelation = useRef<string | null>(null);
   const [availableFrom, setAvailableFrom] = useState("09:00");
   const [availableUntil, setAvailableUntil] = useState("18:00");
   const [input, setInput] = useState("");
@@ -644,7 +713,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const [exporting, setExporting] = useState(false);
   const [sessionSyncEnabled, setSessionSyncEnabled] = useState(false);
   const [sessionSyncLoaded, setSessionSyncLoaded] = useState(false);
-  const sessionSyncReady = useRef(false);
+  const [chatConflictIds, setChatConflictIds] = useState<string[]>([]);
+  const [syncRefresh, setSyncRefresh] = useState(0);
+  const syncGeneration = useRef(0);
+  const syncInFlight = useRef(false);
+  const syncQueued = useRef(false);
+  const syncConsentChanging = useRef(false);
+  const knownSyncConsent = useRef<{ userId: string; version: string | null } | null>(null);
+  const lastSyncRefresh = useRef(0);
   const composer = useRef<HTMLTextAreaElement>(null);
   const followUpExpiry = useRef<number | null>(null);
   const followUpTimer = useRef<number | null>(null);
@@ -709,85 +785,210 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     } finally { setExporting(false); }
   }
   const storageKey = `gitgud-assistant-sessions-${userId}`;
-  const [sessions, setSessions] = useState<ChatSession[]>(() => {
+  const [sessions, setSessionsState] = useState<ChatSession[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      return Array.isArray(saved) && saved.length ? saved.filter(session => session && typeof session.id === "string" && Array.isArray(session.messages))
-        .map(session => ({ ...session, starred: session.starred === true, updatedAt: typeof session.updatedAt === "string" ? session.updatedAt : new Date().toISOString() }))
-        : [{ id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() }];
-    } catch { return [{ id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() }]; }
+      const valid: ChatSession[] = Array.isArray(saved) ? saved.filter(session => session && typeof session.id === "string" && Array.isArray(session.messages))
+        .map(session => ({ ...session, starred: session.starred === true, updatedAt: typeof session.updatedAt === "string" && Number.isFinite(Date.parse(session.updatedAt)) ? session.updatedAt : new Date().toISOString() })) : [];
+      if (valid.length) return valid;
+    } catch { /* Start a new session if saved state cannot be read. */ }
+    return [{ id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() }];
   });
-  const [sessionId, setSessionId] = useState(() => sessions[0].id);
+  const sessionsRef = useRef(sessions);
+  const [sessionId, setSessionIdState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`${storageKey}:active`);
+      if (saved && sessions.some(session => session.id === saved)) return saved;
+    } catch { /* Use the first valid session. */ }
+    return sessions[0].id;
+  });
+  const activeSessionRef = useRef(sessionId);
+  const setSessionId = useCallback((id: string) => {
+    activeSessionRef.current = id;
+    setSessionIdState(id);
+    try { localStorage.setItem(`${storageKey}:active`, id); } catch { /* Selection is still available in memory. */ }
+  }, [storageKey]);
+  const setSessions = useCallback((update: ChatSession[] | ((previous: ChatSession[]) => ChatSession[])) => {
+    const next = typeof update === "function" ? update(sessionsRef.current) : update;
+    if (next === sessionsRef.current || JSON.stringify(next) === JSON.stringify(sessionsRef.current)) return;
+    sessionsRef.current = next;
+    // Write outside React state updaters, before scheduling a render. A wake turn
+    // and a typed turn now use exactly the same durable local write path.
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { setChatNotice("Could not save this chat on this device. Export it before closing the app."); }
+    setSessionsState(next);
+  }, [storageKey]);
+  const messages = useMemo(() => sessions.find(session => session.id === sessionId)?.messages ?? [], [sessions, sessionId]);
+  const setMessages = useCallback((update: Message[] | ((previous: Message[]) => Message[])) => {
+    setSessions(previous => updateLocalChatMessages(previous, sessionId, update));
+  }, [sessionId, setSessions]);
   const previousSessionId = useRef(sessionId);
-  const [messages, setMessages] = useState<Message[]>(() => sessions[0].messages || []);
   useEffect(() => {
     if (previousSessionId.current === sessionId) return;
     previousSessionId.current = sessionId;
     setTimetableDocument(null);
     setChatNotice("");
   }, [sessionId]);
-  useEffect(() => {
-    setSessions(previous => previous.map(session => session.id === sessionId ? { ...session, messages, updatedAt: new Date().toISOString() } : session));
-  }, [messages, sessionId]);
-  useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(sessions)); } catch { /* Chat remains available for this app session. */ }
-  }, [sessions, storageKey]);
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
+  const revisionKey = `${storageKey}:remote-revisions-v3`;
+  const synchronizeChats = useEffectEvent(async () => {
+    if (syncConsentChanging.current || busy.current || approving || savingRoutine || runningRoutine || runningHabitWorkflow) return;
+    if (syncInFlight.current) { syncQueued.current = true; return; }
+    syncInFlight.current = true;
+    const generation = syncGeneration.current;
+    const valid = () => generation === syncGeneration.current;
+    const headers = { "X-GitGud-Account": userId, "Content-Type": "application/json" };
+    const readBase = (version: string): SessionRevisions => {
       try {
-        const response = await fetch("/api/assistant/sessions", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
-        const data = jsonObject(await response.json().catch(() => null));
-        if (!response.ok || typeof data?.enabled !== "boolean") throw new Error();
-        if (cancelled) return;
-        setSessionSyncEnabled(data.enabled);
-        if (data.enabled) {
-          const remote = normalizeAssistantSessions(data.sessions);
-          if (remote.error) throw new Error();
-          const local = normalizeAssistantSessions(syncableSessions(sessions));
-          const merged = mergeAssistantSessions(local.sessions, remote.sessions);
-          const localById = new Map(sessions.map(session => [session.id, session]));
-          const next = merged.map(session => {
-            const current = localById.get(session.id);
-            return current && Date.parse(current.updatedAt) >= Date.parse(session.updatedAt)
-              ? current : { ...session, messages: session.messages as Message[] };
-          });
-          setSessions(next);
-          const active = next.find(session => session.id === sessionId);
-          if (active) setMessages(active.messages);
-        }
-      } catch {
-        if (!cancelled) setChatNotice("Saved chats could not sync. This device still has its local copy.");
-      } finally { sessionSyncReady.current = true; if (!cancelled) setSessionSyncLoaded(true); }
-    })();
-    return () => { cancelled = true; };
-  // Load remote state once per signed-in account; local changes are uploaded by the next effect.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+        const stored = JSON.parse(localStorage.getItem(revisionKey) || "null");
+        if (stored?.version === version) return parseSessionRevisions(stored.revisions) ?? {};
+        // Never carry an unversioned revision base into a different consent period.
+        return {};
+      } catch { return {}; }
+    };
+    const saveBase = (version: string | null, revisions: SessionRevisions) => {
+      try {
+        localStorage.setItem(revisionKey, JSON.stringify({ version, revisions }));
+        localStorage.removeItem(`${storageKey}:remote-revisions-v2`);
+      } catch { /* A later conflict will fail closed. */ }
+    };
+    try {
+      const response = await fetch("/api/assistant/sessions", { headers, cache: "no-store" });
+      const data = jsonObject(await response.json().catch(() => null));
+      if (!valid()) return;
+      if (!response.ok || typeof data?.enabled !== "boolean" || !isSessionConsentVersion(data.consentVersion)) throw new Error();
+      const version = data.consentVersion;
+      knownSyncConsent.current = { userId, version };
+      setSessionSyncEnabled(data.enabled);
+      if (!data.enabled) { saveBase(version, {}); setChatConflictIds([]); return; }
+      if (version === null) throw new Error();
+      const remote = normalizeAssistantSessions(data.sessions);
+      const remoteRevisions = parseSessionRevisions(data.revisions);
+      const latest = sessionsRef.current;
+      const local = normalizeAssistantSessions(syncableSessions(latest));
+      if (local.error || remote.error || !remoteRevisions) throw new Error();
+      const localRevisions = await browserSessionRevisions(local.sessions);
+      if (!valid()) return;
+      if (busy.current) return;
+      if (latest !== sessionsRef.current) { syncQueued.current = true; return; }
+      const base = readBase(version);
+      const localById = new Map(latest.map(session => [session.id, session]));
+      const remoteById = new Map(remote.sessions.map(session => [session.id, session]));
+      const ids = new Set([...localById.keys(), ...remoteById.keys()]);
+      const next: ChatSession[] = [];
+      const conflicts: string[] = [];
+      for (const id of ids) {
+        const decision = reconcileRevision(getRevision(localRevisions, id), getRevision(remoteRevisions, id), getRevision(base, id));
+        if (decision === "conflict") conflicts.push(id);
+        else if (decision === "local" && localById.has(id)) next.push(localById.get(id)!);
+        else if (decision === "remote" && remoteById.has(id)) next.push(remoteById.get(id)!);
+      }
+      if (conflicts.length) {
+        setChatConflictIds(conflicts);
+        setChatNotice("Chat sync paused: another device changed a conversation. Both copies are safe. Keep a separate local transcript to resolve.");
+        return;
+      }
+      setChatConflictIds([]);
+      saveBase(version, remoteRevisions);
+      next.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      if (!next.length) next.push({ id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() });
+      setSessions(next);
+      if (!next.some(session => session.id === activeSessionRef.current)) setSessionId(next[0].id);
+      const outgoing = normalizeAssistantSessions(syncableSessions(next));
+      if (outgoing.error) throw new Error();
+      const outgoingRevisions = await browserSessionRevisions(outgoing.sessions);
+      if (!valid() || busy.current) return;
+      // The snapshot must still be current before upload; never upload a stale local snapshot.
+      if (JSON.stringify(sessionsRef.current) !== JSON.stringify(next)) { syncQueued.current = true; return; }
+      const dirty = outgoing.sessions.filter(session => getRevision(outgoingRevisions, session.id) !== getRevision(remoteRevisions, session.id));
+      if (!dirty.length) return;
+      const put = await fetch("/api/assistant/sessions", { method: "PUT", headers,
+        body: JSON.stringify({ sessions: dirty, baseRevisions: remoteRevisions, consentVersion: version }) });
+      const result = jsonObject(await put.json().catch(() => null));
+      if (!valid()) return;
+      if (put.status === 409) { syncQueued.current = true; return; }
+      const acknowledged = parseSessionRevisions(result?.revisions);
+      if (!put.ok || !acknowledged || result?.consentVersion !== version) throw new Error();
+      // Advance only revisions of acknowledged writes. Local edits made during PUT are descendants
+      // of the uploaded snapshot; unrelated remote writes must be reconciled on the next GET.
+      const accepted = { ...remoteRevisions };
+      for (const session of dirty) accepted[session.id] = getRevision(outgoingRevisions, session.id)!;
+      saveBase(version, accepted);
+      syncQueued.current = true;
+    } catch {
+      if (valid()) setChatNotice("Saved chats could not sync. This device still has its local copy.");
+    } finally {
+      syncInFlight.current = false;
+      if (valid()) setSessionSyncLoaded(true);
+      if (syncQueued.current && !syncConsentChanging.current) { syncQueued.current = false; setSyncRefresh(value => value + 1); }
+    }
+  });
+  useEffect(() => {
+    return () => { syncGeneration.current += 1; };
   }, [userId]);
   useEffect(() => {
-    if (!sessionSyncEnabled || !sessionSyncReady.current) return;
+    const refreshRequested = lastSyncRefresh.current !== syncRefresh;
+    if (sessionSyncLoaded && !sessionSyncEnabled && !refreshRequested) return;
+    if (voiceState === "thinking" || approving || savingRoutine || runningRoutine || runningHabitWorkflow) return;
     const timer = window.setTimeout(() => {
-      void fetch("/api/assistant/sessions", { method: "PUT", headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
-        body: JSON.stringify({ sessions: syncableSessions(sessions) }) })
-        .then(async response => {
-          const data = jsonObject(await response.json().catch(() => null));
-          if (!response.ok || !Array.isArray(data?.sessions)) throw new Error();
-        })
-        .catch(() => setChatNotice("Chat sync paused. Your messages remain saved on this device."));
+      lastSyncRefresh.current = syncRefresh;
+      void synchronizeChats();
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [sessionSyncEnabled, sessions, userId]);
+  }, [sessions, sessionSyncEnabled, sessionSyncLoaded, syncRefresh, userId, voiceState, approving, savingRoutine, runningRoutine, runningHabitWorkflow]);
+  useEffect(() => {
+    const onInvalidated = (event: Event) => {
+      const kinds = (event as CustomEvent<{ kinds?: unknown }>).detail?.kinds;
+      if (!Array.isArray(kinds) || kinds.some(kind => kind === "*" || kind === "AssistantSession" || kind === "AssistantSettings")) setSyncRefresh(value => value + 1);
+    };
+    window.addEventListener("gitgud:shared-state-invalidated", onInvalidated);
+    return () => window.removeEventListener("gitgud:shared-state-invalidated", onInvalidated);
+  }, [userId]);
   async function changeSessionSync(enabled: boolean) {
+    if (syncConsentChanging.current) return;
+    const known = knownSyncConsent.current;
+    if (!known || known.userId !== userId) {
+      setChatNotice("Refresh chat sync before changing this setting.");
+      setSyncRefresh(value => value + 1);
+      return;
+    }
+    syncConsentChanging.current = true;
+    const generation = ++syncGeneration.current;
+    setSessionSyncLoaded(false);
     try {
       const response = await fetch("/api/assistant/sessions", { method: "PATCH", headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
-        body: JSON.stringify({ enabled }) });
+        body: JSON.stringify({ enabled, consentVersion: known.version }) });
       const data = jsonObject(await response.json().catch(() => null));
-      if (!response.ok || data?.enabled !== enabled) throw new Error(typeof data?.error === "string" ? data.error : "Could not change chat sync.");
-      sessionSyncReady.current = true;
-      setSessionSyncLoaded(true);
+      if (generation !== syncGeneration.current) return;
+      if (!response.ok || data?.enabled !== enabled || !isSessionConsentVersion(data.consentVersion) || data.consentVersion === null) throw new Error(typeof data?.error === "string" ? data.error : "Could not change chat sync.");
+      knownSyncConsent.current = { userId, version: data.consentVersion };
+      if (!enabled) { try {
+        localStorage.setItem(revisionKey, JSON.stringify({ version: data.consentVersion, revisions: {} }));
+        localStorage.removeItem(`${storageKey}:remote-revisions-v2`);
+      } catch { /* ignore */ } }
+      setChatConflictIds([]);
       setSessionSyncEnabled(enabled);
       setChatNotice(enabled ? "Chat sync is on. Saved conversations will sync across your signed-in devices." : "Chat sync is off. Server copies were deleted; this device keeps its local chats.");
     } catch (error) { setChatNotice(error instanceof Error ? error.message : "Could not change chat sync."); }
+    finally { syncConsentChanging.current = false; setSessionSyncLoaded(true); setSyncRefresh(value => value + 1); }
+  }
+  function preserveConflictingChats() {
+    if (busy.current || approving || syncConsentChanging.current || !chatConflictIds.length) return;
+    const conflicts = new Set(chatConflictIds);
+    const latest = sessionsRef.current;
+    const archives = latest.filter(session => conflicts.has(session.id)).map(session => ({
+      id: crypto.randomUUID(), starred: true, updatedAt: new Date().toISOString(),
+      messages: session.messages.map(message => ({ role: message.role, text: message.text })),
+    }));
+    if (!archives.length) return;
+    const next = [...latest.filter(session => !conflicts.has(session.id)), ...archives];
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { setChatNotice("Could not save separate copies. Export your chats before trying again."); return; }
+    setSessions(next);
+    if (conflicts.has(activeSessionRef.current)) setSessionId(archives[0].id);
+    conversation.current = {};
+    setChatConflictIds([]);
+    setChatNotice("Local copies saved as starred, text-only transcripts. Sync will restore the server versions separately.");
+    setSyncRefresh(value => value + 1);
   }
   function switchSession(id: string) {
     if (busy.current || approving) return;
@@ -796,20 +997,21 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     const target = sessions.find(session => session.id === id);
     if (!target) return;
     setSessionId(id);
-    setMessages(target.messages);
   }
   function newSession() {
     if (busy.current || approving) return;
     stopVoiceTurn();
     conversation.current = {};
     const next = { id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() };
-    setSessions(previous => [next, ...previous.filter(session => session.starred || session.id === sessionId)]);
+    setSessions(previous => [next, ...previous.filter(session => session.starred || session.id === sessionId || chatConflictIds.includes(session.id))]);
     setSessionId(next.id);
-    setMessages([]);
   }
   const messageList = useRef<HTMLDivElement>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const voiceSession = useRef(new VoiceSessionController());
+  const speechRun = useRef(0);
+  const voiceView = useRef({ visible, followUp });
+  useEffect(() => { voiceView.current = { visible, followUp }; }, [visible, followUp]);
   const busy = useRef(false);
   const onlineRequest = useRef<AbortController | null>(null);
   const activeRequestId = useRef<string | null>(null);
@@ -852,7 +1054,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }
       followUpExpiry.current = null;
       followUpTimer.current = null;
-      // A follow-up window limits how long Skar waits between turns. It must
+      // A follow-up window limits how long Nova waits between turns. It must
       // not truncate a recognizer that is already capturing the user's turn.
       if (stopListenRef.current) return;
       setVoiceState(current => current === "listening" ? "idle" : current);
@@ -875,30 +1077,45 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       endFollowUpSession();
       stopListenRef.current?.();
       stopListenRef.current = null;
+      if (voiceSession.current.state === "listening" || voiceSession.current.state === "follow-up") voiceSession.current.interrupt();
       setVoiceState(current => current === "listening" ? "idle" : current);
     }
     setFollowUp(enabled);
   }
-  const conversation = useRef<{ taskId?: string; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
-    moveTarget?: string; offer?: FollowUpOffer; reason?: string }>({});
+  const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; references?: LocalReferences; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
+    lastLocalAction?: string;
+    lastLocalResponse?: string;
+    moveTarget?: string; offer?: FollowUpOffer; reason?: string; ephemeralPreferences?: Array<{ content: string; scope: string }> }>({});
   const wakeAvailable = embedded && androidWake.supported();
   const rearmWake = useEffectEvent(() => {
     if ((voiceState === "idle" || voiceState === "error") && !wakeRequested && !busy.current && !stopListenRef.current) {
       void androidWake.resume().catch(() => {});
     }
   });
-  const landedFromWake = useEffectEvent((command?: string, confidence?: number) => {
+  const landedFromWake = useEffectEvent((command?: string, confidence?: number, correlationId?: string) => {
+    if (correlationId && acceptedWakeCorrelation.current === correlationId) {
+      void androidWake.acknowledge(correlationId, userId, wakeSessionNonce).catch(() => {});
+      return;
+    }
     onWake?.();
+    pendingWakeCorrelationId.current = correlationId ?? null;
+    setLastWakeOutcome(command?.trim() ? "wake phrase and command captured" : "wake phrase opened assistant");
+    logDiagnostic({ kind: "wake", outcome: command?.trim() ? "succeeded" : "pending", correlationId });
     if (command?.trim()) { setWakeConfidence(confidence); setWakeCommand(command.trim()); }
     else setWakeRequested(true);
+    if (correlationId) {
+      acceptedWakeCorrelation.current = correlationId;
+      void androidWake.acknowledge(correlationId, userId, wakeSessionNonce).catch(() => {});
+    }
   });
   const listenFromWake = useEffectEvent(async () => {
     setWakeRequested(false);
     if (busy.current || stopListenRef.current) return;
     beginFollowUpSession();
+    const run = ++speechRun.current;
     setVoiceState("speaking");
     await speakText("What can I help you with?").catch(() => {});
-    if (!document.hidden) beginListening();
+    if (speechRun.current === run && voiceView.current.visible && !document.hidden) beginListening();
   });
   useEffect(() => {
     if (!wakeRequested || !visible) return;
@@ -911,12 +1128,18 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     let mounted = true;
     const refresh = async () => {
       if (document.hidden) return;
-      const status = await androidWake.state().catch(() => null);
+      const status = await androidWake.state(userId, wakeSessionNonce).catch(() => null);
       if (!mounted || !status) return;
       setWakeState(status.status);
       setWakeEnabled(status.enabled);
-      if (status.openedFromWake) landedFromWake(status.wakeCommand, status.wakeConfidence);
-      else if (status.enabled && status.status === "handoff") rearmWake();
+      if (!wakeProfileBusy.current) {
+        setWakePhrase(status.phrase ?? null);
+        setWakeSensitivity(status.sensitivity ?? "balanced");
+        setSherpaAvailable(status.sherpaAvailable === true);
+      }
+      setWakeFailureReason(status.failureReason ?? "");
+      if (status.openedFromWake) landedFromWake(status.wakeCommand, status.wakeConfidence, status.wakeCorrelationId);
+      else if (shouldRearmWake(status.status, status.enabled)) rearmWake();
     };
     void refresh();
     const timer = window.setInterval(refresh, 1000);
@@ -926,9 +1149,27 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [wakeAvailable]);
+  }, [wakeAvailable, userId, wakeSessionNonce]);
+
+  async function changeWakeProfile(phrase: WakePhrase, sensitivity: WakeSensitivity) {
+    if (wakeProfileBusy.current || wakeEnabled || voiceState !== "idle") return;
+    wakeProfileBusy.current = true;
+    setWakeProfileSaving(true);
+    setWakeError("");
+    try {
+      await androidWake.setProfile(phrase, sensitivity);
+      setWakePhrase(phrase);
+      setWakeSensitivity(sensitivity);
+    } catch (error) {
+      setWakeError(error instanceof Error ? error.message : String((error as { message?: string })?.message ?? "Wake settings could not be saved."));
+    } finally {
+      wakeProfileBusy.current = false;
+      setWakeProfileSaving(false);
+    }
+  }
 
   async function toggleWake() {
+    if (wakeProfileBusy.current) return;
     setWakeError("");
     stopVoiceTurn();
     try {
@@ -941,6 +1182,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
 
   async function retryWake() {
     setWakeError("");
+    setWakeFailureReason("");
     try {
       await androidWake.resume();
       setWakeState("preparing");
@@ -958,7 +1200,12 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       endFollowUpSession();
       stopListenRef.current?.();
       stopListenRef.current = null;
+      speechRun.current++;
+      voiceSession.current.interrupt();
       stopSpeaking();
+      liveTranscriptRef.current = "";
+      setLiveTranscript("");
+      setVoiceState(current => current === "listening" || current === "speaking" ? "idle" : current);
     }
     function onVisibilityChange() { if (document.hidden) endListening(); }
     if (!visible) endListening();
@@ -992,6 +1239,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   }
 
   function speakReply(reply: string, spoken: boolean, allowFollowUp = true) {
+    const run = ++speechRun.current;
+    const turn = voiceSession.current.activeId;
     setSpeechPaused(false);
     setVoiceState(spoken ? "speaking" : "idle");
     if (!spoken) {
@@ -1001,14 +1250,17 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     if (spoken) {
       voiceSession.current.transition("speaking");
       void speakText(cleanSpokenText(reply)).then(() => {
-        voiceSession.current.transition(allowFollowUp && followUp && !document.hidden ? "follow-up" : "idle");
+        if (speechRun.current !== run) return;
+        const continueListening = allowFollowUp && voiceView.current.followUp && voiceView.current.visible && !document.hidden && !busy.current;
+        voiceSession.current.transition(continueListening ? "follow-up" : "idle", turn);
         setVoiceState("idle");
-        if (allowFollowUp && !document.hidden && !busy.current) {
+        if (continueListening) {
           beginFollowUpSession();
           beginListening();
         }
       }).catch(() => {
-        voiceSession.current.transition("error");
+        if (speechRun.current !== run) return;
+        voiceSession.current.transition("error", turn);
         endFollowUpSession();
         setVoiceState(current => current === "speaking" ? "idle" : current);
       });
@@ -1041,7 +1293,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       if (!response.ok || typeof record?.id !== "string" || typeof record.title !== "string" || typeof record.scheduledAt !== "string") {
         throw new Error(typeof data?.error === "string" ? data.error : "Could not save the reminder.");
       }
-      const scheduled = await scheduleDeviceReminder({ reminderId: record.id, title: record.title, scheduledAt: record.scheduledAt, repeatDays: typeof record.repeatDays === "string" ? record.repeatDays : undefined });
+      const scheduled = await scheduleDeviceReminder({ accountId: userId, reminderId: record.id, title: record.title, scheduledAt: record.scheduledAt, repeatDays: typeof record.repeatDays === "string" ? record.repeatDays : undefined });
       const receiptResponse = await fetch(`/api/assistant/reminders/${encodeURIComponent(record.id)}/delivery`, {
         method: "POST", headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
         body: JSON.stringify({ deviceId: scheduled.deviceId, notificationId: scheduled.notificationId, notificationIds: scheduled.notificationIds, status: scheduled.ok ? "scheduled" : "failed" }),
@@ -1124,7 +1376,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       save({ reminderId: reminderRecord.id });
 
       if (!workflow.reminderScheduled) {
-        const scheduled = await scheduleDeviceReminder({ reminderId: reminderRecord.id, title: reminderRecord.title,
+        const scheduled = await scheduleDeviceReminder({ accountId: userId, reminderId: reminderRecord.id, title: reminderRecord.title,
           scheduledAt: reminderRecord.scheduledAt, repeatDays: workflow.repeatDays, notificationIds: workflow.notificationIds });
         if (!scheduled.ok) throw new Error(`${scheduled.error} The habit is saved; the reminder and Sunday exception can be retried from this plan.`);
         workflow = { ...workflow, reminderScheduled: true, reminderDeviceId: scheduled.deviceId,
@@ -1322,18 +1574,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
     busy.current = true;
     setVoiceState("thinking");
-    const contextMessages = messages.filter(message => !message.issue);
-    if (messages.at(-1)?.issue && contextMessages.at(-1)?.role === "user" && contextMessages.at(-1)?.text === trimmed) {
-      contextMessages.pop();
-    }
-    const history = contextMessages.slice(-ASSISTANT_HISTORY_MAX_MESSAGES).map((m) => ({ role: m.role,
-      content: routineDraftHistoryContent(m.text, m.routineDraft) }));
+    const { contextMessages, history, latestAssistant, latestPendingApprovals, approvalFollowUp, staleApprovals } =
+      prepareAssistantTurn(messages, trimmed);
     const requestId = crypto.randomUUID();
+    const wakeCorrelationId = pendingWakeCorrelationId.current ?? undefined;
+    pendingWakeCorrelationId.current = null;
+    logDiagnostic({ kind: "chat", outcome: "started", requestId, correlationId: wakeCorrelationId });
     let requestSent = false;
     const promptMessage: Message = { role: "user", text: importedDocument ? `${trimmed}\n[Timetable document: ${importedDocument.name}]` : trimmed, requestId };
-    const latestAssistant = [...messages].reverse().find(message => message.role === "assistant");
-    const latestPendingApprovals = (latestAssistant?.approvals ?? []).filter(action => !action.applied && !action.stale);
-    const approvalFollowUp = parseApprovalFollowUp(trimmed, Boolean(latestAssistant && latestPendingApprovals.length === 1));
     if (latestAssistant && latestPendingApprovals.length === 1 && approvalFollowUp) {
       if (spoken && !voiceSession.current.isConfidentForApproval(speechConfidence)) {
         const reply = "I didn’t hear a clear enough confirmation. The proposed action is still waiting; please say approve again clearly or use the button.";
@@ -1370,14 +1618,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
     // A new prompt may correct or replace an unapproved plan. Expire all pending previews
     // before the next request so an older plan cannot still be approved afterward.
-    const staleApprovals = messages.flatMap(message =>
-      (message.approvals ?? []).filter(action => !action.applied && !action.stale).map(action => action.approvalId));
-    setMessages((prev) => [...prev.map(message => ({
-      ...message,
-      ...(message.approvals ? { approvals: message.approvals.map(action => action.applied ? action : { ...action, stale: true }) } : {}),
-      ...(message.choices || message.deleteProposal || message.offer ? { choices: undefined, deleteProposal: undefined, offer: undefined } : {}),
-    })),
-      promptMessage]);
+    setMessages(prev => [...supersedeAssistantPreviews(prev), promptMessage]);
+    // Only submitted user text; exclude documents, approval choices and low-confidence speech.
+    if (!importedDocument && !buttonChoice && (!spoken || speechConfidence === undefined || speechConfidence >= 0.7)) {
+      void learnAutomaticPreference(trimmed, userId, getActiveOfflineUserId);
+    }
     setInput("");
     if (staleApprovals.length) {
       const invalidations = await Promise.all(staleApprovals.map(async approvalId => {
@@ -1402,7 +1647,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
 
     if (isStopSpeakingRequest(trimmed)) {
+      speechRun.current++;
       stopSpeaking();
+      voiceSession.current.interrupt();
+      voiceSession.current.cancel();
       setSpeechPaused(false);
       endFollowUpSession();
       stopListenRef.current?.();
@@ -1444,6 +1692,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     try {
       const phrase = normalizeUtterance(trimmed);
       const lower = phrase.toLowerCase();
+      if (conversation.current.accountId !== userId) conversation.current = { accountId: userId };
+      const localInterpretation = interpretLocalRequest(trimmed);
+      const referencesTaskResult = localInterpretation.actions.some(action => "target" in action && taskReference(action.target) !== null);
+      if (!isContextualTaskTitleQuery(phrase) && !referencesTaskResult) {
+        // A task list only anchors the next immediate referential follow-up.
+        // New topics must not keep old task IDs alive as implicit context.
+        conversation.current = { ...conversation.current, taskIds: undefined, references: undefined };
+      }
       const pendingRoutineDraft = [...messages].reverse().find(message => message.role === "assistant" &&
         message.routineDraft && !message.routineDraft.saved && !message.routineDraft.cancelled);
       const pendingRoutine = pendingRoutineDraft?.routineDraft;
@@ -1472,6 +1728,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }
       const preferenceCommand = parsePreferenceCommand(phrase);
       if (preferenceCommand) {
+        const ephemeralPreferences = conversation.current.accountId === userId ? conversation.current.ephemeralPreferences ?? [] : [];
+        conversation.current = { accountId: userId, ephemeralPreferences };
         let reply = "I couldn’t load saved preferences. No preferences or tasks were changed.";
         try {
           const response = await fetch("/api/assistant/memory", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
@@ -1481,12 +1739,31 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             typeof row.content === "string" && typeof row.scope === "string" ? [{ id: row.id, content: row.content, scope: row.scope }] : []; });
           if (preferenceCommand.kind === "read") {
             const terms = preferenceCommand.query?.toLocaleLowerCase().split(/\s+/).filter(word => word.length > 2) ?? [];
-            const matches = preferenceCommand.query ? memories.filter(item => terms.some(term => item.content.toLocaleLowerCase().includes(term))) : memories;
-            reply = matches.length ? `${data.enabled ? "Saved preferences" : "Saved preferences (memory is currently off)"}:\n${matches.map(item => `• ${item.content}`).join("\n")}`
-              : data.enabled ? "I couldn’t find a matching saved preference." : "Skar memory is off, so no preferences are currently available to use.";
+            const available = data.enabled ? memories : ephemeralPreferences;
+            const matches = preferenceCommand.query ? available.filter(item => terms.some(term => item.content.toLocaleLowerCase().includes(term))) : available;
+            reply = matches.length ? `${data.enabled ? "Saved preferences" : "Preferences for this conversation only (memory is off)"}:\n${matches.map(item => `• ${item.content}`).join("\n")}`
+              : data.enabled ? "I couldn’t find a matching saved preference." : "Nova memory is off, and there is no matching preference in this conversation.";
+          } else if (!data.enabled) {
+            const target = preferenceCommand.target.toLocaleLowerCase();
+            const refersToPriorPreference = isContextualPreferenceTarget(target);
+            const priorAssistantText = [...messages].reverse().find(item => item.role === "assistant")?.text.toLocaleLowerCase() ?? "";
+            const matches = ephemeralPreferences.filter(item => refersToPriorPreference
+              ? priorAssistantText.includes(item.content.toLocaleLowerCase()) || ephemeralPreferences.length === 1
+              : item.content.toLocaleLowerCase() === target || item.content.toLocaleLowerCase().includes(target));
+            if (matches.length !== 1) reply = matches.length
+              ? `I found ${matches.length} preferences in this conversation. Tell me which wording to change or remove.`
+              : "I can’t identify that preference in this conversation, so nothing was changed.";
+            else if (preferenceCommand.kind === "remove") {
+              conversation.current.ephemeralPreferences = ephemeralPreferences.filter(item => item !== matches[0]);
+              reply = `Removed that preference from this conversation only: “${matches[0].content}”. No saved memory or task was changed.`;
+            } else {
+              conversation.current.ephemeralPreferences = ephemeralPreferences.map(item => item === matches[0]
+                ? { ...item, content: preferenceCommand.content } : item);
+              reply = `Updated the preference for this conversation only to “${preferenceCommand.content}”. No saved memory or task was changed.`;
+            }
           } else {
             const target = preferenceCommand.target.toLocaleLowerCase();
-            const refersToPriorPreference = /^(?:that|this|it|that preference|this preference|the preference)$/.test(target);
+            const refersToPriorPreference = isContextualPreferenceTarget(target);
             const priorAssistantText = [...messages].reverse().find(item => item.role === "assistant")?.text.toLocaleLowerCase() ?? "";
             const referenced = refersToPriorPreference ? memories.filter(item => priorAssistantText.includes(item.content.toLocaleLowerCase())) : [];
             const matches = refersToPriorPreference
@@ -1500,7 +1777,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
               const result = jsonObject(await removed.json().catch(() => null));
               reply = removed.ok && result?.deleted === true ? `Removed the saved preference “${matches[0].content}”. No task was changed.`
                 : typeof result?.error === "string" ? result.error : "I couldn’t confirm the preference removal.";
-            } else if (!data.enabled) reply = "Skar memory is off, so I didn’t update the saved preference. Turn memory on in Assistant settings first.";
+            } else if (!data.enabled) reply = "Nova memory is off, so I didn’t update the saved preference. Turn memory on in Assistant settings first.";
             else {
               const updated = await fetch("/api/assistant/memory", { method: "PUT", headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
                 body: JSON.stringify({ id: matches[0].id, content: preferenceCommand.content, scope: matches[0].scope }) });
@@ -1529,9 +1806,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             const result = jsonObject(await response.json().catch(() => null));
             const savedMemory = jsonObject(result?.memory);
             reply = response.ok && typeof savedMemory?.id === "string" && savedMemory.content === preference
-              ? `Saved that preference: “${savedMemory.content}”. I’ll use it in relevant requests when Skar memory is enabled.` : response.status === 409 ?
-              "Skar memory is off, so I didn’t save that preference. I can still use it during this conversation; it won’t be carried into future chats." :
+              ? `Saved that preference: “${savedMemory.content}”. I’ll use it in relevant requests when Nova memory is enabled.` : response.status === 409 ?
+              "Nova memory is off, so I didn’t save that preference. I can use it only in this conversation; it won’t be carried into future chats." :
               typeof result?.error === "string" ? result.error : "Could not save that preference.";
+            if (response.status === 409) {
+              const current = conversation.current.accountId === userId ? conversation.current.ephemeralPreferences ?? [] : [];
+              conversation.current = { ...conversation.current, accountId: userId,
+                ephemeralPreferences: [...current.filter(item => item.content.toLocaleLowerCase() !== preference.toLocaleLowerCase()), { content: preference, scope }] };
+            }
           } catch { reply = "Could not reach GitGud to save that preference."; }
         }
         setMessages(prev => [...prev, { role: "assistant", text: reply }]);
@@ -1539,17 +1821,26 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         return;
       }
       if (isPreferenceManagementMutation(trimmed)) {
-        const reply = "I haven’t changed or deleted any tasks. To manage saved preferences, open Assistant settings → Skar memory; when memory is off, preferences remain only in this conversation.";
+        conversation.current = { accountId: userId };
+        const reply = "I haven’t changed or deleted any tasks. To manage saved preferences, open Assistant settings → Nova memory; when memory is off, preferences remain only in this conversation.";
         setMessages(prev => [...prev, { role: "assistant", text: reply }]);
         speakReply(reply, spoken, false);
         return;
       }
       const asksPreviousOutcome = /^(?:did that happen|did it happen|did you do that|was that saved|did it save|did it go through)$/.test(lower);
-      const asksWhatChanged = /^(?:what exactly did you change|what did you change|what exactly changed|what changes did you make)$/.test(lower);
-      const targetOperation = (asksPreviousOutcome || asksWhatChanged)
+      const localFollowUp = classifyLocalFollowUp(trimmed);
+      const asksWhatChanged = localFollowUp === "what-changed";
+      const localChangeAnswer = asksWhatChanged ? formatLocalChangeFollowUp(
+        conversation.current.lastLocalAction, conversation.current.lastLocalResponse) : null;
+      const targetOperation = (asksPreviousOutcome || (asksWhatChanged && !localChangeAnswer))
         ? [...messages].reverse().find(message => message.role === "assistant" && message.requestId &&
           (asksWhatChanged ? message.approvals?.some(action => action.applied) || ["COMMITTED", "COMPLETED", "PARTIALLY_COMMITTED"].includes(message.workflowStatus ?? "")
             : message.outcomeUnknown)) : undefined;
+      if (localChangeAnswer) {
+        setMessages(prev => [...prev, { role: "assistant", text: localChangeAnswer }]);
+        speakReply(localChangeAnswer, spoken);
+        return;
+      }
       const uncertainRequest = targetOperation;
       if (uncertainRequest?.requestId) {
         const [actions, workflow] = await Promise.all([
@@ -1625,37 +1916,63 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         return;
       }
       const context = conversation.current;
+      if (context.taskIds?.length && isContextualTaskTitleQuery(phrase)) {
+        const reply = await runLocalTaskTitleFollowUp(userId, context.taskIds);
+        conversation.current = { accountId: userId, taskIds: reply.taskIds, references: reply.references };
+        setMessages(previous => [...previous, { role: "assistant", ...reply }]);
+        speakReply(reply.text, spoken, false);
+        busy.current = false;
+        setVoiceState("idle");
+        return;
+      }
       const reference = taskReference(phrase);
       const affirmative = /^(?:yes|sure|that one|go ahead)$/.test(lower);
+      const selectedTier = context.request?.kind === "prioritize" ? parseCurrentTierChoice(phrase) : null;
+      const tierChoices = selectedTier ? context.choices?.filter(item => item.label.endsWith(`· Tier ${selectedTier}`)) : undefined;
       const candidate = buttonChoice ? context.choices?.find(item => item === buttonChoice) :
         typeof reference === "number" ? context.choices?.[reference] :
-        affirmative && context.choices?.length === 1 ? context.choices[0] : undefined;
-      const timetablePattern = /\b(?:time\s?table|class schedule|VTOP|VL\d{8,})\b/i;
-      const hasDayAndPeriod = /\b(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b/i.test(trimmed) &&
-        /\b\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:[-–—]|to)\s*\d{1,2}:\d{2}\b/i.test(trimmed);
-      const timetableRequest = Boolean(importedDocument) || timetablePattern.test(trimmed) || hasDayAndPeriod ||
-        (/\b(?:add|save|import|put)\b.*\b(?:all|those|them|these|it)\b/i.test(trimmed) &&
-          history.some(turn => turn.role === "user" && timetablePattern.test(turn.content)));
-      const themeSelection = parseThemeCommand(phrase, THEME_CATALOG);
-      const appearanceCommand = parseAppearanceCommand(phrase);
-      const ruleCommand = parseAssistantRuleCommand(trimmed);
-      const parsedFocusAudioControl = parseFocusAudioCommand(phrase);
-      const parsedFocusControl = !parsedFocusAudioControl ? parseFocusCommand(phrase) : null;
-      const parsedAudioControl = !parsedFocusAudioControl && !parsedFocusControl ? parseAudioCommand(phrase) : null;
-      const localInterpretation = interpretLocalRequest(trimmed);
+        affirmative && context.choices?.length === 1 ? context.choices[0] :
+        tierChoices?.length === 1 ? tierChoices[0] : undefined;
+      if (selectedTier && context.choices?.length && !candidate) {
+        const reply = "That tier does not identify exactly one of the listed tasks. Please select the intended task by its number or button.";
+        setMessages(previous => [...previous, { role: "assistant", text: reply, choices: context.choices }]);
+        speakReply(reply, spoken, true);
+        return;
+      }
       const interpretedCommand: LocalCommand | null = localInterpretation.intent === "unresolved" ? null :
         localInterpretation.actions.length === 1 ? localInterpretation.actions[0] :
         localInterpretation.actions.length > 1 ? { kind: "compound", actions: localInterpretation.actions as Extract<LocalCommand, { kind: "compound" }>["actions"] } : null;
+      const timetablePattern = /\b(?:time\s?table|class schedule|VTOP|VL\d{8,})\b/i;
+      const hasDayAndPeriod = /\b(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b/i.test(trimmed) &&
+        /\b\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:[-–—]|to)\s*\d{1,2}:\d{2}\b/i.test(trimmed);
+      const localScheduleRead = interpretedCommand?.kind === "list";
+      const importsPriorTimetable = /\b(?:add|save|import|put)\b.*\b(?:all|those|them|these|it)\b/i.test(trimmed) &&
+        history.some(turn => turn.role === "user" && timetablePattern.test(turn.content));
+      const timetableRequest = Boolean(importedDocument) || (!localScheduleRead &&
+        (timetablePattern.test(trimmed) || hasDayAndPeriod || importsPriorTimetable));
+      const themeSelection = parseThemeCommand(phrase, THEME_CATALOG);
+      const appearanceCommand = parseAppearanceCommand(phrase);
+      const ruleCommand = parseAssistantRuleCommand(trimmed);
+      const parsedDeviceControl = parseDeviceControl(phrase);
+      const parsedFocusAudioControl = parsedDeviceControl?.kind === "focus-audio" ? parsedDeviceControl : null;
+      const parsedFocusControl = parsedDeviceControl?.kind === "focus" ? parsedDeviceControl.focus : null;
+      const parsedAudioControl = parsedDeviceControl?.kind === "audio" ? parsedDeviceControl.audio : null;
       let command: LocalCommand | null = timetableRequest || themeSelection || ruleCommand || parsedFocusAudioControl || parsedFocusControl || parsedAudioControl ? null :
-        candidate && context.request ? context.request : interpretedCommand ?? parseLocalCommand(trimmed);
+        candidate && context.request ? context.request : interpretedCommand;
       if (!command && affirmative && !context.choices && context.offer) command = context.offer.command;
       const day = lower.match(/^(?:(?:and|what about|how about|for) )?(today|tomorrow)$/)?.[1] as "today" | "tomorrow" | undefined;
       if (!command && day) {
         if (context.moveTarget) command = { kind: "move", target: context.moveTarget, day };
         else if (context.recentList) command = { kind: "list", list: day };
       }
-      const moveTarget = !command && (phrase.match(/^put (.+) off$/i)?.[1] ??
+      const requestedMoveTarget = !command && (phrase.match(/^put (.+) off$/i)?.[1] ??
         phrase.match(/^push (.+) back$/i)?.[1] ?? phrase.match(/^(?:move|reschedule|push|put off|bump) (.+)$/i)?.[1]);
+      // Keep pronoun moves local only when the immediately preceding local
+      // result still identifies one account-scoped task. A date follow-up
+      // must remain bound to that task while the clarification is pending.
+      const moveTarget = requestedMoveTarget &&
+        (taskReference(requestedMoveTarget) !== "current" || context.taskId || selectedTask?.id)
+        ? requestedMoveTarget : undefined;
       const destination = !command ? parseNavigationCommand(phrase) : null;
       const audioControl = !command ? parsedAudioControl : null;
       const focusAudioControl = !command ? parsedFocusAudioControl : null;
@@ -1663,9 +1980,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       const simpleLocalControl = !/\b(?:and|also|then|but|except|unless|while)\b/i.test(phrase) &&
         Boolean(themeSelection || appearanceCommand || destination || ruleCommand || audioControl || focusControl || focusAudioControl);
       const route = localCommandRoute(trimmed, command, { onlineEnabled: onlineAI, history: history.map(turn => turn.content),
-        hasPendingChoices: Boolean(context.choices?.length && !candidate), hasIncompleteMoveTarget: Boolean(moveTarget) });
+        hasPendingChoices: Boolean(context.choices?.length && !candidate), confirmedChoice: Boolean(candidate),
+        hasIncompleteMoveTarget: Boolean(moveTarget) });
+      const runTaskCommandLocally = mayExecuteLocalAction(route.route, Boolean(command));
+      const askForMoveDayLocally = mayExecuteLocalAction(route.route, Boolean(moveTarget));
+      const keepChoicesForClarification = mayExecuteLocalAction(route.route, Boolean(context.choices?.length && !candidate));
       const runParsedLocalControl = simpleLocalControl &&
-        (route.route === "local" || route.reason === "no-complete-local-command");
+        (route.route === "local" || route.reason === "no-complete-local-command" ||
+          Boolean(focusControl && !command && route.reason === "new-request-during-clarification"));
       const themeReply = runParsedLocalControl && themeSelection ? `Set the appearance to ${themeSelection.name}.` : null;
       if (runParsedLocalControl && themeSelection) updateTheme({ skin: themeSelection.id as (typeof THEME_CATALOG)[number]["id"] });
       const appearanceReply = appearanceCommand ? appearanceCommand.kind === "wallpaper"
@@ -1675,239 +1997,91 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         ? { showWallpaper: appearanceCommand.enabled } : { animateCharacters: appearanceCommand.enabled });
       const deviceReply = runParsedLocalControl && !command && (themeReply || appearanceReply || (destination ? onNavigate?.(destination) : null)) ||
         (runParsedLocalControl && !command && await runLocal?.(lower));
-      const explanation = /^(?:why|why that one|how did you pick that)$/.test(lower) ? context.reason : undefined;
+      const explanation = localFollowUp === "why-recommendation" ? context.reason : undefined;
       if (timetableRequest && !onlineAI) {
         setMessages(prev => [...prev, { role: "assistant", text: "Turn on online AI to interpret a timetable." }]);
         setInput(trimmed);
         return;
       }
-      if (!timetableRequest && (deviceReply || (command && route.route === "local") || (moveTarget && route.route === "local") ||
-        (context.choices && route.route === "local") || explanation || (!onlineAI && route.route === "clarify"))) {
-        const reply = explanation ? { text: explanation } : deviceReply ? { text: deviceReply } : command ?
+      if (!timetableRequest && (deviceReply || runTaskCommandLocally || askForMoveDayLocally ||
+        keepChoicesForClarification || explanation || (!onlineAI && route.route === "clarify"))) {
+        const localTaskReply = !explanation && !deviceReply && runTaskCommandLocally && command ?
           await runLocalTaskCommand(userId, command,
             "target" in command && /^this\b/i.test(command.target) ? selectedTask?.id ?? context.taskId : context.taskId ?? selectedTask?.id,
-            candidate) :
-          moveTarget ? { text: "When should I move it, today or tomorrow?" } :
-          /^(?:no|cancel|never mind)$/.test(lower) ? { text: "Okay. I’ll leave it as it is." } :
-          context.choices && !/^(?:no|cancel|never mind)$/.test(lower) ?
-            { text: "Which of those tasks did you mean? Say its number or tap it.", choices: context.choices, command: context.request } :
-          !onlineAI && route.route === "clarify" && route.reason !== "no-complete-local-command" ?
-            { text: "This request needs online AI to interpret safely. Turn it on in Assistant settings, or rephrase it as one supported offline action. I haven’t changed anything." } :
-            { text: "I’m not sure what you’d like me to do. I can find your next task, change your plans, or add something to your list. Which would help?" };
-        conversation.current = /^(?:no|cancel|never mind)$/.test(lower) ? {} : {
+            candidate, context.references) : undefined;
+        if (localTaskReply?.needsOnlineResolution && onlineAI) {
+          // A no-match in IndexedDB is not authoritative: the local snapshot may
+          // be incomplete. Let the existing server tool path resolve the task;
+          // it still validates the account and asks before any ambiguous write.
+          conversation.current = {};
+        } else {
+          const fallbackReply = askForMoveDayLocally && moveTarget ? { text: "When should I move it, today or tomorrow?" } :
+            /^(?:no|cancel|never mind)$/.test(lower) ? { text: "Okay. I’ll leave it as it is." } :
+            keepChoicesForClarification && context.choices && !/^(?:no|cancel|never mind)$/.test(lower) ?
+              { text: "Which of those tasks did you mean? Say its number or tap it.", choices: context.choices, command: context.request } :
+            !onlineAI && route.route === "clarify" && route.reason !== "no-complete-local-command" ?
+              { text: "This request needs online AI to interpret safely. Turn it on in Assistant settings, or rephrase it as one supported offline action. I haven’t changed anything." } :
+              { text: "I’m not sure what you’d like me to do. I can find your next task, change your plans, or add something to your list. Which would help?" };
+          const reply: Awaited<ReturnType<typeof runLocalTaskCommand>> = explanation ? { text: explanation } :
+            deviceReply ? { text: deviceReply } : localTaskReply ?? fallbackReply;
+        conversation.current = route.route !== "local" || /^(?:no|cancel|never mind)$/.test(lower) ? { accountId: userId } : {
+          accountId: userId,
           // A contextual task reference is valid only when this reply itself
           // identifies one task. Never let an old entity leak across a newer
           // list, status, or unrelated answer.
-          taskId: reply.taskId,
+          taskId: reply.taskId ?? (askForMoveDayLocally ? context.taskId ?? selectedTask?.id : undefined),
+          taskIds: reply.taskIds ?? (reply.taskId ? [reply.taskId] : undefined),
+          references: reply.references ?? (askForMoveDayLocally ? context.references : undefined),
           recentList: command?.kind === "list",
           request: reply.command,
           choices: reply.choices,
-          moveTarget: moveTarget || undefined,
+          moveTarget: askForMoveDayLocally ? moveTarget || undefined : undefined,
           offer: reply.offer,
           reason: reply.reason,
+          lastLocalResponse: reply.text,
+          lastLocalAction: localTaskReply && command && (command.kind === "compound" ||
+            ["create", "complete", "undo", "delete", "move", "repeat", "skipOccurrence", "restoreOccurrence", "rename", "prioritize"].includes(command.kind))
+            ? localTaskReply.text : undefined,
         };
         setMessages(prev => [...prev, { role: "assistant", ...reply }]);
         speakReply(reply.text, spoken, !reply.deleteProposal && !deviceReply);
         return;
+        }
       }
       // A fresh online request must not inherit stale local choices or move targets.
       if (route.route !== "local" && !candidate) conversation.current = {};
-      const uid = getActiveOfflineUserId();
-      const requestDomains = conversationContextDomains(history.map(turn => ({ content: turn.content })), trimmed);
       const controller = new AbortController();
       onlineRequest.current = controller;
       activeRequestId.current = requestId;
-      let pendingSyncCount = 0;
-      if (uid && assistantRequestNeedsTaskState(requestDomains)) {
-        let syncStatus;
-        try {
-          syncStatus = await flushTaskStateBeforeOnlinePlanning(
-            () => getSyncStatus(uid), () => synchronizeNow(uid), controller.signal,
-          );
-        } catch (error) {
-          if (controller.signal.aborted) throw error;
-          setMessages(prev => [...prev, { role: "assistant", text: "I couldn’t sync your latest task changes, so I haven’t planned or changed anything. Check your connection and sync status, then try again." }]);
-          setInput(trimmed);
-          setVoiceState("idle");
-          return;
-        }
-        if (taskSyncBlocksOnlinePlanning(syncStatus)) {
-          const conflicts = syncStatus.conflicts.length;
-          setMessages(prev => [...prev, { role: "assistant", text: conflicts > 0
-            ? `Your task changes still have ${conflicts} sync conflict${conflicts === 1 ? "" : "s"}. I haven’t planned or changed anything; resolve the conflict and try again.`
-            : "Your task changes are still waiting to sync. I haven’t planned or changed anything; try again when sync finishes." }]);
-          setInput(trimmed);
-          setVoiceState("idle");
-          return;
-        }
-        pendingSyncCount = syncStatus.pendingCount;
-      }
-      const todayAt = (time: string) => {
-        const date = new Date();
-        const [hour, minute] = time.split(":").map(Number);
-        date.setHours(hour, minute, 0, 0);
-        return date.toISOString();
-      };
-      const availabilityWindows = Array.from({ length: 14 }, (_, offset) => {
-        const start = new Date();
-        start.setDate(start.getDate() + offset);
-        const [startHour, startMinute] = availableFrom.split(":").map(Number);
-        start.setHours(startHour, startMinute, 0, 0);
-        const end = new Date(start);
-        const [endHour, endMinute] = availableUntil.split(":").map(Number);
-        end.setHours(endHour, endMinute, 0, 0);
-        if (end <= start) end.setDate(end.getDate() + 1);
-        return { start: start.toISOString(), end: end.toISOString() };
-      });
-      if (uid && assistantRequestNeedsTaskState(requestDomains)) {
-        const latestSyncStatus = await flushTaskStateBeforeOnlinePlanning(
-          () => getSyncStatus(uid), () => synchronizeNow(uid), controller.signal,
-        );
-        if (taskSyncBlocksOnlinePlanning(latestSyncStatus)) {
-          const conflicts = latestSyncStatus.conflicts.length;
-          setMessages(prev => [...prev, { role: "assistant", text: conflicts > 0
-            ? `Your task changes still have ${conflicts} sync conflict${conflicts === 1 ? "" : "s"}. I haven’t planned or changed anything; resolve the conflict and try again.`
-            : "Your task changes are still waiting to sync. I haven’t planned or changed anything; try again when sync finishes." }]);
-          setInput(trimmed);
-          setVoiceState("idle");
-          return;
-        }
-        pendingSyncCount = latestSyncStatus.pendingCount;
-      }
-      requestSent = true;
-      const res = await fetch("/api/assistant/chat", {
+      const outcome = await sendOnlineAssistantRequest({
+        userId, requestId, message: trimmed, history, attachment: importedDocument ?? undefined,
+        screen: activeScreen, selectedTaskId: selectedTask?.id, availableFrom, availableUntil,
         signal: controller.signal,
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
-        body: JSON.stringify({ message: trimmed, requestId,
-          ...(importedDocument && { attachment: { name: importedDocument.name, text: importedDocument.text } }),
-          scene: { screen: activeScreen, selectedTaskId: selectedTask?.id,
-          activeDate: new Date().toISOString(), availability: { start: todayAt(availableFrom), end: todayAt(availableUntil) },
-          availabilityWindows, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, pendingSyncCount }, history }),
+      }, {
+        activeAccount: getActiveOfflineUserId,
+        readSync: getSyncStatus,
+        synchronize: synchronizeNow,
+        onDispatch: () => { requestSent = true; },
       });
-      const data = jsonObject(await res.json().catch(() => null));
-      const reply = typeof data?.reply === "string" ? data.reply : typeof data?.error === "string" ? data.error
-        : res.ok ? "GitGud received an empty or unreadable response. Try again." : `GitGud couldn’t finish the request (HTTP ${res.status}).`;
-      let issue = typeof data?.issue === "string" ? data.issue :
-        !res.ok || typeof data?.reply !== "string" ? `http-${res.status}` : undefined;
-      const results = (Array.isArray(data?.toolResults) ? data.toolResults : []).flatMap(value => {
-        const record = jsonObject(value);
-        return typeof record?.tool === "string" ? [{ tool: record.tool, ok: record.ok === true, result: jsonObject(record.result) }] : [];
-      });
-      const approvals = results.flatMap(({ ok, result }) => ok && typeof result?.approvalId === "string" && Array.isArray(result.changes)
-        ? [{ approvalId: result.approvalId, changes: result.changes as Approval["changes"] }] : []);
-      const bulkMoveSummary = results.flatMap(({ ok, result }) => {
-        const summary = jsonObject(result?.bulkMoveSummary);
-        if (!ok || !summary || typeof summary.targetDate !== "string" || !Array.isArray(summary.included) || !Array.isArray(summary.excluded)) return [];
-        const included = summary.included.flatMap(value => {
-          const row = jsonObject(value);
-          return typeof row?.id === "string" && typeof row.title === "string" ? [{ id: row.id, title: row.title }] : [];
-        });
-        const excluded = summary.excluded.flatMap(value => {
-          const row = jsonObject(value);
-          return typeof row?.id === "string" && typeof row.title === "string" && typeof row.reason === "string"
-            ? [{ id: row.id, title: row.title, reason: row.reason }] : [];
-        });
-        return [{ included, excluded, targetDate: summary.targetDate }];
-      })[0];
-      const routineDraft = results.flatMap(({ ok, result }) => {
-        const draft = jsonObject(result?.routineDraft);
-        if (!ok || typeof draft?.name !== "string" || !Array.isArray(draft.steps) || !Array.isArray(draft.preview)) return [];
-        const steps = draft.steps.flatMap(value => {
-          const step = jsonObject(value); const input = jsonObject(step?.input);
-          return typeof step?.capabilityId === "string" && input ? [{ capabilityId: step.capabilityId, input }] : [];
-        });
-        const preview = draft.preview.flatMap(value => {
-          const row = jsonObject(value); const rowInput = jsonObject(row?.input);
-          return Number.isSafeInteger(row?.order) && typeof row?.description === "string" && typeof row?.risk === "string" &&
-            typeof row?.policy === "string" && rowInput
-            ? [{ order: Number(row.order), description: row.description, risk: row.risk, policy: row.policy, input: rowInput }] : [];
-        });
-        return steps.length && steps.length === preview.length ? [{ name: draft.name, steps, preview }] : [];
-      })[0];
-      const routineRun = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.routineRunProposal);
-        if (!ok || typeof proposal?.id !== "string" || typeof proposal.name !== "string" ||
-            !Number.isSafeInteger(proposal.version) || !Array.isArray(proposal.preview)) return [];
-        const preview = proposal.preview.flatMap(value => {
-          const row = jsonObject(value); const input = jsonObject(row?.input);
-          return Number.isSafeInteger(row?.order) && typeof row?.description === "string" &&
-            typeof row?.risk === "string" && typeof row?.policy === "string" && input
-            ? [{ order: Number(row.order), description: row.description, risk: row.risk, policy: row.policy, input }] : [];
-        });
-        return preview.length ? [{ id: proposal.id, name: proposal.name, version: Number(proposal.version), preview }] : [];
-      })[0];
-      const famInvite = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famInviteProposal);
-        return ok && typeof proposal?.famId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.username === "string" && /^[a-z][a-z0-9_]{2,19}$/.test(proposal.username)
-          ? [{ famId: proposal.famId, famName: proposal.famName, username: proposal.username }] : [];
-      })[0];
-      const famGoal = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famGoalProposal);
-        return ok && typeof proposal?.famId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.description === "string" && Number.isFinite(proposal.targetValue)
-          ? [{ famId: proposal.famId, famName: proposal.famName, description: proposal.description, targetValue: Number(proposal.targetValue) }] : [];
-      })[0];
-      const famGoalVote = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famGoalVoteProposal);
-        return ok && typeof proposal?.goalId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.description === "string" && Number.isSafeInteger(proposal.targetValue) && typeof proposal.approve === "boolean"
-          ? [{ goalId: proposal.goalId, operationId: crypto.randomUUID(), famName: proposal.famName, description: proposal.description,
-            targetValue: Number(proposal.targetValue), approve: proposal.approve }] : [];
-      })[0];
-      const famGoalContribution = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famGoalContributionProposal);
-        return ok && typeof proposal?.goalId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.description === "string" && Number.isFinite(proposal.currentValue) &&
-          Number.isFinite(proposal.targetValue) && Number.isFinite(proposal.amount) && Number.isFinite(proposal.projectedValue)
-          ? [{ goalId: proposal.goalId, operationId: crypto.randomUUID(), famName: proposal.famName, description: proposal.description,
-            currentValue: Number(proposal.currentValue), targetValue: Number(proposal.targetValue),
-            amount: Number(proposal.amount), projectedValue: Number(proposal.projectedValue) }] : [];
-      })[0];
-      const famChallenge = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famChallengeProposal);
-        return ok && typeof proposal?.famId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.opponentId === "string" && typeof proposal.opponentName === "string" &&
-          typeof proposal.metric === "string" && Number.isSafeInteger(proposal.target)
-          ? [{ famId: proposal.famId, famName: proposal.famName, opponentId: proposal.opponentId,
-            opponentName: proposal.opponentName, metric: proposal.metric, target: Number(proposal.target) }] : [];
-      })[0];
-      const famChallengeResponse = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famChallengeResponseProposal);
-        return ok && typeof proposal?.challengeId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.challengerName === "string" && typeof proposal.metric === "string" &&
-          Number.isSafeInteger(proposal.target) && (proposal.action === "accept" || proposal.action === "decline")
-          ? [{ challengeId: proposal.challengeId, famName: proposal.famName, challengerName: proposal.challengerName,
-            metric: proposal.metric, target: Number(proposal.target), action: proposal.action as "accept" | "decline" }] : [];
-      })[0];
-      const famChallengeContribution = results.flatMap(({ ok, result }) => {
-        const proposal = jsonObject(result?.famChallengeContributionProposal);
-        return ok && typeof proposal?.challengeId === "string" && typeof proposal.famName === "string" &&
-          typeof proposal.metric === "string" && typeof proposal.userName === "string" &&
-          typeof proposal.userIsChallenger === "boolean" &&
-          Number.isSafeInteger(proposal.target) && Number.isFinite(proposal.currentValue) && Number.isFinite(proposal.otherValue) &&
-          Number.isFinite(proposal.amount) && Number.isFinite(proposal.projectedValue)
-          ? [{ challengeId: proposal.challengeId, operationId: crypto.randomUUID(), famName: proposal.famName, metric: proposal.metric,
-            target: Number(proposal.target), currentValue: Number(proposal.currentValue), otherValue: Number(proposal.otherValue),
-            amount: Number(proposal.amount), projectedValue: Number(proposal.projectedValue), userName: proposal.userName,
-            userIsChallenger: proposal.userIsChallenger }] : [];
-      })[0];
-      const mutations = results.filter(r => r.ok && ["create_task", "update_task", "complete_task"].includes(r.tool));
-      const receipts = mutations.map(({ tool, result }) => {
-        if (tool === "create_task") return typeof result?.title === "string" ? `Created “${result.title}”.` : "Created a task.";
-        return tool === "update_task" ? "Task changes saved." : "Task progress saved.";
-      });
-      for (const result of results) {
-        if (!result.ok && typeof result.result?.error === "string") receipts.push(result.result.error);
+      if (outcome.kind === "blocked") {
+        setMessages(prev => [...prev, { role: "assistant", text: outcome.message }]);
+        setInput(trimmed);
+        setVoiceState("idle");
+        return;
       }
-      const workflowId = typeof data?.workflowId === "string" ? data.workflowId : undefined;
-      let workflowStatus = typeof data?.workflowStatus === "string" ? data.workflowStatus : typeof data?.status === "string" ? data.status : undefined;
+      const { response: res, data } = outcome;
+      logDiagnostic({ kind: "chat", outcome: res.ok ? "succeeded" : "failed", requestId,
+        correlationId: wakeCorrelationId, ...(!res.ok ? { code: res.status >= 500 ? "provider" as const : "other" as const } : {}) });
+      const { reply, results, approvals, bulkMoveSummary, routineDraft, routineRun, famInvite, famGoal, famGoalVote,
+        famGoalContribution, famChallenge, famChallengeResponse, famChallengeContribution, mutations, receipts,
+        workflowId, pendingDeviceAction, ...replyStatus } = decodeOnlineAssistantReply(res.ok, res.status, data);
+      let { issue, workflowStatus } = replyStatus;
+      const taskSearchReferences = referencesFromTaskSearchResults(userId, results);
+      if (workflowStatus) logDiagnostic({ kind: "workflow", outcome:
+        ["COMMITTED", "COMPLETED", "SUCCEEDED"].includes(workflowStatus) ? "succeeded" :
+          ["FAILED", "CANCELLED", "OUTCOME_UNKNOWN"].includes(workflowStatus) ? "failed" : "pending",
+        requestId, correlationId: wakeCorrelationId });
       let deviceReceiptText: string | undefined;
-      const pendingDeviceAction = results.flatMap(({ ok, result }) => {
-        const action = jsonObject(result?.pendingDeviceAction);
-        return ok && action ? [action] : [];
-      })[0];
       if (pendingDeviceAction) {
         try {
           const deviceResult = await runAssistantWorkflowWithDeviceActions(userId, requestId, pendingDeviceAction);
@@ -1917,15 +2091,21 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             ? "The requested device actions were confirmed."
             : workflowStatus === "OUTCOME_UNKNOWN"
               ? "A device action outcome could not be confirmed. Check workflow status before retrying."
+              : workflowStatus === "PARTIALLY_COMMITTED"
+                ? "A confirmed action completed, but the workflow stopped before its remaining steps. The completed action was not undone."
               : workflowStatus === "WAITING_APPROVAL" ? "A remaining step needs your approval."
                 : "The device action did not finish; review the recorded workflow result before retrying.";
         } catch {
-          deviceReceiptText = "The device handoff could not be confirmed. Check workflow status before retrying; Skar will not replay an uncertain device action.";
+          deviceReceiptText = "The device handoff could not be confirmed. Check workflow status before retrying; Nova will not replay an uncertain device action.";
         }
+      }
+      if (taskSearchReferences && (!conversation.current.accountId || conversation.current.accountId === userId)) {
+        conversation.current = { accountId: userId, taskIds: taskSearchReferences.results.map(task => task.taskId),
+          references: taskSearchReferences };
       }
       setMessages((prev) => [...prev, { role: "assistant", text: [reply, ...new Set(receipts), deviceReceiptText].filter(Boolean).join("\n"), approvals, bulkMoveSummary, routineDraft, routineRun, famInvite, famGoal, famGoalVote, famGoalContribution, famChallenge, famChallengeResponse, famChallengeContribution, issue,
         requestId, workflowId, workflowStatus,
-        outcomeUnknown: workflowStatus === "OUTCOME_UNKNOWN" || workflowStatus === "PARTIALLY_COMMITTED" || issue === "workflow-exists" }]);
+        outcomeUnknown: workflowStatus === "OUTCOME_UNKNOWN" || issue === "workflow-exists" }]);
       if (mutations.length) await reconcile();
       speakReply(spokenOutcomeSummary({
         reply,
@@ -1935,10 +2115,12 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         deviceConfirmed: Boolean(pendingDeviceAction && ["COMMITTED", "COMPLETED"].includes(workflowStatus ?? "")),
       }), spoken, !issue && approvals.length === 0);
     } catch {
+      logDiagnostic({ kind: "chat", outcome: requestSent ? "unknown" : "failed", requestId, correlationId: wakeCorrelationId,
+        code: navigator.onLine ? "provider" : "network" });
       if (onlineRequest.current?.signal.aborted) {
         if (!requestSent) {
           setMessages(previous => [...previous.filter(message => message !== promptMessage), {
-            role: "assistant", text: "Canceled before Skar sent the request. No online plan or action ran.", issue: "request-cancelled", requestId,
+            role: "assistant", text: "Canceled before Nova sent the request. No online plan or action ran.", issue: "request-cancelled", requestId,
           }]);
           setInput(trimmed);
           setVoiceState("idle");
@@ -2001,6 +2183,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       activeRequestId.current = null;
       if (voiceSession.current.state === "processing") voiceSession.current.transition("idle");
       busy.current = false;
+      setVoiceState(current => current === "thinking" ? "idle" : current);
     }
   };
 
@@ -2021,6 +2204,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   }
 
   const submitWakeCommand = useEffectEvent((command: string, confidence?: number) => {
+    if (busy.current || stopListenRef.current) return;
+    if (voiceSession.current.state === "listening") voiceSession.current.interrupt();
     const sessionId = voiceSession.current.startListening();
     if (sessionId === null) return;
     if (!voiceSession.current.acceptTranscript(sessionId, command)) {
@@ -2055,14 +2240,23 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       ]);
       return;
     }
-    if (!speechPaused) stopSpeaking();
+    if (busy.current || stopListenRef.current) return;
+    if (["listening", "speaking", "processing"].includes(voiceSession.current.state)) {
+      if (!voiceSession.current.interrupt()) voiceSession.current.cancel();
+    }
+    if (!speechPaused) { speechRun.current++; stopSpeaking(); }
     const sessionId = voiceSession.current.startListening();
     if (sessionId === null) return;
+    logDiagnostic({ kind: "recognition", outcome: "started", correlationId: pendingWakeCorrelationId.current ?? undefined });
+    liveTranscriptRef.current = "";
     setLiveTranscript("");
     setVoiceState("listening");
     stopListenRef.current = startListening(
       (transcript, confidence) => {
+        if (voiceSession.current.activeId !== sessionId) return;
         stopListenRef.current = null;
+        logDiagnostic({ kind: "recognition", outcome: "succeeded", correlationId: pendingWakeCorrelationId.current ?? undefined });
+        liveTranscriptRef.current = "";
         setLiveTranscript("");
         if (!voiceSession.current.acceptTranscript(sessionId, transcript)) {
           voiceSession.current.transition("idle", sessionId);
@@ -2076,8 +2270,24 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         void sendMessage(transcript, true, undefined, timetableDocument, confidence);
       },
       (err) => {
+        if (voiceSession.current.activeId !== sessionId) return;
         stopListenRef.current = null;
+        const code: SkarDiagnosticCode = /permission/i.test(err) ? "permission" : /timeout/i.test(err) ? "timeout" :
+          err === "no-speech" ? "no-speech" : /network/i.test(err) ? "network" : "other";
+        setLastRecognitionFailure(code);
+        logDiagnostic({ kind: "recognition", outcome: "failed", code, correlationId: pendingWakeCorrelationId.current ?? undefined });
+        const partial = reviewablePartialTranscript(liveTranscriptRef.current);
+        liveTranscriptRef.current = "";
         setLiveTranscript("");
+        if (partial) {
+          voiceSession.current.transition("idle", sessionId);
+          endFollowUpSession();
+          setInput(partial);
+          setMessages(previous => [...previous, { role: "assistant",
+            text: "I heard part of that, but speech recognition didn’t finish. I left those words in the message box for you to review; I haven’t sent or acted on them." }]);
+          setVoiceState("idle");
+          return;
+        }
         if (err === "no-speech") voiceSession.current.transition("idle", sessionId);
         else voiceSession.current.transition("error", sessionId);
         endFollowUpSession();
@@ -2085,20 +2295,27 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           setVoiceState("idle");
           return;
         }
-        setMessages((prev) => [...prev, { role: "assistant", text: `Mic error: ${err}` }]);
+        setMessages((prev) => [...prev, { role: "assistant", text: speechRecognitionErrorMessage(err) }]);
         setVoiceState("error");
       },
       refreshFollowUpSession,
-      transcript => setLiveTranscript(transcript.slice(0, 240)),
+      transcript => {
+        if (voiceSession.current.activeId !== sessionId) return;
+        const partial = reviewablePartialTranscript(transcript);
+        liveTranscriptRef.current = partial ?? "";
+        setLiveTranscript(partial ?? "");
+      },
       { recognitionTimeoutMs, silenceTimeoutMs }
     );
   }
 
   function stopVoiceTurn() {
+    speechRun.current++;
     endFollowUpSession();
     stopListenRef.current?.();
     stopListenRef.current = null;
     stopSpeaking();
+    liveTranscriptRef.current = "";
     setLiveTranscript("");
     if (!voiceSession.current.interrupt()) voiceSession.current.cancel();
     setSpeechPaused(false);
@@ -2108,22 +2325,46 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   function toggleMic() {
     if (busy.current) return;
     if (voiceState === "speaking") {
-      stopSpeaking();
-      voiceSession.current.interrupt();
-      endFollowUpSession();
+      stopVoiceTurn();
       beginFollowUpSession();
       beginListening();
       return;
     }
-    if (stopListenRef.current) {
-      void finishCurrentListening().then(finalized => {
-        if (!finalized && stopListenRef.current) stopVoiceTurn();
-      });
+    if (stopListenRef.current || voiceState === "listening" || voiceSession.current.state === "listening") {
+      const partial = reviewablePartialTranscript(liveTranscriptRef.current);
+      stopVoiceTurn();
+      if (partial) setInput(partial); // A cancelled partial must never execute automatically.
       return;
     }
     beginFollowUpSession();
     beginListening();
   }
+
+  const compactMutations = [approving, savingRoutine, runningRoutine, runningHabitWorkflow, sendingFamInvite, sendingFamGoal,
+    sendingFamGoalVote, sendingFamContribution, sendingFamChallenge, respondingFamChallenge, extractingDocument, exporting];
+  const compactBlocked = !canDismissCompactSurface({ compact, closing: compactClosing, busy: false,
+    thinking: voiceState === "thinking", wakePending: wakeRequested || !!wakeCommand, mutations: compactMutations });
+  async function dismissCompact() {
+    if (!canDismissCompactSurface({ compact, closing: compactClosingRef.current, busy: busy.current,
+      thinking: voiceState === "thinking", wakePending: wakeRequested || !!wakeCommand, mutations: compactMutations })) {
+      if (compact) setChatNotice("Wait for the current assistant action to finish before dismissing.");
+      return;
+    }
+    compactClosingRef.current = true;
+    setCompactClosing(true);
+    stopVoiceTurn();
+    try {
+      await androidWake.dismissSurface();
+      onCompactDismiss?.();
+    } catch {
+      setChatNotice("Could not return to the previous Android task. Try Dismiss again.");
+    } finally {
+      compactClosingRef.current = false;
+      setCompactClosing(false);
+    }
+  }
+  const dismissFromBack = useEffectEvent(() => { if (compact) void dismissCompact(); });
+  useEffect(() => { if (compactDismissRequest > 0) dismissFromBack(); }, [compactDismissRequest]);
 
   if (!open && !embedded) {
     return (
@@ -2138,8 +2379,48 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     );
   }
 
+  const diagnosticsPanel = <details className="px-3 py-2 text-xs" onToggle={event => {
+    const expanded = (event.currentTarget as HTMLDetailsElement).open;
+    if (expanded) void refreshDiagnosticStatus();
+  }}>
+    <summary>Privacy-safe Nova diagnostics</summary>
+    <label className="my-2 flex items-center gap-2">
+      <input type="checkbox" checked={diagnosticsAccountId === userId && diagnosticsEnabled} disabled={diagnosticsAccountId !== userId}
+        onChange={event => setDiagnosticConsent(event.target.checked)} />
+      Opt in to local diagnostic events
+    </label>
+    <p className="text-ink3">Off by default. When enabled, keeps up to 200 events for 7 days on this device. It stores status codes and random correlation IDs only—no transcripts, task text, prompts, account IDs or credentials. You can export or clear it here.</p>
+    <dl className="my-2 grid grid-cols-2 gap-x-2 gap-y-1">
+      <dt>Speech recognition</dt><dd>{isSpeechRecognitionSupported() ? "available" : "unavailable"}</dd>
+      <dt>Microphone session</dt><dd>{voiceState === "listening" ? "active" : "not currently active"}</dd>
+      <dt>Wake detector</dt><dd>{wakeAvailable ? (wakeEnabled ? wakeState : "off") : "unsupported here"}</dd>
+      <dt>Last wake</dt><dd>{lastWakeOutcome}</dd>
+      <dt>Last recognition failure</dt><dd>{lastRecognitionFailure ?? "none recorded"}</dd>
+      <dt>Online AI</dt><dd>{onlineAI ? "enabled; availability checked per request" : "disabled"}</dd>
+      <dt>Sync/outbox</dt><dd>{diagnosticSyncState ?? "open this panel to check"}</dd>
+      <dt>Assistant role / notification permission / installed model</dt><dd>Not exposed to this screen</dd>
+      <dt>Realtime channel</dt><dd>Channel state is not exposed here; the sync row above shows the latest authoritative pull result.</dd>
+    </dl>
+    {diagnosticsAccountId === userId && diagnosticsEnabled && <div className="flex flex-wrap gap-2">
+      <button type="button" className="chip r-md min-h-9 px-2" onClick={() => void exportDiagnostics()}>Export safe log</button>
+      <button type="button" className="chip r-md min-h-9 px-2" onClick={() => void exportDiagnostics(true)}>Copy safe log</button>
+      <button type="button" className="chip r-md min-h-9 px-2" onClick={() => {
+        diagnostics?.clear(); setDiagnosticEvents([]); setDiagnosticExportNotice("");
+      }}>Clear log</button>
+    </div>}
+    {diagnosticsAccountId === userId && <QualityReportPanel key={`${userId}:${diagnosticsEnabled}`} userId={userId} localEnabled={diagnosticsEnabled} />}
+    {diagnosticsAccountId === userId && diagnosticsEnabled && diagnosticExportNotice && <p role="status" className="my-2 text-ink2">{diagnosticExportNotice}</p>}
+    {diagnosticsAccountId === userId && diagnosticsEnabled && <ol className="mt-2 max-h-36 overflow-auto rounded border border-line p-2 text-[10px]" aria-label="Recent diagnostic events">
+      {diagnosticEvents.slice(-20).reverse().map((event, index) => <li key={`${event.at}-${index}`}>
+        {new Date(event.at).toLocaleTimeString()} · {event.kind} · {event.outcome}{event.code ? ` · ${event.code}` : ""}
+        {event.requestId ? ` · req …${event.requestId.slice(-6)}` : ""}{event.correlationId ? ` · wake …${event.correlationId.slice(-6)}` : ""}
+      </li>)}
+      {!diagnosticEvents.length && <li>No diagnostic events recorded.</li>}
+    </ol>}
+  </details>;
+
   return (
-    <div className={embedded ? "mobile-chat flex flex-col h-full min-h-0" : "mobile-chat fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-50 flex w-80 max-w-[calc(100%_-_2rem)] flex-col lg:bottom-6"}>
+    <div inert={compactClosing || undefined} aria-busy={compactClosing || undefined} className={embedded ? "mobile-chat flex flex-col h-full min-h-0" : "mobile-chat fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 z-50 flex w-80 max-w-[calc(100%_-_2rem)] flex-col lg:bottom-6"}>
       <div className="mobile-chat-header flex items-center justify-between border-b px-4 py-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles className="h-4 w-4 text-acc" />
@@ -2163,6 +2444,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         </div>
       </div>
 
+      {compact && <div className="flex flex-wrap items-center justify-end gap-2 border-b border-line px-3 py-2">
+        <button type="button" className="chip min-h-11 px-3 text-xs" disabled={compactBlocked} onClick={onCompactExpand}>Open GitGud</button>
+        <button type="button" className="chip min-h-11 px-3 text-xs" disabled={compactBlocked} onClick={() => void dismissCompact()}>Dismiss</button>
+      </div>}
       <div className="flex items-center gap-2 px-3 py-2 text-xs">
         <select aria-label="Chat session" value={sessionId} className="mobile-control min-w-0 flex-1" disabled={voiceState === "thinking" || !!approving} onChange={event => switchSession(event.target.value)}>
           {sessions.map((session, index) => <option key={session.id} value={session.id}>{session.starred ? "★ " : ""}{session.messages.find(message => message.role === "user")?.text.slice(0, 35) || `Session ${sessions.length - index}`}</option>)}
@@ -2178,7 +2463,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         {messages.length === 0 && embedded ? (
           <div className="field-assistant-empty grid gap-2 pt-2">
             <div className="field-assistant-welcome">
-              <Mascot pose="listen" alt="Skar ready to listen" />
+              <Mascot pose="listen" alt="Nova ready to listen" />
               <div>
                 <p className="font-semibold">What are you working on?</p>
                 <p className="text-xs text-ink2">Ask about your day or give GitGud a command.</p>
@@ -2193,7 +2478,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           </div>
         ) : messages.length === 0 && (
           <div className="field-assistant-welcome">
-            <Mascot pose="listen" alt="Skar ready to listen" />
+            <Mascot pose="listen" alt="Nova ready to listen" />
             <p className="text-ink2">
               Try “show today’s tasks,” “add a task called Finish assignment,” or “help.” Local commands work without an AI account.
             </p>
@@ -2430,6 +2715,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           </div>}
         </div>
       </details>}
+      {embedded && diagnosticsPanel}
       {!embedded && <label className="flex items-center gap-2 px-3 py-2 text-xs">
         <input type="checkbox" checked={sessionSyncEnabled} disabled={!sessionSyncLoaded} onChange={event => void changeSessionSync(event.target.checked)} /> Sync saved chats across devices
       </label>}
@@ -2453,17 +2739,31 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         </select>
       </label>}
       {wakeAvailable && <details className="px-3 py-2 text-xs">
-        <summary>“Skar” · {wakeState === "preparing" ? "Preparing" : wakeState === "reconnecting" ? "Reconnecting" : wakeState === "listening" ? "Listening" : wakeEnabled ? "Enabled" : "Off"}</summary>
-        {wakeState === "reconnecting" && <p role="status" className="my-2 text-ink2">Background listening hit a microphone error. Skar is retrying automatically.</p>}
-        <p className="my-2 text-ink2">Choose GitGud as your Android digital assistant once. The first use downloads a 41 MB offline model. Say “Skar” while your phone is unlocked to open the assistant and talk.</p>
-        <button type="button" className="chip r-md min-h-11 px-3" onClick={() => void toggleWake()}>
-          {wakeEnabled ? "Turn off hands-free Skar" : "Enable hands-free Skar"}
+        <summary>{wakePhraseLabel} · {wakeState === "starting" ? "Starting" : wakeState === "preparing" ? "Preparing" : wakeState === "reconnecting" ? "Reconnecting" : wakeState === "listening" ? "Listening" : wakeEnabled ? "Enabled" : "Off"}</summary>
+        {wakeState === "reconnecting" && <p role="status" className="my-2 text-ink2">Background listening hit a microphone error. Nova is retrying automatically.</p>}
+        <p className="my-2 text-ink2">Choose GitGud as your Android digital assistant once. Say the selected wake phrase while your phone is unlocked, then wait for the prompt. The Vosk fallback may download its offline model on first use.</p>
+        {wakePhrase && <div className="grid gap-2 my-2">
+          <label className="flex items-center justify-between gap-2">Wake phrase
+            <select className="chip r-md min-h-9 px-2" value={wakePhrase} disabled={wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")} onChange={event => void changeWakeProfile(event.target.value as WakePhrase, wakeSensitivity)}>
+              <option value="kivo">Hey Kivo</option><option value="zuno">Hey Zuno</option><option value="nova">Hey Nova</option>
+            </select>
+          </label>
+          <label className="flex items-center justify-between gap-2">Sherpa sensitivity
+            <select className="chip r-md min-h-9 px-2" value={wakeSensitivity} disabled={!sherpaAvailable || wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")} onChange={event => void changeWakeProfile(wakePhrase, event.target.value as WakeSensitivity)}>
+              <option value="balanced">Balanced</option><option value="conservative">Fewer false triggers</option><option value="high">More sensitive</option>
+            </select>
+          </label>
+          <p className="text-ink2">Turn off hands-free listening before changing these device settings. Higher sensitivity may cause accidental wakes. Vosk uses only the phrase setting.</p>
+        </div>}
+        {wakePhrase && sherpaAvailable && <WakeCalibrationPanel key={`${userId}:${wakePhrase}`} phrase={wakePhrase} status={wakeState}
+          disabled={wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")}
+          onApply={sensitivity => changeWakeProfile(wakePhrase, sensitivity)} />}
+        <button type="button" className="chip r-md min-h-11 px-3" disabled={wakeProfileSaving || wakeState.startsWith("calibrat")} onClick={() => void toggleWake()}>
+          {wakeEnabled ? "Turn off hands-free assistant" : "Enable hands-free assistant"}
         </button>
         {wakeEnabled && ["model_error", "unavailable"].includes(wakeState) && <button type="button" className="chip r-md min-h-11 px-3" onClick={() => void retryWake()}>Retry background listening</button>}
-        {(wakeError || ["model_error", "unavailable", "notifications_off"].includes(wakeState)) && <p role="alert" className="mt-2 text-rosy">
-          {wakeError || (wakeState === "model_error" ? "Could not prepare the offline model. Connect to the internet and try again." :
-            wakeState === "notifications_off" ? "Enable GitGud’s background listening and wake phrase notifications in Android settings." :
-            "Could not access background listening on this device.")}
+        {(wakeError || ["model_error", "unavailable", "notifications_off"].includes(wakeState) || wakeFailureReason === "service_stopped_unexpectedly") && <p role="alert" className="mt-2 text-rosy">
+          {wakeFailureMessage(wakeState, wakeFailureReason, wakeError) ?? "Could not access background listening on this device."}
         </p>}
       </details>}
       <label className="flex items-center gap-2 px-3 py-2 text-xs">
@@ -2497,9 +2797,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         <label className="flex items-center gap-2 px-3 py-2 text-xs"><input type="checkbox" checked={onlineAI} onChange={event => void setOnlineAIEnabled(event.target.checked)} /> Use online AI for other requests</label>
         {onlineAIError && <p role="alert" className="px-3 text-xs text-rosy">{onlineAIError}</p>}
         <OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} />
+        {!embedded && diagnosticsPanel}
       </div>)}
       <div className="field-chat-draft-tools">
         <span role="status">{chatNotice}</span>
+        {chatConflictIds.length > 0 && <button type="button" className="chip r-md px-2 py-1" disabled={voiceState === "thinking" || !!approving} onClick={preserveConflictingChats}>Keep separate local transcript{chatConflictIds.length > 1 ? "s" : ""}</button>}
         <button type="button" title="Copy draft" aria-label="Copy draft" disabled={!input} onClick={() => void copyText(input)}><Copy size={15} /></button>
         <button type="button" title="Paste into draft" aria-label="Paste into draft" onClick={() => void pasteDraft()}><ClipboardPaste size={16} /></button>
       </div>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { approvedChangeReceipt, CONFIRMED_ASSISTANT_ACTION_TOOLS } from "@/lib/assistant/operationReceipt";
+import { approvedChangeReceipt, approvedTimetableReceipt, CONFIRMED_ASSISTANT_ACTION_TOOLS } from "@/lib/assistant/operationReceipt";
 
 export async function GET(req: NextRequest) {
   const auth = await requireUser().catch(() => null);
@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
         tool: log.toolName,
         title: typeof result.title === "string" ? result.title : typeof task.title === "string" ? task.title : null,
         taskId: typeof result.id === "string" ? result.id : typeof task.id === "string" ? task.id : null,
-        changes: log.toolName === "approved" ? approvedChangeReceipt(log.argsJson) : [],
+        changes: log.toolName === "approved" ? approvedChangeReceipt(log.argsJson)
+          : log.toolName === "approved_timetable" ? approvedTimetableReceipt(log.argsJson) : [],
         savedAt: log.createdAt.toISOString(),
       };
     });

@@ -195,7 +195,7 @@ export type AssistantRoutineVersionGroupByOutputType = {
   _max: AssistantRoutineVersionMaxAggregateOutputType | null
 }
 
-type GetAssistantRoutineVersionGroupByPayload<T extends AssistantRoutineVersionGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantRoutineVersionGroupByPayload<T extends AssistantRoutineVersionGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantRoutineVersionGroupByOutputType, T['by']> &
       {
@@ -1201,6 +1201,11 @@ export type AssistantRoutineVersionFindManyArgs<ExtArgs extends runtime.Types.Ex
    * Skip the first `n` AssistantRoutineVersions.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantRoutineVersions.
+   */
   distinct?: Prisma.AssistantRoutineVersionScalarFieldEnum | Prisma.AssistantRoutineVersionScalarFieldEnum[]
 }
 

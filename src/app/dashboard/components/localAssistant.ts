@@ -4,7 +4,7 @@ import { COMMAND_HELP, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, task
 import { dayKey, dayStart, daysBetween } from "@/lib/dates";
 import { formatProgressSummary } from "@/lib/gamification";
 import { formatPendingSyncSummary } from "@/lib/assistant/syncStatus";
-import { formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } from "@/lib/assistant/localTaskSearch";
+import { findOfflineTaskTitleCandidates, formatOfflineTaskDetails, formatTaskScheduleDetails, recommendNextOfflineTask, searchOfflineTasks } from "@/lib/assistant/localTaskSearch";
 import { describeLocalMutation } from "@/lib/assistant/mutationOutcome";
 import { getOfflineSnapshot, getSyncStatus, synchronizeNow } from "@/lib/offline/syncEngine";
 import { getOutbox } from "@/lib/offline/db";
@@ -12,8 +12,11 @@ import { completeTask, createAndUpdateTasks, createTask, createTasks, deleteTask
 
 export type DeleteProposal = { taskId: string; title: string; version: number; expiresAt: number };
 export type TaskChoice = { taskId: string; title: string; label: string; version: number };
+export type LocalReferences = { userId: string; expiresAt: number; results: Array<{ taskId: string; title: string; version: number }> };
 export type FollowUpOffer = { label: string; command: LocalCommand };
-type Reply = { text: string; deleteProposal?: DeleteProposal; taskId?: string; choices?: TaskChoice[]; command?: TaskCommand;
+type Reply = { text: string; deleteProposal?: DeleteProposal; taskId?: string; taskIds?: string[]; choices?: TaskChoice[]; command?: TaskCommand;
+  references?: LocalReferences;
+  needsOnlineResolution?: boolean;
   offer?: FollowUpOffer; reason?: string };
 type TaskRecord = Record<string, unknown> & { id: string; title: string; version: number; venue?: unknown; plannedStartTime?: unknown; plannedEndTime?: unknown };
 
@@ -37,7 +40,56 @@ function dueTime(value: unknown) {
 
 const reviewSync = "The change needs attention. Open the sync indicator to review it.";
 
-export async function runLocalTaskCommand(userId: string, command: LocalCommand, selectedId?: string, choice?: TaskChoice): Promise<Reply> {
+function syncFailureExplanation(code: string | null) {
+  switch (code) {
+    case "NETWORK": return "GitGud could not reach the server.";
+    case "AUTHENTICATION": return "Your sign-in may need to be refreshed.";
+    case "ACCESS_DENIED": return "The server denied this account’s sync request.";
+    case "TEMPORARY_SERVER": return "The server is temporarily unavailable.";
+    case "SERVER_REJECTED": return "The server rejected the sync request.";
+    case "INVALID_RESPONSE": return "The server returned invalid sync data.";
+    case "LOCAL_STORAGE": return "This device could not read or write its offline sync data.";
+    case "UNKNOWN": return "GitGud could not determine why sync failed.";
+    default: return null;
+  }
+}
+
+function referencesFor(userId: string, tasks: TaskRecord[]): LocalReferences {
+  return { userId, expiresAt: Date.now() + 5 * 60_000,
+    results: tasks.slice(0, 8).map(task => ({ taskId: task.id, title: task.title, version: task.version })) };
+}
+
+export function referencesFromTaskSearchResults(userId: string, toolResults: unknown[], now = Date.now()): LocalReferences | undefined {
+  type SearchResult = { rows: unknown[] } | { invalid: true };
+  const searches: SearchResult[] = toolResults.flatMap<SearchResult>(value => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const entry = value as Record<string, unknown>;
+    if (entry.tool !== "search_tasks" || entry.ok !== true || !entry.result || typeof entry.result !== "object" || Array.isArray(entry.result)) return [];
+    const rows = (entry.result as Record<string, unknown>).tasks;
+    return Array.isArray(rows) ? [{ rows }] : [{ invalid: true }];
+  });
+  if (!searches.length || searches.some(search => "invalid" in search)) return undefined;
+  const byId = new Map<string, LocalReferences["results"][number]>();
+  for (const search of searches) {
+    if (!("rows" in search)) continue;
+    for (const value of search.rows) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+      const row = value as Record<string, unknown>;
+      if (typeof row.id !== "string" || !row.id.trim() || typeof row.title !== "string" || !row.title.trim() ||
+        !Number.isSafeInteger(row.version) || Number(row.version) < 0) return undefined;
+      const task = { taskId: row.id, title: row.title, version: Number(row.version) };
+      const existing = byId.get(task.taskId);
+      if (existing && (existing.title !== task.title || existing.version !== task.version)) return undefined;
+      byId.set(task.taskId, task);
+    }
+  }
+  const results = [...byId.values()].slice(0, 8);
+  return results.length ? { userId, expiresAt: now + 5 * 60_000, results } : undefined;
+}
+
+export async function runLocalTaskCommand(userId: string, command: LocalCommand, selectedId?: string, choice?: TaskChoice,
+  references?: LocalReferences): Promise<Reply> {
+  if (command.kind === "clarifyInventory") return { text: command.prompt };
   if (command.kind === "greet") return { text: "Hey! Want to see what’s on your plate today?",
     offer: { label: "Show tasks for today", command: { kind: "list", list: "today" } } };
   if (command.kind === "thanks") return { text: "Anytime. I’m here if you want to tackle the next thing." };
@@ -56,6 +108,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   if (command.kind === "syncStatus") {
     const [status, outbox] = await Promise.all([getSyncStatus(userId), getOutbox(userId)]);
     const text = formatPendingSyncSummary(outbox, tasks);
+    const failure = syncFailureExplanation(status.lastFailureCode);
+    if (failure) return { text: `${outbox.length ? text : "There are no queued task changes."} ${failure} Tap the sync indicator to retry.` };
     return { text: outbox.length === 0 && status.state !== "synced" ?
       `There are no queued task changes. Sync status: ${status.state.replaceAll("_", " ")}.` : text };
   }
@@ -89,7 +143,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     const { task, reason: reasonCode } = recommendation;
     const reason = reasonCode === "overdue" ? "It’s overdue" : reasonCode === "scheduled-today" ? "It’s scheduled for today" :
       reasonCode === "upcoming" ? "It’s your next scheduled task" : "Your next task is in the backlog";
-    return { text: `I’d start with “${task.title}”. ${reason}.`, taskId: task.id,
+    return { text: `I’d start with “${task.title}”. ${reason}.`, taskId: task.id, references: referencesFor(userId, [task]),
       reason: `I considered its schedule, deadline and priority. “${task.title}” came out on top.` };
   }
   if (command.kind === "list") {
@@ -115,7 +169,8 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
       `${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][command.weekday]}${command.nextWeek ? " next week" : ""}` :
       command.list === "tomorrow" ? "tomorrow" : command.list === "today" ? "today" : null;
     if (!matches.length) return { text: dayLabel ? `You’re clear for ${dayLabel}. Want to check another day or your backlog?` : "You’re clear here. Want to check another day or your backlog?" };
-    const names = matches.slice(0, 8).map(task => {
+    const visibleMatches = matches.slice(0, 8);
+    const names = visibleMatches.map(task => {
       const progress = Number(task.frequency ?? 1) > 1 ? ` (${Number(task.completedFrequency ?? 0)}/${task.frequency})` : "";
       const details = formatTaskScheduleDetails(task);
       return `• ${task.title}${progress}${details ? ` · ${details}` : ""}`;
@@ -123,16 +178,19 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (matches.length > names.length) names.push(`Plus ${matches.length - names.length} more in Tasks.`);
     const intro = dayLabel ? `You have ${matches.length} open ${matches.length === 1 ? "task" : "tasks"} for ${dayLabel}.` :
       matches.length === 1 ? "There’s one open task." : `You have ${matches.length} open tasks.`;
-    return { text: [intro, ...names].join("\n"), ...(matches.length === 1 && { taskId: matches[0].id }) };
+    return { text: [intro, ...names].join("\n"), taskIds: visibleMatches.map(task => task.id), references: referencesFor(userId, visibleMatches),
+      ...(matches.length === 1 && { taskId: matches[0].id }) };
   }
   if (command.kind === "search") {
     const result = searchOfflineTasks(tasks, command.query, command.list, {
       status: command.status, tier: command.tier, category: command.category, sortBy: command.sortBy, referenceDate: now,
+      limit: command.titlesOnly ? 50 : undefined,
     });
     if (!result.total) return { text: command.query ?
       `I couldn't find an open task matching “${command.query}” in ${command.list === "all" ? "your tasks" : `your ${command.list}`}.` :
       `No tasks match those filters in ${command.list === "all" ? "your tasks" : `your ${command.list}`}.` };
     const rows = result.matches.map(task => {
+      if (command.titlesOnly) return `• ${task.title}`;
       const details = [task.type === "BACKLOG" ? "Backlog" : task.type === "WEEKLY" ? "Habit" : null,
         typeof task.tier === "string" ? `Tier ${task.tier}` : null,
         typeof task.venue === "string" && task.venue.trim() ? task.venue.trim() : null].filter(Boolean);
@@ -140,7 +198,9 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     });
     if (result.total > rows.length) rows.push(`Plus ${result.total - rows.length} more. Narrow your search to see fewer matches.`);
     const statusLabel = command.status === "completed" ? "completed" : command.status === "all" ? "total" : "open";
-    return { text: [`Found ${result.total} ${statusLabel} ${result.total === 1 ? "task" : "tasks"}${command.sortBy ? `, sorted by ${command.sortBy}` : ""}.`, ...rows].join("\n") };
+    return { text: [`Found ${result.total} ${statusLabel} ${result.total === 1 ? "task" : "tasks"}${command.sortBy ? `, sorted by ${command.sortBy}` : ""}.`, ...rows].join("\n"),
+      taskIds: result.matches.flatMap(task => typeof task.id === "string" ? [task.id] : []).slice(0, 20),
+      references: referencesFor(userId, result.matches) };
   }
   if (command.kind === "create") {
     const fields = command.list === "backlog" ? { type: "BACKLOG" } :
@@ -173,7 +233,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (command.actions.every(action => action.kind === "rename" || action.kind === "prioritize")) {
       const resolution = resolveLocalTaskMetadataUpdates(command.actions, tasks);
       if ("error" in resolution) {
-        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued. Use the exact title for each task.` };
+        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued.`, needsOnlineResolution: true };
         if (resolution.error === "conflicting") return { text: `I heard conflicting changes for “${resolution.target}”. Nothing was changed.` };
         return { text: "I couldn’t safely interpret every change, so nothing was queued." };
       }
@@ -190,7 +250,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
       const resolution = resolveLocalTaskMetadataUpdates(command.actions.filter((action): action is Extract<LocalCommand, { kind: "rename" | "prioritize" }> =>
         action.kind === "rename" || action.kind === "prioritize"), tasks);
       if ("error" in resolution) {
-        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued. Use the exact title for each task.` };
+        if (resolution.error === "missing_or_ambiguous") return { text: `I couldn’t uniquely match “${resolution.target}”. No changes were queued.`, needsOnlineResolution: true };
         if (resolution.error === "conflicting") return { text: `I heard conflicting changes for “${resolution.target}”. Nothing was changed.` };
         return { text: "I couldn’t safely interpret every change, so nothing was queued." };
       }
@@ -208,15 +268,38 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   }
   if (!("target" in command)) return { text: COMMAND_HELP };
   const target = normalized(command.target);
-  const useSelection = taskReference(target) === "current";
+  const reference = taskReference(target);
+  const useSelection = reference === "current" || reference === "previous" || typeof reference === "number";
+  let referencedTaskId: string | undefined;
+  if (reference !== null && !choice) {
+    if (references && (references.userId !== userId || Date.now() >= references.expiresAt)) {
+      return { text: "That task reference expired. Ask me to list the tasks again before changing anything." };
+    }
+    if (reference === "previous" && references?.results.length !== 1) {
+      return { text: "Which previous task do you mean? Ask me to list the tasks again, then choose one." };
+    }
+    const referenced = typeof reference === "number" ? references?.results[reference] :
+      (reference === "current" || reference === "previous") && references?.results.length === 1 ? references.results[0] : undefined;
+    if (referenced) {
+      const current = tasks.find(task => task.id === referenced.taskId);
+      if (!current) return { text: "That task isn’t in the current offline cache. I’ll check the latest server task before changing anything.",
+        needsOnlineResolution: true };
+      if (current.version !== referenced.version || current.title !== referenced.title) {
+        return { text: "That task changed since it was last checked. I’ll verify the latest version before changing anything.",
+          needsOnlineResolution: true };
+      }
+      referencedTaskId = current.id;
+    } else if (typeof reference === "number" || reference === "previous" || !selectedId) {
+      return { text: "Which task do you mean? Ask me to list the tasks again, then choose one." };
+    }
+  }
   const progressCommand = command.kind === "complete" || command.kind === "undo";
   const eligible = progressCommand ? activeTasks : tasks;
   const matches = choice ? tasks.filter(task => task.id === choice.taskId && task.version === choice.version) :
-    useSelection ? tasks.filter(task => task.id === selectedId) : eligible.filter(task => normalized(task.title) === target);
+    useSelection ? tasks.filter(task => task.id === (referencedTaskId ?? selectedId)) : eligible.filter(task => normalized(task.title) === target);
   if (choice && matches.length === 0) return { text: "That task changed while we were talking. Ask me again and I’ll check the latest version." };
   if (!useSelection && !choice && matches.length !== 1) {
-    const candidates = matches.length ? matches : target.length >= 3 ?
-      eligible.filter(task => normalized(task.title).includes(target)) : rankOfflineTaskTitleCandidates(eligible, target);
+    const candidates = matches.length ? matches : findOfflineTaskTitleCandidates(eligible, target);
     if (candidates.length > 5) return { text: "I found several possible matches. Tell me a few more words from the task’s title." };
     if (candidates.length) return {
       text: candidates.length === 1 ? `Did you mean “${candidates[0].title}”?` : "Which task did you mean? Pick one below or say its number.",
@@ -229,13 +312,14 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
   }
   if (!matches.length) {
     return { text: useSelection ? "Open the intended task and tap Ask assistant first." :
-      "I couldn't find that exact task title. Say “show tasks” for names, or open a task and tap Ask assistant." };
+      "I couldn't find that task in the current offline list.",
+      needsOnlineResolution: !useSelection };
   }
   let task = matches[0];
   if (progressCommand && task.type === "WEEKLY") {
     task = tasks.find(row => row.templateId === task.id && dateKey(row.scheduledDate) === today) ?? task;
   }
-  if (command.kind === "details") return { text: formatOfflineTaskDetails(task), taskId: task.id };
+  if (command.kind === "details") return { text: formatOfflineTaskDetails(task), taskId: task.id, references: referencesFor(userId, [task]) };
   if (command.kind === "delete") {
     return { text: `Delete “${task.title}”? Completed progress and its rewards may be removed.`, deleteProposal: {
       taskId: task.id, title: task.title, version: task.version, expiresAt: Date.now() + 5 * 60_000,
@@ -246,7 +330,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (task.isCompleted === true) return { text: "This task is already complete." };
     if (task.plannedStartTime || task.plannedEndTime) return { text: "This task has a timed slot. Use the scheduler to move it." };
     const result = await updateTask({ taskId: task.id, expectedVersion: task.version, type: "DAILY",
-      scheduledDate: (command.day === "tomorrow" ? tomorrow : dayStart(now)).toISOString() });
+      scheduledDate: command.day === "tomorrow" ? tomorrow : dayStart(now) });
     return { text: describeLocalMutation(result, `Moved “${task.title}” to ${command.day}.`, reviewSync), taskId: task.id };
   }
   if (command.kind === "repeat") {
@@ -303,6 +387,19 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     window.confirm(`Did you spend at least ${task.allocatedDuration} minutes on “${task.title}”?`);
   const result = await completeTask({ taskId: task.id, durationMet, expectedVersion: task.version });
   return { text: describeLocalMutation(result, `Logged one completion for “${task.title}”.`, reviewSync), taskId: task.id };
+}
+
+/** Answer a referential title query only from IDs returned in the prior task result. */
+export async function runLocalTaskTitleFollowUp(userId: string, taskIds: string[]): Promise<Reply> {
+  const snapshot = await getOfflineSnapshot(userId);
+  if (getActiveOfflineUserId() !== userId || snapshot.userProfile?.id !== userId) {
+    return { text: "Open your synced GitGud account to check those tasks." };
+  }
+  const requestedIds = new Set(taskIds.filter(id => typeof id === "string").slice(0, 20));
+  const tasks = snapshot.tasks.filter(isTask).filter(task => requestedIds.has(task.id));
+  if (!tasks.length) return { text: "Those tasks aren’t in the current task list. Sync your tasks and ask again." };
+  return { text: `Their titles are:\n${tasks.map(task => `• ${task.title}`).join("\n")}`, taskIds: tasks.map(task => task.id),
+    references: referencesFor(userId, tasks) };
 }
 
 export async function approveLocalDelete(userId: string, proposal: DeleteProposal): Promise<string> {

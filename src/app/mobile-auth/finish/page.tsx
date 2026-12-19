@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { SESSION_COOKIE_NAME } from "@/lib/auth-session";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { issueMobileCode, mobileSecretPattern } from "@/lib/mobile-auth";
@@ -8,7 +10,7 @@ export default async function FinishMobileAuth({ searchParams }: { searchParams:
   const { challenge } = await searchParams;
   const session = await getServerSession(authOptions);
   const code = session?.user?.id && typeof challenge === "string" && mobileSecretPattern.test(challenge)
-    ? await issueMobileCode(session.user.id, challenge) : null;
+    ? await issueMobileCode(session.user.id, challenge, (await cookies()).get(SESSION_COOKIE_NAME)?.value) : null;
   return <main className="mx-auto max-w-sm p-6">
     <h1 className="text-2xl font-bold">Return to GitGud</h1>
     {code ? <>

@@ -182,7 +182,7 @@ export type SyncMutationGroupByOutputType = {
   _max: SyncMutationMaxAggregateOutputType | null
 }
 
-type GetSyncMutationGroupByPayload<T extends SyncMutationGroupByArgs> = Prisma.PrismaPromise<
+export type GetSyncMutationGroupByPayload<T extends SyncMutationGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<SyncMutationGroupByOutputType, T['by']> &
       {
@@ -1262,6 +1262,11 @@ export type SyncMutationFindManyArgs<ExtArgs extends runtime.Types.Extensions.In
    * Skip the first `n` SyncMutations.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of SyncMutations.
+   */
   distinct?: Prisma.SyncMutationScalarFieldEnum | Prisma.SyncMutationScalarFieldEnum[]
 }
 

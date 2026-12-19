@@ -6,8 +6,8 @@ import type { FamRole, FamActivityType, Prisma } from "../../prisma/generated/cl
 export { FAM_FREE_LIMIT, FAM_CREATION_COST, DEFAULT_INVITE_EXPIRY_DAYS } from "./fam-constants";
 
 /** Fetch a user's membership row for a Fam, or null if they aren't a member. */
-export async function getMembership(userId: string, famId: string) {
-  return prisma.famMembership.findUnique({
+export async function getMembership(userId: string, famId: string, client: Pick<Prisma.TransactionClient, "famMembership"> = prisma) {
+  return client.famMembership.findUnique({
     where: { userId_famId: { userId, famId } },
   });
 }
@@ -19,12 +19,13 @@ export async function getMembership(userId: string, famId: string) {
 export async function requireRole(
   userId: string,
   famId: string,
-  allowed: FamRole[]
+  allowed: FamRole[],
+  client: Pick<Prisma.TransactionClient, "famMembership"> = prisma
 ): Promise<
   | { membership: NonNullable<Awaited<ReturnType<typeof getMembership>>>; error?: undefined }
   | { membership?: undefined; error: NextResponse }
 > {
-  const membership = await getMembership(userId, famId);
+  const membership = await getMembership(userId, famId, client);
   if (!membership) {
     return { error: NextResponse.json({ error: "Not a member of this Fam" }, { status: 403 }) };
   }

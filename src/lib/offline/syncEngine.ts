@@ -20,6 +20,9 @@ export type SyncState =
   | "conflict"
   | "error";
 
+export type SyncFailureCode = "NETWORK" | "AUTHENTICATION" | "ACCESS_DENIED" | "TEMPORARY_SERVER" |
+  "SERVER_REJECTED" | "INVALID_RESPONSE" | "LOCAL_STORAGE" | "UNKNOWN";
+
 export interface SyncStatusSnapshot {
   state: SyncState;
   pendingCount: number;
@@ -28,11 +31,31 @@ export interface SyncStatusSnapshot {
   delayedWarning: boolean;
   conflicts: OutboxMutation[];
   lastError: string | null;
+  lastAttemptAt: number | null;
+  lastFailureCode: SyncFailureCode | null;
   applied?: Record<string, unknown>;
 }
 
 const DEFAULT_WARNING_MINUTES = 10;
 const inFlightSyncs = new Map<string, Promise<SyncStatusSnapshot>>();
+const syncRequestedAgain = new Set<string>();
+const SYNC_FAILURE_CODES = new Set<SyncFailureCode>([
+  "NETWORK", "AUTHENTICATION", "ACCESS_DENIED", "TEMPORARY_SERVER", "SERVER_REJECTED",
+  "INVALID_RESPONSE", "LOCAL_STORAGE", "UNKNOWN",
+]);
+
+function classifySyncFailure(error: unknown): SyncFailureCode {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const status = message.match(/HTTP\s+(\d{3})/i)?.[1];
+  if (status === "401") return "AUTHENTICATION";
+  if (status === "403") return "ACCESS_DENIED";
+  if (status === "408" || status === "429" || (status && Number(status) >= 500)) return "TEMPORARY_SERVER";
+  if (status && Number(status) >= 400) return "SERVER_REJECTED";
+  if (/failed to fetch|networkerror|network request failed|load failed|connection (?:refused|reset)|timed? ?out/i.test(message)) return "NETWORK";
+  if (/indexeddb|local transaction|quota|transaction aborted/i.test(message)) return "LOCAL_STORAGE";
+  if (/invalid|malformed|cursor|acknowledg|missing authoritative/i.test(message)) return "INVALID_RESPONSE";
+  return "UNKNOWN";
+}
 
 export function getOfflineWarningMs(): number {
   const mins = Number(process.env.NEXT_PUBLIC_OFFLINE_WARNING_MINUTES ?? DEFAULT_WARNING_MINUTES);
@@ -56,12 +79,23 @@ export function projectTasks(
   confirmed: Record<string, unknown>[], pending: OutboxMutation[], userId: string
 ) {
   const tasks = new Map(confirmed.map(task => [task.id, task]));
-  for (const { operation, entityId, payload, createdAt, rejected } of pending) {
+  const blockedEntities = new Set<string>();
+  for (const { operation, entityId, payload, createdAt, rejected, conflictServerTask } of pending) {
     if (!entityId) continue;
+    const instanceId = typeof payload.instanceId === "string" ? payload.instanceId : undefined;
+    // Once the server rejects or conflicts an operation, later operations for
+    // that entity are not eligible for sync until the user resolves it. Keep
+    // that same boundary in effective state so reads cannot report an
+    // uncommitted proposal as if it were authoritative.
+    if (rejected || conflictServerTask) {
+      blockedEntities.add(entityId);
+      if (instanceId) blockedEntities.add(instanceId);
+      continue;
+    }
+    if (blockedEntities.has(entityId) || (instanceId && blockedEntities.has(instanceId))) continue;
     const task = tasks.get(entityId);
     if (operation === "DELETE_TASK") tasks.delete(entityId);
     else if (operation === "SKIP_HABIT_OCCURRENCE" || operation === "RESTORE_HABIT_OCCURRENCE") {
-      const instanceId = typeof payload.instanceId === "string" ? payload.instanceId : null;
       const template = tasks.get(entityId);
       if (instanceId && template) {
         const current = tasks.get(instanceId);
@@ -270,13 +304,17 @@ export function getOfflineSnapshot(userId: string) {
 }
 
 export async function getSyncStatus(userId: string): Promise<SyncStatusSnapshot> {
-  const [outbox, lastSyncAt, offlineSince] = await Promise.all([
+  const [outbox, lastSyncAt, offlineSince, lastAttemptAt, storedFailureCode] = await Promise.all([
     getOutbox(userId),
     getMeta<string>(userId, "lastSyncAt"),
     getMeta<number>(userId, "offlineSince"),
+    getMeta<number>(userId, "lastSyncAttemptAt"),
+    getMeta<string>(userId, "lastSyncFailureCode"),
   ]);
 
   const conflicts = outbox.filter((m) => !!m.conflictServerTask || m.rejected);
+  const lastFailureCode = SYNC_FAILURE_CODES.has(storedFailureCode as SyncFailureCode)
+    ? storedFailureCode as SyncFailureCode : null;
   const online = typeof navigator === "undefined" ? true : navigator.onLine !== false;
   const delayedWarning =
     !online && offlineSince !== null && Date.now() - offlineSince >= getOfflineWarningMs();
@@ -286,6 +324,7 @@ export async function getSyncStatus(userId: string): Promise<SyncStatusSnapshot>
   else if (delayedWarning) state = "delayed_warning";
   else if (!online) state = "offline";
   else if (outbox.length > 0) state = "pending";
+  else if (lastFailureCode) state = "error";
 
   return {
     state,
@@ -295,6 +334,8 @@ export async function getSyncStatus(userId: string): Promise<SyncStatusSnapshot>
     delayedWarning,
     conflicts,
     lastError: outbox.find((m) => m.lastError)?.lastError ?? null,
+    lastAttemptAt: Number.isFinite(lastAttemptAt) ? lastAttemptAt : null,
+    lastFailureCode,
   };
 }
 
@@ -443,14 +484,18 @@ async function pushNextBatch(userId: string, applied: Record<string, unknown>) {
   return true;
 }
 
-export function synchronizeNow(userId: string): Promise<SyncStatusSnapshot> {
+export function synchronizeNow(userId: string, requestFreshAfterCurrent = false): Promise<SyncStatusSnapshot> {
   const existing = inFlightSyncs.get(userId);
-  if (existing) return existing;
+  if (existing) {
+    if (requestFreshAfterCurrent) syncRequestedAgain.add(userId);
+    return existing;
+  }
 
-  const synchronize = async () => {
+  const synchronizePass = async () => {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         return getSyncStatus(userId);
       }
+      await setMeta(userId, "lastSyncAttemptAt", Date.now()).catch(() => undefined);
 
       const applied: Record<string, unknown> = Object.create(null);
       while (await pushNextBatch(userId, applied)) {
@@ -459,10 +504,15 @@ export function synchronizeNow(userId: string): Promise<SyncStatusSnapshot> {
 
       // Paginated incremental delta pull + tombstones
       let cursor = (await getMeta<string>(userId, "taskChangeCursor")) ?? "0";
+      let sharedCursor = (await getMeta<string>(userId, "sharedChangeCursor")) ?? "0";
+      let sharedBootstrapped = (await getMeta<boolean>(userId, "sharedChangeBootstrapped")) === true;
+      let sharedStateChanged = false;
+      const changedSharedKinds = new Set<string>();
       let latestServerTime: string | null = null;
 
       for (;;) {
-        const params = new URLSearchParams({ after: cursor });
+        const params = new URLSearchParams({ after: cursor, sharedAfter: sharedCursor,
+          sharedBootstrap: sharedBootstrapped ? "0" : "1" });
         const pullRes = await fetch(`/api/sync/pull?${params.toString()}`, { headers: { "X-GitGud-Account": userId } });
         if (pullRes.status === 409 && cursor !== "0" && (await pullRes.json()).code === "CURSOR_RESET") {
           await localTransaction(userId, ["tasks", "meta"], "readwrite", tx => {
@@ -483,8 +533,21 @@ export function synchronizeNow(userId: string): Promise<SyncStatusSnapshot> {
           dayLogs?: Array<Record<string, unknown>>;
           user?: Record<string, unknown>;
           famMemberships?: Array<Record<string, unknown>>;
+          sharedCursor?: string;
+          sharedChanged?: boolean;
+          sharedKinds?: string[];
+          sharedSnapshotIncluded?: boolean;
         };
+        if (pullJson.sharedCursor !== undefined && !/^(0|[1-9]\d{0,18})$/.test(pullJson.sharedCursor)) {
+          throw new Error("Invalid shared cursor");
+        }
         latestServerTime = pullJson.serverTime;
+        sharedStateChanged ||= pullJson.sharedChanged === true || pullJson.sharedSnapshotIncluded === true;
+        if (pullJson.sharedChanged === true) {
+          if (Array.isArray(pullJson.sharedKinds) && pullJson.sharedKinds.every(kind => typeof kind === "string")) {
+            for (const kind of pullJson.sharedKinds) changedSharedKinds.add(kind);
+          } else changedSharedKinds.add("*");
+        }
         if (pullJson.hasMore && (!pullJson.nextCursor || pullJson.nextCursor === cursor)) {
           throw new Error("Invalid page cursor");
         }
@@ -503,9 +566,13 @@ export function synchronizeNow(userId: string): Promise<SyncStatusSnapshot> {
           if (pullJson.user) meta.put({ key: "userProfile", value: pullJson.user });
           if (pullJson.famMemberships) meta.put({ key: "famMemberships", value: pullJson.famMemberships });
           if (pullJson.nextCursor) meta.put({ key: "taskChangeCursor", value: pullJson.nextCursor });
+          if (pullJson.sharedCursor !== undefined) meta.put({ key: "sharedChangeCursor", value: pullJson.sharedCursor });
+          if (pullJson.sharedSnapshotIncluded) meta.put({ key: "sharedChangeBootstrapped", value: true });
           return () => undefined;
         });
         cursor = pullJson.nextCursor ?? cursor;
+        sharedCursor = pullJson.sharedCursor ?? sharedCursor;
+        sharedBootstrapped ||= pullJson.sharedSnapshotIncluded === true;
         if (!pullJson.hasMore) break;
       }
 
@@ -513,16 +580,39 @@ export function synchronizeNow(userId: string): Promise<SyncStatusSnapshot> {
         await setMeta(userId, "lastSyncAt", latestServerTime);
         await setMeta(userId, "offlineSince", null);
       }
+      await setMeta(userId, "lastSyncFailureCode", null).catch(() => undefined);
 
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("gitgud:sync-updated"));
+        if (sharedStateChanged) window.dispatchEvent(new CustomEvent("gitgud:shared-state-invalidated", {
+          detail: { kinds: [...changedSharedKinds] },
+        }));
       }
       return { ...(await getSyncStatus(userId)), applied };
+  };
+  const synchronize = async () => {
+    let result: SyncStatusSnapshot;
+    do {
+      syncRequestedAgain.delete(userId);
+      result = await synchronizePass();
+    } while (syncRequestedAgain.delete(userId) && !(typeof navigator !== "undefined" && navigator.onLine === false));
+    return result;
   };
   const locked = typeof navigator !== "undefined" && navigator.locks
     ? navigator.locks.request("gitgud-sync-" + userId, synchronize)
     : synchronize();
-  const run = Promise.resolve(locked).then(result => result).finally(() => inFlightSyncs.delete(userId));
+  const run = Promise.resolve(locked).then(result => result, async error => {
+    // Keep diagnostics useful after reload while storing no URL, exception text,
+    // task content, account identity, or credentials in IndexedDB.
+    await Promise.all([
+      setMeta(userId, "lastSyncAttemptAt", Date.now()),
+      setMeta(userId, "lastSyncFailureCode", classifySyncFailure(error)),
+    ]).catch(() => undefined);
+    throw error;
+  }).finally(() => {
+    syncRequestedAgain.delete(userId);
+    inFlightSyncs.delete(userId);
+  });
 
   inFlightSyncs.set(userId, run);
   return run;
