@@ -161,7 +161,7 @@ export type AssistantWorkflowEventGroupByOutputType = {
   _max: AssistantWorkflowEventMaxAggregateOutputType | null
 }
 
-type GetAssistantWorkflowEventGroupByPayload<T extends AssistantWorkflowEventGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantWorkflowEventGroupByPayload<T extends AssistantWorkflowEventGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantWorkflowEventGroupByOutputType, T['by']> &
       {
@@ -1151,6 +1151,11 @@ export type AssistantWorkflowEventFindManyArgs<ExtArgs extends runtime.Types.Ext
    * Skip the first `n` AssistantWorkflowEvents.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantWorkflowEvents.
+   */
   distinct?: Prisma.AssistantWorkflowEventScalarFieldEnum | Prisma.AssistantWorkflowEventScalarFieldEnum[]
 }
 

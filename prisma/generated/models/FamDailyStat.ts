@@ -196,7 +196,7 @@ export type FamDailyStatGroupByOutputType = {
   _max: FamDailyStatMaxAggregateOutputType | null
 }
 
-type GetFamDailyStatGroupByPayload<T extends FamDailyStatGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamDailyStatGroupByPayload<T extends FamDailyStatGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamDailyStatGroupByOutputType, T['by']> &
       {
@@ -1178,6 +1178,11 @@ export type FamDailyStatFindManyArgs<ExtArgs extends runtime.Types.Extensions.In
    * Skip the first `n` FamDailyStats.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamDailyStats.
+   */
   distinct?: Prisma.FamDailyStatScalarFieldEnum | Prisma.FamDailyStatScalarFieldEnum[]
 }
 

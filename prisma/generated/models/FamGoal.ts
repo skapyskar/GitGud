@@ -231,7 +231,7 @@ export type FamGoalGroupByOutputType = {
   _max: FamGoalMaxAggregateOutputType | null
 }
 
-type GetFamGoalGroupByPayload<T extends FamGoalGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamGoalGroupByPayload<T extends FamGoalGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamGoalGroupByOutputType, T['by']> &
       {
@@ -1638,6 +1638,11 @@ export type FamGoalFindManyArgs<ExtArgs extends runtime.Types.Extensions.Interna
    * Skip the first `n` FamGoals.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamGoals.
+   */
   distinct?: Prisma.FamGoalScalarFieldEnum | Prisma.FamGoalScalarFieldEnum[]
 }
 

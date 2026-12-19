@@ -247,7 +247,7 @@ export type DayLogGroupByOutputType = {
   _max: DayLogMaxAggregateOutputType | null
 }
 
-type GetDayLogGroupByPayload<T extends DayLogGroupByArgs> = Prisma.PrismaPromise<
+export type GetDayLogGroupByPayload<T extends DayLogGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<DayLogGroupByOutputType, T['by']> &
       {
@@ -1377,6 +1377,11 @@ export type DayLogFindManyArgs<ExtArgs extends runtime.Types.Extensions.Internal
    * Skip the first `n` DayLogs.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of DayLogs.
+   */
   distinct?: Prisma.DayLogScalarFieldEnum | Prisma.DayLogScalarFieldEnum[]
 }
 

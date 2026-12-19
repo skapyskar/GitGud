@@ -158,7 +158,7 @@ export type FamMembershipGroupByOutputType = {
   _max: FamMembershipMaxAggregateOutputType | null
 }
 
-type GetFamMembershipGroupByPayload<T extends FamMembershipGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamMembershipGroupByPayload<T extends FamMembershipGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamMembershipGroupByOutputType, T['by']> &
       {
@@ -1252,6 +1252,11 @@ export type FamMembershipFindManyArgs<ExtArgs extends runtime.Types.Extensions.I
    * Skip the first `n` FamMemberships.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamMemberships.
+   */
   distinct?: Prisma.FamMembershipScalarFieldEnum | Prisma.FamMembershipScalarFieldEnum[]
 }
 

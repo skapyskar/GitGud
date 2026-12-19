@@ -171,7 +171,7 @@ export type SyncChangeClockGroupByOutputType = {
   _max: SyncChangeClockMaxAggregateOutputType | null
 }
 
-type GetSyncChangeClockGroupByPayload<T extends SyncChangeClockGroupByArgs> = Prisma.PrismaPromise<
+export type GetSyncChangeClockGroupByPayload<T extends SyncChangeClockGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<SyncChangeClockGroupByOutputType, T['by']> &
       {
@@ -1020,6 +1020,11 @@ export type SyncChangeClockFindManyArgs<ExtArgs extends runtime.Types.Extensions
    * Skip the first `n` SyncChangeClocks.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of SyncChangeClocks.
+   */
   distinct?: Prisma.SyncChangeClockScalarFieldEnum | Prisma.SyncChangeClockScalarFieldEnum[]
 }
 

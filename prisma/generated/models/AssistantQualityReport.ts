@@ -147,7 +147,7 @@ export type AssistantQualityReportGroupByOutputType = {
   _max: AssistantQualityReportMaxAggregateOutputType | null
 }
 
-type GetAssistantQualityReportGroupByPayload<T extends AssistantQualityReportGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantQualityReportGroupByPayload<T extends AssistantQualityReportGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantQualityReportGroupByOutputType, T['by']> &
       {
@@ -1034,6 +1034,11 @@ export type AssistantQualityReportFindManyArgs<ExtArgs extends runtime.Types.Ext
    * Skip the first `n` AssistantQualityReports.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantQualityReports.
+   */
   distinct?: Prisma.AssistantQualityReportScalarFieldEnum | Prisma.AssistantQualityReportScalarFieldEnum[]
 }
 

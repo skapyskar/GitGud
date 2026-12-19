@@ -192,7 +192,7 @@ export type InventoryItemGroupByOutputType = {
   _max: InventoryItemMaxAggregateOutputType | null
 }
 
-type GetInventoryItemGroupByPayload<T extends InventoryItemGroupByArgs> = Prisma.PrismaPromise<
+export type GetInventoryItemGroupByPayload<T extends InventoryItemGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<InventoryItemGroupByOutputType, T['by']> &
       {
@@ -1166,6 +1166,11 @@ export type InventoryItemFindManyArgs<ExtArgs extends runtime.Types.Extensions.I
    * Skip the first `n` InventoryItems.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of InventoryItems.
+   */
   distinct?: Prisma.InventoryItemScalarFieldEnum | Prisma.InventoryItemScalarFieldEnum[]
 }
 

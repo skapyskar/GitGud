@@ -227,7 +227,7 @@ export type AssistantMemoryGroupByOutputType = {
   _max: AssistantMemoryMaxAggregateOutputType | null
 }
 
-type GetAssistantMemoryGroupByPayload<T extends AssistantMemoryGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantMemoryGroupByPayload<T extends AssistantMemoryGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantMemoryGroupByOutputType, T['by']> &
       {
@@ -1341,6 +1341,11 @@ export type AssistantMemoryFindManyArgs<ExtArgs extends runtime.Types.Extensions
    * Skip the first `n` AssistantMemories.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantMemories.
+   */
   distinct?: Prisma.AssistantMemoryScalarFieldEnum | Prisma.AssistantMemoryScalarFieldEnum[]
 }
 
