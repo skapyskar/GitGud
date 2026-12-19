@@ -53,6 +53,8 @@ export const AnyNull = runtime.AnyNull
 export const ModelName = {
   TaskChangeClock: 'TaskChangeClock',
   TaskChange: 'TaskChange',
+  SyncChangeClock: 'SyncChangeClock',
+  SyncChange: 'SyncChange',
   User: 'User',
   TaskReward: 'TaskReward',
   Task: 'Task',
@@ -87,7 +89,9 @@ export const ModelName = {
   AssistantMemory: 'AssistantMemory',
   Reminder: 'Reminder',
   ReminderDelivery: 'ReminderDelivery',
-  TaskTombstone: 'TaskTombstone'
+  TaskTombstone: 'TaskTombstone',
+  AssistantQualityReport: 'AssistantQualityReport',
+  AuthAttemptLimit: 'AuthAttemptLimit'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -96,12 +100,12 @@ export type ModelName = (typeof ModelName)[keyof typeof ModelName]
  * Enums
  */
 
-export const TransactionIsolationLevel = {
+export const TransactionIsolationLevel = runtime.makeStrictEnum({
   ReadUncommitted: 'ReadUncommitted',
   ReadCommitted: 'ReadCommitted',
   RepeatableRead: 'RepeatableRead',
   Serializable: 'Serializable'
-} as const
+} as const)
 
 export type TransactionIsolationLevel = (typeof TransactionIsolationLevel)[keyof typeof TransactionIsolationLevel]
 
@@ -121,6 +125,27 @@ export const TaskChangeScalarFieldEnum = {
 } as const
 
 export type TaskChangeScalarFieldEnum = (typeof TaskChangeScalarFieldEnum)[keyof typeof TaskChangeScalarFieldEnum]
+
+
+export const SyncChangeClockScalarFieldEnum = {
+  userId: 'userId',
+  revision: 'revision'
+} as const
+
+export type SyncChangeClockScalarFieldEnum = (typeof SyncChangeClockScalarFieldEnum)[keyof typeof SyncChangeClockScalarFieldEnum]
+
+
+export const SyncChangeScalarFieldEnum = {
+  userId: 'userId',
+  revision: 'revision',
+  entityType: 'entityType',
+  entityId: 'entityId',
+  operation: 'operation',
+  entityVersion: 'entityVersion',
+  createdAt: 'createdAt'
+} as const
+
+export type SyncChangeScalarFieldEnum = (typeof SyncChangeScalarFieldEnum)[keyof typeof SyncChangeScalarFieldEnum]
 
 
 export const UserScalarFieldEnum = {
@@ -567,7 +592,9 @@ export const AssistantSettingsScalarFieldEnum = {
   userId: 'userId',
   onlineEnabled: 'onlineEnabled',
   memoryEnabled: 'memoryEnabled',
+  memoryAutoVersion: 'memoryAutoVersion',
   sessionSyncEnabled: 'sessionSyncEnabled',
+  sessionSyncVersion: 'sessionSyncVersion',
   availabilityProfile: 'availabilityProfile',
   updatedAt: 'updatedAt'
 } as const
@@ -649,6 +676,25 @@ export const TaskTombstoneScalarFieldEnum = {
 export type TaskTombstoneScalarFieldEnum = (typeof TaskTombstoneScalarFieldEnum)[keyof typeof TaskTombstoneScalarFieldEnum]
 
 
+export const AssistantQualityReportScalarFieldEnum = {
+  userId: 'userId',
+  counts: 'counts',
+  submittedAt: 'submittedAt',
+  expiresAt: 'expiresAt'
+} as const
+
+export type AssistantQualityReportScalarFieldEnum = (typeof AssistantQualityReportScalarFieldEnum)[keyof typeof AssistantQualityReportScalarFieldEnum]
+
+
+export const AuthAttemptLimitScalarFieldEnum = {
+  key: 'key',
+  count: 'count',
+  expiresAt: 'expiresAt'
+} as const
+
+export type AuthAttemptLimitScalarFieldEnum = (typeof AuthAttemptLimitScalarFieldEnum)[keyof typeof AuthAttemptLimitScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -658,15 +704,15 @@ export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
 
 
 export const NullableJsonNullValueInput = {
-  DbNull: 'DbNull',
-  JsonNull: 'JsonNull'
+  DbNull: DbNull,
+  JsonNull: JsonNull
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
 export const JsonNullValueInput = {
-  JsonNull: 'JsonNull'
+  JsonNull: JsonNull
 } as const
 
 export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
@@ -689,9 +735,9 @@ export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
 
 
 export const JsonNullValueFilter = {
-  DbNull: 'DbNull',
-  JsonNull: 'JsonNull',
-  AnyNull: 'AnyNull'
+  DbNull: DbNull,
+  JsonNull: JsonNull,
+  AnyNull: AnyNull
 } as const
 
 export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]

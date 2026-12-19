@@ -16,7 +16,8 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: gitgud_test
         ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gitgud_test" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gitgud_test
       GITGUD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/gitgud_test
@@ -44,11 +45,20 @@ jobs:
           PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           docker exec --user postgres "$PG_TEST_CONTAINER" sh -ec '
-            openssl req -new -x509 -nodes -days 1 -subj /CN=localhost               -keyout "$PGDATA/server.key" -out "$PGDATA/server.crt" >/dev/null 2>&1
+            openssl req -new -x509 -nodes -days 1 -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"               -keyout "$PGDATA/server.key" -out "$PGDATA/server.crt" >/dev/null 2>&1
             chmod 600 "$PGDATA/server.key"
             psql -d gitgud_test -c "ALTER SYSTEM SET ssl = on"
             psql -d gitgud_test -c "SELECT pg_reload_conf()"
           '
+      - name: Trust disposable PostgreSQL certificate
+        env:
+          PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          {
+            echo 'DATABASE_CA_CERT<<GITGUD_CA_EOF'
+            docker exec --user postgres "$PG_TEST_CONTAINER" sh -ec 'cat "$PGDATA/server.crt"'
+            echo 'GITGUD_CA_EOF'
+          } >> "$GITHUB_ENV"
       - run: npx playwright-core install --with-deps chromium
       - name: Browser and PostgreSQL synchronization
         env:
@@ -63,6 +73,8 @@ jobs:
             fi
             sleep 1
           done
+          curl --silent --show-error --fail-with-body --max-time 30 "$GITGUD_TEST_ORIGIN/api/mobile/health"
+          echo
           CHROMIUM_PATH="$(node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')" node tests/browser-sync.integration.mjs
 
   android:

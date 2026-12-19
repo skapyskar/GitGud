@@ -8,12 +8,24 @@ import { assistantOperationFingerprint } from "./operationReceipt";
 import { transitionAssistantWorkflowTx } from "./workflow";
 
 type Change =
-  | { kind: "delete"; taskId: string; importVersion?: number }
+  | { kind: "delete"; taskId: string; importVersion?: number; timeZone?: string }
   | { kind: "undo_progress"; taskId: string; count: number }
   | { kind: "update"; taskId: string; input: UpdateTaskInput };
 type SavedChange = Change & { version: number; title: string };
 type Proposal = { changes: SavedChange[]; undoLogId?: string; schedule?: { timeZone: string; windows: TimeWindow[] } };
-type OperationIdentity = { operationId?: string; requestId?: string; workflowId?: string; toolName: string; arguments?: Record<string, unknown> };
+type OperationIdentity = { operationId?: string; requestId?: string; workflowId?: string; toolName: string;
+  arguments?: Record<string, unknown>; timeZone?: string };
+
+function timetableTimeZone(items: unknown): string | undefined {
+  if (!Array.isArray(items)) return undefined;
+  const zones = items.map(item => item && typeof item === "object" && !Array.isArray(item)
+    ? (item as Record<string, unknown>).timeZone : undefined);
+  if (zones.every(zone => zone === undefined)) return undefined;
+  if (zones.some(zone => typeof zone !== "string" || zone !== zones[0])) {
+    throw new TaskDomainError("The timetable approval contains inconsistent timezone details. Request a fresh preview.", 409);
+  }
+  return zones[0] as string;
+}
 
 async function rejectTimetableConflicts(tx: Prisma.TransactionClient, userId: string, tasks: Awaited<ReturnType<typeof timetableTasks>>) {
   const existing = await tx.task.findMany({ where: { userId, isCompleted: false,
@@ -166,8 +178,9 @@ export function approveChanges(userId: string, approvalId: string) {
     }
     if (row.toolName === "pending_timetable") {
       const tasks = timetableTasks(row.argsJson);
+      const timeZone = timetableTimeZone(row.argsJson);
       await rejectTimetableConflicts(tx, userId, tasks);
-      const created = await createTasksForUser(userId, tasks, tx);
+      const created = await createTasksForUser(userId, tasks, tx, timeZone);
       await tx.assistantActionLog.update({ where: { id: row.id }, data: { toolName: "approved_timetable",
         resultJson: { appliedCount: created.length },
         undoJson: { operation: "DELETE_TIMETABLE", tasks: created.map(({ id, version }) => ({ id, version })) } } });
@@ -217,7 +230,7 @@ export function approveChanges(userId: string, approvalId: string) {
     }
     const batchUndo: Array<{ taskId: string; expectedVersion: number; input: UpdateTaskInput }> = [];
     for (const c of current) {
-      if (c.kind === "delete") await deleteTaskForUser(userId, c.taskId, tx);
+      if (c.kind === "delete") await deleteTaskForUser(userId, c.taskId, tx, c.timeZone);
       else if (c.kind === "undo_progress") await uncompleteTaskForUser(userId, c.taskId, c.count, tx);
       else {
         const before = await tx.task.findFirst({ where: { userId, id: c.taskId }, select: {
@@ -226,8 +239,10 @@ export function approveChanges(userId: string, approvalId: string) {
           repeatDays: true, allocatedDuration: true, frequency: true,
         } });
         if (!before) throw new TaskDomainError("A task disappeared while applying the approved batch", 409);
-        const updated = await updateTaskForUser(userId, { ...c.input, taskId: c.taskId, expectedVersion: c.version }, tx);
-        batchUndo.push({ taskId: c.taskId, expectedVersion: updated.version, input: { taskId: c.taskId, ...before } });
+        const updated = await updateTaskForUser(userId, { ...c.input, taskId: c.taskId, expectedVersion: c.version,
+          timeZone: c.input.timeZone ?? proposal.schedule?.timeZone }, tx);
+        batchUndo.push({ taskId: c.taskId, expectedVersion: updated.version,
+          input: { taskId: c.taskId, ...before, timeZone: c.input.timeZone ?? proposal.schedule?.timeZone } });
       }
     }
     const undoJson = current.length > 0 && current.every(change => change.kind === "update")
@@ -263,6 +278,9 @@ export function invalidatePendingApproval(userId: string, approvalId: string) {
 
 export function proposeTimetable(userId: string, items: unknown, identity?: OperationIdentity) {
   const tasks = timetableTasks(items);
+  const savedItems = identity?.timeZone && Array.isArray(items)
+    ? items.map(item => ({ ...(item as Record<string, unknown>), timeZone: identity.timeZone }))
+    : items;
   return withTaskTransaction(userId, async tx => {
     const operationFingerprint = identity?.operationId && identity.arguments
       ? assistantOperationFingerprint(identity.toolName, identity.arguments) : undefined;
@@ -288,7 +306,7 @@ export function proposeTimetable(userId: string, items: unknown, identity?: Oper
     await rejectTimetableConflicts(tx, userId, tasks);
     const row = await tx.assistantActionLog.create({ data: {
       userId, requestId: identity?.requestId, workflowId: identity?.workflowId, operationId: identity?.operationId, operationFingerprint,
-      toolName: "pending_timetable", argsJson: JSON.parse(JSON.stringify(items)),
+      toolName: "pending_timetable", argsJson: JSON.parse(JSON.stringify(savedItems)),
     } });
     return { approvalId: row.id, requiresConfirmation: true,
       changes: tasks.map(({ title, type, tier, venue, plannedStartTime, plannedEndTime }) => ({

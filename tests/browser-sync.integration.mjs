@@ -8,7 +8,10 @@ import { Pool } from "pg";
 const url = new URL(process.env.GITGUD_TEST_ORIGIN);
 const database = new URL(process.env.GITGUD_TEST_DATABASE_URL);
 assert.ok(["127.0.0.1", "localhost"].includes(url.hostname));
-assert.ok(["127.0.0.1", "localhost"].includes(database.hostname) && database.pathname === "/gitgud_test");
+assert.ok(["127.0.0.1", "localhost"].includes(database.hostname) &&
+  ["/gitgud_test", "/gitgud_test_sync", "/gitgud_test_sync_final", "/gitgud_test_sync_kinds_final",
+    "/gitgud_test_sync_kinds_acceptance"].includes(database.pathname),
+  "Browser sync integration requires the explicitly named disposable local gitgud_test database");
 const pool = new Pool({ connectionString: database.href });
 const script = await build({ stdin: { contents: `
   import * as api from "./src/app/dashboard/components/taskApi";
@@ -20,8 +23,15 @@ const script = await build({ stdin: { contents: `
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium" });
 const web = await browser.newContext({ baseURL: url.origin });
 const phone = await browser.newContext({ baseURL: url.origin });
+const otherAccount = await browser.newContext({ baseURL: url.origin });
 const username = "qa" + randomUUID().replaceAll("-", "").slice(0, 12);
 const password = randomUUID() + "1aZ!";
+const pullSamples = [];
+async function samplePull(response, startedAt) {
+  const body = await response.body();
+  pullSamples.push({ durationMs: performance.now() - startedAt, bytes: body.byteLength });
+  return JSON.parse(body.toString("utf8"));
+}
 try {
   const readiness = await web.request.get("/api/mobile/health");
   assert.equal(readiness.status(), 200);
@@ -41,6 +51,71 @@ try {
   assert.equal(login.status(), 200);
   const { userId } = await login.json();
   const verifier = randomBytes(32).toString("base64url");
+  const headers = { "X-GitGud-Account": userId };
+  const beforeConsent = await (await web.request.get("/api/assistant/sessions", { headers })).json();
+  const sessionSync = await web.request.patch("/api/assistant/sessions", { headers, data: { enabled: true, consentVersion: beforeConsent.consentVersion } });
+  assert.equal(sessionSync.status(), 200);
+  const consent = await sessionSync.json();
+  assert.equal(consent.enabled, true);
+  assert.equal(consent.deletedRemoteChats, false);
+  const consentVersion = consent.consentVersion;
+  const savedSessionId = randomUUID();
+  const firstSessionTime = Date.now();
+  const firstSession = { id: savedSessionId, starred: false, updatedAt: new Date(firstSessionTime).toISOString(),
+    messages: [{ role: "user", text: "Remember my current plan" }] };
+  assert.equal((await web.request.put("/api/assistant/sessions", { headers, data: { sessions: [firstSession], baseRevisions: {}, consentVersion } })).status(), 200);
+  const phoneSession = await phone.request.get("/api/assistant/sessions", { headers });
+  assert.equal(phoneSession.status(), 200);
+  const phoneSnapshot = await phoneSession.json();
+  assert.equal(phoneSnapshot.sessions[0].messages[0].text, "Remember my current plan");
+  const phoneUpdatedSession = { ...firstSession, updatedAt: new Date(firstSessionTime + 1000).toISOString(),
+    messages: [...firstSession.messages, { role: "assistant", text: "I have it in this synced chat." }] };
+  assert.equal((await phone.request.put("/api/assistant/sessions", { headers, data: { sessions: [phoneUpdatedSession], baseRevisions: phoneSnapshot.revisions, consentVersion } })).status(), 200);
+  const webSession = await web.request.get("/api/assistant/sessions", { headers });
+  const webSnapshot = await webSession.json();
+  assert.equal(webSnapshot.sessions[0].messages.at(-1).text, "I have it in this synced chat.");
+  const sessionJournal = await pool.query('SELECT count(*)::int AS count FROM "SyncChange" WHERE "userId"=$1 AND "entityType"=\'AssistantSession\' AND "entityId"=$2',
+    [userId, savedSessionId]);
+  assert.ok(sessionJournal.rows[0].count >= 2, "cross-device assistant session writes must enter the shared journal");
+  const realtimeConfig = await web.request.get("/api/sync/realtime-token", { headers });
+  assert.equal(realtimeConfig.status(), 200);
+  assert.deepEqual(await realtimeConfig.json(), { enabled: false });
+  let startedAt = performance.now();
+  const firstSharedPull = await web.request.get("/api/sync/pull?after=0&sharedAfter=0&sharedBootstrap=1", { headers });
+  assert.equal(firstSharedPull.status(), 200);
+  const sharedState = await samplePull(firstSharedPull, startedAt);
+  assert.ok(BigInt(sharedState.sharedCursor) > 0n);
+  assert.equal(sharedState.sharedChanged, true);
+  assert.deepEqual(sharedState.sharedKinds, ["*"]);
+  assert.equal(sharedState.sharedSnapshotIncluded, true);
+  const settledPullUrl = `/api/sync/pull?after=0&sharedAfter=${sharedState.sharedCursor}`;
+  startedAt = performance.now();
+  const settledSharedPull = await web.request.get(settledPullUrl, { headers });
+  const settledSharedState = await samplePull(settledSharedPull, startedAt);
+  assert.equal(settledSharedState.sharedChanged, false);
+  assert.deepEqual(settledSharedState.sharedKinds, []);
+  assert.equal(settledSharedState.sharedSnapshotIncluded, false);
+  for (let sample = 0; sample < 20; sample++) {
+    startedAt = performance.now();
+    const response = await web.request.get(settledPullUrl, { headers });
+    assert.equal(response.status(), 200);
+    assert.equal((await samplePull(response, startedAt)).sharedSnapshotIncluded, false);
+  }
+  const secondSignup = await otherAccount.request.post("/api/auth/signup", { data: { username: username + "b", password } });
+  assert.equal(secondSignup.status(), 200);
+  const secondLogin = await otherAccount.request.post("/api/auth/credentials-login", { data: { username: username + "b", password } });
+  assert.equal(secondLogin.status(), 200);
+  const secondUserId = (await secondLogin.json()).userId;
+  assert.notEqual(secondUserId, userId);
+  const journalOwners = await pool.query('SELECT DISTINCT "userId" FROM "SyncChange" WHERE "userId" = ANY($1::text[])', [[userId, secondUserId]]);
+  assert.deepEqual(new Set(journalOwners.rows.map(row => row.userId)), new Set([userId, secondUserId]));
+  const secondHeaders = { "X-GitGud-Account": secondUserId };
+  const crossAccountRealtimeToken = await otherAccount.request.get("/api/sync/realtime-token", {
+    headers: { "X-GitGud-Account": userId },
+  });
+  assert.equal(crossAccountRealtimeToken.status(), 403, "a signed-in account cannot request another account's Realtime identity");
+  const otherSharedPull = await otherAccount.request.get("/api/sync/pull?after=0&sharedAfter=0", { headers: secondHeaders });
+  assert.equal((await otherSharedPull.json()).sharedChanged, true);
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const finish = await web.request.get(`/mobile-auth/finish?challenge=${challenge}`);
   assert.equal(finish.status(), 200);
@@ -49,16 +124,27 @@ try {
   assert.equal(exchange.status(), 200);
   assert.equal((await exchange.json()).userId, userId);
   assert.equal((await phone.request.post("/api/auth/mobile-exchange", { data: { code, verifier } })).status(), 401);
-  const headers = { "X-GitGud-Account": userId };
   const connectionPath = "/api/assistant/connection";
   assert.equal((await web.request.get(connectionPath)).status(), 403);
-  assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null });
+  assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null, enabled: false });
   assert.equal((await web.request.put(connectionPath, { headers, data: { model: "paid-model" } })).status(), 400);
   const create = await web.request.post("/api/tasks/create", { data: {
     title: "Release gate", type: "DAILY", tier: "A", frequency: 2, scheduledDate: new Date().toISOString(),
   } });
   assert.equal(create.status(), 200);
   const id = (await create.json()).task.id;
+  const taskAndProgressPull = await web.request.get(`/api/sync/pull?after=0&sharedAfter=${settledSharedState.sharedCursor}`, { headers });
+  assert.equal(taskAndProgressPull.status(), 200);
+  const taskAndProgressDelta = await taskAndProgressPull.json();
+  assert.ok(taskAndProgressDelta.sharedKinds.includes("Task"));
+  assert.ok(taskAndProgressDelta.sharedKinds.includes("DayLog"));
+  assert.equal(taskAndProgressDelta.sharedSnapshotIncluded, true);
+  assert.equal((await web.request.patch("/api/tasks/update", { data: { taskId: id, title: "Release gate" } })).status(), 200);
+  const taskOnlyPull = await web.request.get(`/api/sync/pull?after=0&sharedAfter=${taskAndProgressDelta.sharedCursor}`, { headers });
+  const taskOnlyDelta = await taskOnlyPull.json();
+  assert.ok(taskOnlyDelta.sharedKinds.includes("Task"));
+  assert.deepEqual(taskOnlyDelta.sharedKinds, ["Task"]);
+  assert.equal(taskOnlyDelta.sharedSnapshotIncluded, false);
   const dashboard = await web.newPage();
   await dashboard.goto("/dashboard");
   const webRow = dashboard.locator(`[data-task-id="${id}"]`).filter({ visible: true });
@@ -98,6 +184,15 @@ try {
   assert.equal(mutationIds.length, 2);
   assert.equal(mutationIds[0], mutationIds[1]);
   await phone.unroute("**/api/sync/push");
+  const completionPull = await web.request.get(`/api/sync/pull?after=0&sharedAfter=${taskOnlyDelta.sharedCursor}`, { headers });
+  const completionDelta = await completionPull.json();
+  assert.equal(completionPull.status(), 200);
+  assert.ok(completionDelta.sharedKinds.includes("TaskReward"));
+  const rewardRows = await pool.query('SELECT count(*)::int AS count FROM "TaskReward" WHERE "taskId"=$1', [id]);
+  assert.equal(rewardRows.rows[0].count, 1, "the completion should persist one authoritative reward row");
+  const rewardChanges = await pool.query('SELECT count(*)::int AS count FROM "SyncChange" WHERE "userId"=$1 AND "entityType"=\'TaskReward\' AND "entityId" IN (SELECT id::text FROM "TaskReward" WHERE "taskId"=$2)',
+    [userId, id]);
+  assert.equal(rewardChanges.rows[0].count, 1, "the reward row should produce a scoped sync journal entry");
   const authoritative = await (await web.request.get("/api/sync/pull", { headers })).json();
   assert.equal(authoritative.tasks[0].completedFrequency, 1);
   assert.equal(authoritative.user.xp, 30);
@@ -109,6 +204,7 @@ try {
   await dashboard.getByRole("button", { name: "Synced", exact: true }).click();
   await webRow.getByText("1/2", { exact: true }).waitFor();
   const xpToday = dashboard.getByText("XP TODAY", { exact: true }).locator("..");
+  await dashboard.locator(".field-dash-metrics").getByText("+30", { exact: true }).waitFor();
   assert.match(await xpToday.textContent(), /XP TODAY\+30$/);
   await dashboard.setViewportSize({ width: 360, height: 740 });
   const navigation = dashboard.getByRole("navigation", { name: "GitGud tabs" });
@@ -202,7 +298,7 @@ try {
   await assert.rejects(sync(), /401/);
   assert.equal((await snapshot()).tasks.find(t => t.id === first).title, "Retained after logout");
   const otherUsername = username + "b";
-  const signInOther = await phone.request.post("/api/auth/signup", { data: { username: otherUsername, password } });
+  const signInOther = await phone.request.post("/api/auth/credentials-login", { data: { username: otherUsername, password } });
   assert.equal(signInOther.status(), 200);
   await assert.rejects(sync(), /403/);
   const other = await (await phone.request.get("/api/sync/pull", {
@@ -234,6 +330,22 @@ try {
   assert.equal(habitSynced[0].completedFrequency, 2);
   assert.equal(habitSynced[0]._pendingLocal, undefined);
 
+  const fuzzyTaskResponse = await web.request.post("/api/tasks/create", { headers, data: {
+    title: "Software Engineering Lab", type: "DAILY", tier: "A", frequency: 1, scheduledDate: new Date().toISOString(),
+  } });
+  assert.equal(fuzzyTaskResponse.status(), 200);
+  const fuzzyTaskId = (await fuzzyTaskResponse.json()).task.id;
+  const ordinalToken = `ordinal${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+  const ordinalIds = [];
+  for (const suffix of ["alpha", "beta"]) {
+    const response = await web.request.post("/api/tasks/create", { headers, data: {
+      title: `${ordinalToken} ${suffix}`, type: "DAILY", tier: "B", frequency: 1, scheduledDate: new Date().toISOString(),
+    } });
+    assert.equal(response.status(), 200);
+    ordinalIds.push((await response.json()).task.id);
+  }
+  await sync();
+
   const assistant = await web.newPage();
   await assistant.setViewportSize({ width: 360, height: 740 });
   let onlineAIRequests = 0;
@@ -242,6 +354,16 @@ try {
     await assistant.goto("/dashboard");
     await assistant.getByRole("button", { name: "Synced", exact: true }).waitFor();
     await assistant.getByRole("navigation", { name: "GitGud tabs" }).getByRole("button", { name: "Assistant" }).click();
+    await assistant.getByLabel("Chat session").selectOption(savedSessionId);
+    await assistant.getByText("I have it in this synced chat.", { exact: true }).waitFor();
+    const remoteUiSession = { ...phoneUpdatedSession, updatedAt: new Date(Date.now() + 5000).toISOString(),
+      messages: [...phoneUpdatedSession.messages, { role: "assistant", text: "This arrived from another device." }] };
+    assert.equal((await phone.request.put("/api/assistant/sessions", { headers, data: { sessions: [remoteUiSession], baseRevisions: webSnapshot.revisions, consentVersion } })).status(), 200);
+    await assistant.evaluate(() => window.dispatchEvent(new CustomEvent("gitgud:shared-state-invalidated", {
+      detail: { kinds: ["AssistantSession"] },
+    })));
+    await assistant.getByText("This arrived from another device.", { exact: true }).waitFor();
+    await assistant.getByRole("button", { name: "New", exact: true }).click();
     await pool.query('INSERT INTO "AssistantConnection" ("userId", "model", "encryptedKey") VALUES ($1, $2, $3)',
       [userId, "openrouter/free", "disposable-encrypted-fixture"]);
     await assistant.getByRole("button", { name: "Account and appearance" }).click();
@@ -251,7 +373,7 @@ try {
     await assistant.getByRole("button", { name: "Save OpenRouter settings" }).click();
     await assistant.getByText("OpenRouter settings saved.", { exact: true }).waitFor();
     assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(),
-      { connected: true, model: "nvidia/nemotron-3.5-lightning:free" });
+      { connected: true, model: "nvidia/nemotron-3.5-lightning:free", enabled: false });
     const { rows: [savedConnection] } = await pool.query('SELECT "encryptedKey" FROM "AssistantConnection" WHERE "userId" = $1', [userId]);
     assert.equal(savedConnection.encryptedKey, "disposable-encrypted-fixture");
     await assistant.getByRole("button", { name: "Done", exact: true }).click();
@@ -260,16 +382,59 @@ try {
     assert.equal(await assistant.getByLabel("OpenRouter model ID").inputValue(), "nvidia/nemotron-3.5-lightning:free");
     await assistant.getByRole("button", { name: "Remove key" }).click();
     await assistant.getByText("OpenRouter key removed.", { exact: true }).waitFor();
-    assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null });
+    assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null, enabled: false });
     await assistant.getByRole("button", { name: "Done", exact: true }).click();
     await assistant.getByRole("button", { name: "Back", exact: true }).click();
     await web.setOffline(true);
+    await assistant.addScriptTag({ content: script.outputFiles[0].text });
+    await assistant.evaluate(uid => window.api.setActiveOfflineUserId(uid), userId);
     async function command(input, reply) {
       const field = assistant.getByRole("textbox", { name: "Assistant command" });
       await field.fill(input);
       await field.press("Enter");
-      await assistant.getByText(reply, { exact: true }).last().waitFor();
+      try { await assistant.getByText(reply, { exact: true }).last().waitFor(); }
+      catch (error) {
+        const visibleMessages = await assistant.locator(".field-assistant-messages").innerText().catch(() => "<message list unavailable>");
+        throw new Error(`Assistant did not show expected reply for ${JSON.stringify(input)}. Visible messages:\n${visibleMessages}`, { cause: error });
+      }
     }
+    await command("Mark my software engineering task done", "Did you mean “Software Engineering Lab”?");
+    const beforeTaskConfirmation = await assistant.evaluate(async ([uid, id]) => ({
+      task: (await window.sync.getOfflineSnapshot(uid)).tasks.find(row => row.id === id),
+      pending: (await window.db.getOutbox(uid)).filter(row => row.entityId === id),
+    }), [userId, fuzzyTaskId]);
+    assert.equal(beforeTaskConfirmation.task?.completedFrequency, 0);
+    assert.deepEqual(beforeTaskConfirmation.pending, []);
+    await command("Yes", "Logged one completion for “Software Engineering Lab”. It’s saved on this device and queued to sync.");
+    const afterTaskConfirmation = await assistant.evaluate(async ([uid, id]) => ({
+      task: (await window.sync.getOfflineSnapshot(uid)).tasks.find(row => row.id === id),
+      pending: (await window.db.getOutbox(uid)).filter(row => row.entityId === id),
+    }), [userId, fuzzyTaskId]);
+    assert.equal(afterTaskConfirmation.task?.completedFrequency, 1);
+    assert.equal(afterTaskConfirmation.pending.length, 1);
+    const completionReplyPattern = /Logged one completion for “.*”\. It’s saved on this device and queued to sync\./;
+    const priorCompletionReplies = await assistant.getByText(completionReplyPattern).count();
+    await assistant.getByRole("textbox", { name: "Assistant command" }).fill(`Find tasks about ${ordinalToken}`);
+    await assistant.getByRole("textbox", { name: "Assistant command" }).press("Enter");
+    await assistant.getByText(/Found 2 open tasks\./).waitFor();
+    await assistant.getByRole("textbox", { name: "Assistant command" }).fill("Mark the second one done");
+    await assistant.getByRole("textbox", { name: "Assistant command" }).press("Enter");
+    await assistant.waitForFunction(previousCount => {
+      const text = document.querySelector(".field-assistant-messages")?.innerText ?? "";
+      return (text.match(/Logged one completion for “/g) ?? []).length > previousCount;
+    }, priorCompletionReplies, { timeout: 10000 });
+    const ordinalOutcome = await assistant.evaluate(async ([uid, ids]) => {
+      const snapshot = await window.sync.getOfflineSnapshot(uid);
+      const outbox = await window.db.getOutbox(uid);
+      return {
+        completed: snapshot.tasks.filter(row => ids.includes(row.id) && row.completedFrequency === 1).map(row => row.id),
+        pending: outbox.filter(row => ids.includes(row.entityId)).map(row => row.entityId),
+        visibleMessages: document.querySelector(".field-assistant-messages")?.innerText ?? "",
+      };
+    }, [userId, ordinalIds]);
+    assert.equal(ordinalOutcome.completed.length, 1, JSON.stringify(ordinalOutcome));
+    assert.equal(ordinalOutcome.pending.length, 1);
+    assert.ok(ordinalIds.includes(ordinalOutcome.completed[0]));
     await assistant.evaluate(() => {
       const transcripts = ["aaaaa", "Show my", "progress"];
       let replies = 0;
@@ -285,32 +450,41 @@ try {
       });
     });
     await assistant.getByTitle("Speak", { exact: true }).click();
-    await assistant.getByText(/confirmed XP.*XP to the next level/).waitFor();
+    await assistant.getByText(/Your last synced totals:.*XP,.*coins, and a .*day streak\.\s+\d+ XP to the next level\./).waitFor();
     await assistant.getByText("Where should I start?", { exact: true }).waitFor();
     await assistant.getByTitle("Speak", { exact: true }).waitFor();
-    await command("Add a task called Assistant offline test to my backlog", "Saved “Assistant offline test” to Backlog.");
+    await command("Add a task called Assistant offline test to my backlog",
+      "Saved “Assistant offline test” to Backlog. It’s saved on this device and queued to sync.");
     await command("Could you put it off?", "When should I move it, today or tomorrow?");
-    await command("Tomorrow", "Moved “Assistant offline test” to tomorrow.");
-    await command("Rename Assistant offline test to Assistant renamed test", "Renamed “Assistant offline test” to “Assistant renamed test”.");
-    await command("Set Assistant renamed test to high priority", "Set “Assistant renamed test” to tier A.");
+    await command("Tomorrow", "Moved “Assistant offline test” to tomorrow. It’s saved on this device and queued to sync.");
+    const moveProjection = await assistant.evaluate(async uid => {
+      const task = (await window.sync.getOfflineSnapshot(uid)).tasks.find(row => row.title === "Assistant offline test");
+      const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+      return { type: task?.type, scheduledDate: String(task?.scheduledDate ?? "").slice(0, 10),
+        expectedDate: [tomorrow.getFullYear(), String(tomorrow.getMonth() + 1).padStart(2, "0"), String(tomorrow.getDate()).padStart(2, "0")].join("-") };
+    }, userId);
+    assert.equal(moveProjection.type, "DAILY");
+    assert.equal(moveProjection.scheduledDate, moveProjection.expectedDate);
+    await command("Rename Assistant offline test to Assistant renamed test", "Renamed “Assistant offline test” to “Assistant renamed test”. It’s saved on this device and queued to sync.");
+    await command("Set Assistant renamed test to high priority", "Set “Assistant renamed test” to tier A. It’s saved on this device and queued to sync.");
     await command("I finished Renamed test", "Did you mean “Assistant renamed test”?");
-    await command("Yes", "Logged one completion for “Assistant renamed test”.");
-    await command("Undo completion of Assistant renamed test", "Undid one completion for “Assistant renamed test”.");
+    await command("Yes", "Logged one completion for “Assistant renamed test”. It’s saved on this device and queued to sync.");
+    await command("Undo completion of Assistant renamed test", "Undid one completion for “Assistant renamed test”. It’s saved on this device and queued to sync.");
     await command("Delete Assistant renamed test", "Delete “Assistant renamed test”? Completed progress and its rewards may be removed.");
     await assistant.getByRole("button", { name: "Cancel", exact: true }).click();
     await command("Delete Assistant renamed test", "Delete “Assistant renamed test”? Completed progress and its rewards may be removed.");
     await assistant.getByRole("button", { name: "Confirm deletion" }).click();
-    await assistant.getByText("Deleted “Assistant renamed test”.", { exact: true }).waitFor();
-    await command("Add a task called Duplicate title", "Saved “Duplicate title” for today.");
+    await assistant.getByText("Deleted “Assistant renamed test”. It’s saved on this device and queued to sync.", { exact: true }).waitFor();
+    await command("Add a task called Duplicate title", "Saved “Duplicate title” for today. It’s saved on this device and queued to sync.");
     const field = assistant.getByRole("textbox", { name: "Assistant command" });
     await field.fill("Add a task called Duplicate title");
     await field.press("Enter");
-    await assistant.getByText("Saved “Duplicate title” for today.", { exact: true }).nth(1).waitFor();
+    await assistant.getByText("Saved “Duplicate title” for today. It’s saved on this device and queued to sync.", { exact: true }).nth(1).waitFor();
     await command("Check Duplicate title off", "Which task did you mean? Pick one below or say its number.");
-    await command("The second one", "Logged one completion for “Duplicate title”.");
-    await command("Undo completion of it", "Undid one completion for “Duplicate title”.");
+    await command("The second one", "Logged one completion for “Duplicate title”. It’s saved on this device and queued to sync.");
+    await command("Undo completion of it", "Undid one completion for “Duplicate title”. It’s saved on this device and queued to sync.");
     await command("Tell me a joke", "I’m not sure what you’d like me to do. I can find your next task, change your plans, or add something to your list. Which would help?");
-    await command("Create a daily habit called Read nightly", "Saved “Read nightly” as a daily habit.");
+    await command("Create a daily habit called Read nightly", "Saved “Read nightly” as a daily habit. It’s saved on this device and queued to sync.");
     await field.fill("Start focus for 10 minutes");
     await field.press("Enter");
     await assistant.getByRole("button", { name: "Pause timer" }).waitFor();
@@ -319,17 +493,22 @@ try {
     await assistant.getByRole("button", { name: "Synced", exact: true }).waitFor({ timeout: 60000 });
     const synced = await (await web.request.get("/api/sync/pull", { headers })).json();
     assert.equal(synced.tasks.filter(task => task.title === "Duplicate title" && !task.isCompleted).length, 2);
+    assert.equal(synced.tasks.find(task => task.id === fuzzyTaskId)?.completedFrequency, 1);
     assert.equal(synced.tasks.some(task => task.title === "Assistant renamed test"), false);
     assert.equal(synced.tasks.find(task => task.title === "Read nightly")?.type, "WEEKLY");
     const longPrompt = "x".repeat(4996) + " end";
-    const atLimit = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt } });
-    assert.equal(atLimit.status(), 200);
-    const oversized = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt + "!" } });
+    const atLimit = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt, requestId: randomUUID() } });
+    assert.equal(atLimit.status(), 403); // A valid 5,000-character request reaches the disabled-provider gate without a provider call.
+    assert.equal((await atLimit.json()).issue, "online-disabled");
+    const oversized = await web.request.post("/api/assistant/chat", { headers, data: { message: longPrompt + "!", requestId: randomUUID() } });
     assert.equal(oversized.status(), 400);
     assert.match((await oversized.json()).error, /5,000/);
+    await pool.query(`INSERT INTO "AssistantSettings" ("userId", "onlineEnabled", "memoryEnabled", "sessionSyncEnabled", "updatedAt")
+      VALUES ($1, true, false, false, NOW()) ON CONFLICT ("userId") DO UPDATE SET "onlineEnabled" = true, "updatedAt" = NOW()`, [userId]);
+    await assistant.reload();
     await assistant.getByRole("navigation", { name: "GitGud tabs" }).getByRole("button", { name: "Assistant" }).click();
     await assistant.getByRole("button", { name: "Account and appearance" }).click();
-    await assistant.getByLabel("Use online AI for other requests").check();
+    assert.equal(await assistant.getByLabel("Use online AI for other requests").isChecked(), true);
     await assistant.getByRole("button", { name: "Back", exact: true }).click();
     assert.equal(await field.getAttribute("maxlength"), "5000");
     const outgoing = assistant.waitForRequest("**/api/assistant/chat");
@@ -410,7 +589,10 @@ try {
   assert.equal(await overview.getByText(/join a Fam|no Fam yet|rankings/i).count(), 0);
   await desktopNav.getByRole("button", { name: "Fam" }).click();
   await layoutPage.getByRole("button", { name: "Rankings", exact: true }).waitFor();
-  console.log("Chromium and authenticated HTTP verified sync recovery, rewards, conflicts, reauthentication and offline assistant commands");
+  const durations = pullSamples.map(sample => sample.durationMs).sort((a, b) => a - b);
+  const p95 = durations[Math.ceil(durations.length * 0.95) - 1];
+  const meanBytes = Math.round(pullSamples.reduce((sum, sample) => sum + sample.bytes, 0) / pullSamples.length);
+  console.log(`Local sync pull sample (no Supabase Realtime): ${pullSamples.length} requests, p95 ${p95.toFixed(1)} ms, mean response ${meanBytes} bytes; browser sync recovery and account isolation passed`);
 } finally {
   await browser.close();
   await pool.query('DELETE FROM "User" WHERE username IN ($1, $2)', [username, username + "b"]);

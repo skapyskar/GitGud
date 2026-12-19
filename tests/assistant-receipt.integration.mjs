@@ -38,6 +38,23 @@ try {
   assert.deepEqual(data.actions[0].changes, [{ title: "Skar test: reading", kind: "update", fields: [{ field: "tier", value: "S" }] }]);
   assert.equal(JSON.stringify(data).includes("must-not-leak"), false);
   assert.equal(JSON.stringify(data).includes("private"), false);
+
+  const timetableRequestId = randomUUID();
+  await db.assistantActionLog.create({ data: { userId: user.id, requestId: timetableRequestId, toolName: "approved_timetable",
+    argsJson: [{ title: "Algorithms", type: "WEEKLY", tier: "A", category: "ACADEMICS", venue: "Room 12",
+      plannedStartTime: "2026-12-14T09:00:00+05:30", plannedEndTime: "2026-12-14T10:00:00+05:30",
+      repeatDays: "1", id: "private-timetable-id", userId: "private-user" }], resultJson: { appliedCount: 1 } } });
+  const timetableResponse = await GET({ ...req, nextUrl: new URL(`http://localhost/api/assistant/receipt?requestId=${timetableRequestId}`) });
+  assert.equal(timetableResponse.status, 200);
+  const timetableData = await timetableResponse.json();
+  assert.equal(timetableData.confirmed, true);
+  assert.deepEqual(timetableData.actions[0].changes, [{ title: "Algorithms", kind: "create", fields: [
+    { field: "venue", value: "Room 12" }, { field: "type", value: "WEEKLY" }, { field: "tier", value: "A" },
+    { field: "category", value: "ACADEMICS" }, { field: "plannedStartTime", value: "2026-12-14T09:00:00+05:30" },
+    { field: "plannedEndTime", value: "2026-12-14T10:00:00+05:30" }, { field: "repeatDays", value: "1" },
+  ] }]);
+  assert.equal(JSON.stringify(timetableData).includes("private-timetable-id"), false);
+  assert.equal(JSON.stringify(timetableData).includes("private-user"), false);
   console.log("Verified authenticated receipt reports committed change fields, excludes pending proposals, and omits task/account IDs");
 } finally {
   await db.user.delete({ where: { id: user.id } });

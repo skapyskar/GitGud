@@ -6,6 +6,7 @@ test("spoken action summaries prefer verified receipts over model claims", () =>
   assert.equal(spokenOutcomeSummary({ reply: "Everything is done", committedReceipts: ["Saved the task priority."] }), "Saved the task priority.");
   assert.match(spokenOutcomeSummary({ reply: "Done", approvalPending: true }), /review/);
   assert.match(spokenOutcomeSummary({ reply: "Done", workflowStatus: "OUTCOME_UNKNOWN" }), /can’t confirm/);
+  assert.match(spokenOutcomeSummary({ reply: "Everything completed", workflowStatus: "PARTIALLY_COMMITTED" }), /can’t confirm that every requested action finished/);
   assert.match(spokenOutcomeSummary({ reply: "Done", deviceConfirmed: true }), /state was confirmed/);
 });
 

@@ -1,6 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { VoiceSessionController } from "../src/lib/voice/voiceSession.ts";
+import { shouldRearmWake, wakeFailureMessage } from "../src/lib/voice/wakeDiagnostics.ts";
+
+test("wake rearm retries inactive enabled service but respects active owners and bounded failure", () => {
+  assert.equal(shouldRearmWake("off", true), true);
+  assert.equal(shouldRearmWake("handoff", true), true, "native policy still blocks a pending payload or mic handoff");
+  for (const status of ["starting", "preparing", "listening", "reconnecting", "unavailable", "model_error"]) {
+    assert.equal(shouldRearmWake(status, true), false, status);
+  }
+  assert.equal(shouldRearmWake("off", false), false);
+});
+
+test("wake failure guidance uses stable sanitized diagnostics and preserves explicit native errors", () => {
+  assert.match(wakeFailureMessage("unavailable", "microphone_recovery_exhausted") ?? "", /stopped retrying/);
+  assert.match(wakeFailureMessage("unavailable", "foreground_service_start_rejected") ?? "", /Android could not start/);
+  assert.match(wakeFailureMessage("notifications_off") ?? "", /notifications/);
+  assert.equal(wakeFailureMessage("listening"), null);
+  assert.equal(wakeFailureMessage("unavailable", "unknown", "Native permission error"), "Native permission error");
+});
 
 test("voice session rejects stale callbacks and duplicate transcript submissions", () => {
   const session = new VoiceSessionController();

@@ -46,6 +46,7 @@ try {
     scheduledAt, timeZone: "Asia/Kolkata", status: "SCHEDULED" } });
 
   const { POST } = await jiti.import("../src/app/api/assistant/chat/route.ts");
+  const { executeAssistantTool } = await jiti.import("../src/lib/assistant/tools.ts");
   let providerCalls = 0;
   globalThis.fetch = async (_input, init) => {
     providerCalls++;
@@ -142,10 +143,11 @@ try {
   }));
   const createdPayload = await createResponse.json();
   assert.equal(createResponse.status, 200, JSON.stringify(createdPayload));
-  assert.equal(createdPayload.workflowStatus, "COMPLETED", JSON.stringify(createdPayload));
+  assert.equal(createdPayload.workflowStatus, "COMMITTED", JSON.stringify(createdPayload));
   assert.equal(createdPayload.reply.includes(createdTitle), true);
   const createResult = createdPayload.toolResults.find(item => item.tool === "create_reminder");
   assert.equal(createResult?.ok, true);
+  assert.ok(createResult.logId, "A saved reminder has a durable assistant action receipt.");
   assert.equal(createResult.result.saved, true);
   assert.equal(createResult.result.scheduleState, "saved-pending-device-reconciliation");
   assert.match(createResult.result.deliveryDisclaimer, /does not confirm/i);
@@ -155,6 +157,21 @@ try {
   assert.equal(persisted.timeZone, "Asia/Kolkata");
   assert.equal(persisted.status, "PENDING_DELIVERY");
   assert.equal(persisted.deliveries.length, 0, "Persistence does not imply a device schedule exists.");
+  const reminderReceipt = await db.assistantActionLog.findFirstOrThrow({ where: { id: createResult.logId,
+    userId: user.id, requestId: createRequestId, toolName: "create_reminder" },
+    select: { resultJson: true, operationId: true, workflowId: true } });
+  assert.ok(reminderReceipt.operationId);
+  assert.ok(reminderReceipt.workflowId);
+  assert.equal(reminderReceipt.resultJson.title, createdTitle);
+  const replay = await executeAssistantTool(user.id, "create_reminder", {
+    title: createdTitle, scheduledAt: createdAt, timeZone: "Asia/Kolkata",
+  }, { screen: "assistant", timeZone: "Asia/Kolkata", contextDomains: ["reminders"] }, undefined,
+  reminderReceipt.operationId, createRequestId, reminderReceipt.workflowId);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.logId, createResult.logId);
+  assert.equal(await db.reminder.count({ where: { userId: user.id, title: createdTitle } }), 1,
+    "Retrying the committed reminder operation returns its receipt without creating a duplicate.");
+  assert.equal(await db.assistantActionLog.count({ where: { userId: user.id, requestId: createRequestId, toolName: "create_reminder" } }), 1);
   console.log("Verified synthetic-provider reminder read and create through authenticated chat, shared service and disposable PostgreSQL; device scheduling remains pending.");
 } finally {
   globalThis.fetch = originalFetch;

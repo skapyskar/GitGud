@@ -28,7 +28,9 @@ export type AssistantSettingsMinAggregateOutputType = {
   userId: string | null
   onlineEnabled: boolean | null
   memoryEnabled: boolean | null
+  memoryAutoVersion: string | null
   sessionSyncEnabled: boolean | null
+  sessionSyncVersion: string | null
   updatedAt: Date | null
 }
 
@@ -36,7 +38,9 @@ export type AssistantSettingsMaxAggregateOutputType = {
   userId: string | null
   onlineEnabled: boolean | null
   memoryEnabled: boolean | null
+  memoryAutoVersion: string | null
   sessionSyncEnabled: boolean | null
+  sessionSyncVersion: string | null
   updatedAt: Date | null
 }
 
@@ -44,7 +48,9 @@ export type AssistantSettingsCountAggregateOutputType = {
   userId: number
   onlineEnabled: number
   memoryEnabled: number
+  memoryAutoVersion: number
   sessionSyncEnabled: number
+  sessionSyncVersion: number
   availabilityProfile: number
   updatedAt: number
   _all: number
@@ -55,7 +61,9 @@ export type AssistantSettingsMinAggregateInputType = {
   userId?: true
   onlineEnabled?: true
   memoryEnabled?: true
+  memoryAutoVersion?: true
   sessionSyncEnabled?: true
+  sessionSyncVersion?: true
   updatedAt?: true
 }
 
@@ -63,7 +71,9 @@ export type AssistantSettingsMaxAggregateInputType = {
   userId?: true
   onlineEnabled?: true
   memoryEnabled?: true
+  memoryAutoVersion?: true
   sessionSyncEnabled?: true
+  sessionSyncVersion?: true
   updatedAt?: true
 }
 
@@ -71,7 +81,9 @@ export type AssistantSettingsCountAggregateInputType = {
   userId?: true
   onlineEnabled?: true
   memoryEnabled?: true
+  memoryAutoVersion?: true
   sessionSyncEnabled?: true
+  sessionSyncVersion?: true
   availabilityProfile?: true
   updatedAt?: true
   _all?: true
@@ -153,7 +165,9 @@ export type AssistantSettingsGroupByOutputType = {
   userId: string
   onlineEnabled: boolean
   memoryEnabled: boolean
+  memoryAutoVersion: string | null
   sessionSyncEnabled: boolean
+  sessionSyncVersion: string | null
   availabilityProfile: runtime.JsonValue | null
   updatedAt: Date
   _count: AssistantSettingsCountAggregateOutputType | null
@@ -161,7 +175,7 @@ export type AssistantSettingsGroupByOutputType = {
   _max: AssistantSettingsMaxAggregateOutputType | null
 }
 
-type GetAssistantSettingsGroupByPayload<T extends AssistantSettingsGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantSettingsGroupByPayload<T extends AssistantSettingsGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantSettingsGroupByOutputType, T['by']> &
       {
@@ -183,7 +197,9 @@ export type AssistantSettingsWhereInput = {
   userId?: Prisma.StringFilter<"AssistantSettings"> | string
   onlineEnabled?: Prisma.BoolFilter<"AssistantSettings"> | boolean
   memoryEnabled?: Prisma.BoolFilter<"AssistantSettings"> | boolean
+  memoryAutoVersion?: Prisma.StringNullableFilter<"AssistantSettings"> | string | null
   sessionSyncEnabled?: Prisma.BoolFilter<"AssistantSettings"> | boolean
+  sessionSyncVersion?: Prisma.StringNullableFilter<"AssistantSettings"> | string | null
   availabilityProfile?: Prisma.JsonNullableFilter<"AssistantSettings">
   updatedAt?: Prisma.DateTimeFilter<"AssistantSettings"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -193,7 +209,9 @@ export type AssistantSettingsOrderByWithRelationInput = {
   userId?: Prisma.SortOrder
   onlineEnabled?: Prisma.SortOrder
   memoryEnabled?: Prisma.SortOrder
+  memoryAutoVersion?: Prisma.SortOrderInput | Prisma.SortOrder
   sessionSyncEnabled?: Prisma.SortOrder
+  sessionSyncVersion?: Prisma.SortOrderInput | Prisma.SortOrder
   availabilityProfile?: Prisma.SortOrderInput | Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
@@ -206,7 +224,9 @@ export type AssistantSettingsWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.AssistantSettingsWhereInput | Prisma.AssistantSettingsWhereInput[]
   onlineEnabled?: Prisma.BoolFilter<"AssistantSettings"> | boolean
   memoryEnabled?: Prisma.BoolFilter<"AssistantSettings"> | boolean
+  memoryAutoVersion?: Prisma.StringNullableFilter<"AssistantSettings"> | string | null
   sessionSyncEnabled?: Prisma.BoolFilter<"AssistantSettings"> | boolean
+  sessionSyncVersion?: Prisma.StringNullableFilter<"AssistantSettings"> | string | null
   availabilityProfile?: Prisma.JsonNullableFilter<"AssistantSettings">
   updatedAt?: Prisma.DateTimeFilter<"AssistantSettings"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -216,7 +236,9 @@ export type AssistantSettingsOrderByWithAggregationInput = {
   userId?: Prisma.SortOrder
   onlineEnabled?: Prisma.SortOrder
   memoryEnabled?: Prisma.SortOrder
+  memoryAutoVersion?: Prisma.SortOrderInput | Prisma.SortOrder
   sessionSyncEnabled?: Prisma.SortOrder
+  sessionSyncVersion?: Prisma.SortOrderInput | Prisma.SortOrder
   availabilityProfile?: Prisma.SortOrderInput | Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.AssistantSettingsCountOrderByAggregateInput
@@ -231,7 +253,9 @@ export type AssistantSettingsScalarWhereWithAggregatesInput = {
   userId?: Prisma.StringWithAggregatesFilter<"AssistantSettings"> | string
   onlineEnabled?: Prisma.BoolWithAggregatesFilter<"AssistantSettings"> | boolean
   memoryEnabled?: Prisma.BoolWithAggregatesFilter<"AssistantSettings"> | boolean
+  memoryAutoVersion?: Prisma.StringNullableWithAggregatesFilter<"AssistantSettings"> | string | null
   sessionSyncEnabled?: Prisma.BoolWithAggregatesFilter<"AssistantSettings"> | boolean
+  sessionSyncVersion?: Prisma.StringNullableWithAggregatesFilter<"AssistantSettings"> | string | null
   availabilityProfile?: Prisma.JsonNullableWithAggregatesFilter<"AssistantSettings">
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"AssistantSettings"> | Date | string
 }
@@ -239,7 +263,9 @@ export type AssistantSettingsScalarWhereWithAggregatesInput = {
 export type AssistantSettingsCreateInput = {
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: string | null
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutAssistantSettingsInput
@@ -249,7 +275,9 @@ export type AssistantSettingsUncheckedCreateInput = {
   userId: string
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: string | null
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Date | string
 }
@@ -257,7 +285,9 @@ export type AssistantSettingsUncheckedCreateInput = {
 export type AssistantSettingsUpdateInput = {
   onlineEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   memoryEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  memoryAutoVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionSyncEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sessionSyncVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutAssistantSettingsNestedInput
@@ -267,7 +297,9 @@ export type AssistantSettingsUncheckedUpdateInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   onlineEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   memoryEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  memoryAutoVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionSyncEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sessionSyncVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -276,7 +308,9 @@ export type AssistantSettingsCreateManyInput = {
   userId: string
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: string | null
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Date | string
 }
@@ -284,7 +318,9 @@ export type AssistantSettingsCreateManyInput = {
 export type AssistantSettingsUpdateManyMutationInput = {
   onlineEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   memoryEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  memoryAutoVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionSyncEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sessionSyncVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -293,7 +329,9 @@ export type AssistantSettingsUncheckedUpdateManyInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   onlineEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   memoryEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  memoryAutoVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionSyncEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sessionSyncVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -307,7 +345,9 @@ export type AssistantSettingsCountOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   onlineEnabled?: Prisma.SortOrder
   memoryEnabled?: Prisma.SortOrder
+  memoryAutoVersion?: Prisma.SortOrder
   sessionSyncEnabled?: Prisma.SortOrder
+  sessionSyncVersion?: Prisma.SortOrder
   availabilityProfile?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -316,7 +356,9 @@ export type AssistantSettingsMaxOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   onlineEnabled?: Prisma.SortOrder
   memoryEnabled?: Prisma.SortOrder
+  memoryAutoVersion?: Prisma.SortOrder
   sessionSyncEnabled?: Prisma.SortOrder
+  sessionSyncVersion?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
 
@@ -324,7 +366,9 @@ export type AssistantSettingsMinOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   onlineEnabled?: Prisma.SortOrder
   memoryEnabled?: Prisma.SortOrder
+  memoryAutoVersion?: Prisma.SortOrder
   sessionSyncEnabled?: Prisma.SortOrder
+  sessionSyncVersion?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
 
@@ -363,7 +407,9 @@ export type AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput = {
 export type AssistantSettingsCreateWithoutUserInput = {
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: string | null
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Date | string
 }
@@ -371,7 +417,9 @@ export type AssistantSettingsCreateWithoutUserInput = {
 export type AssistantSettingsUncheckedCreateWithoutUserInput = {
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: string | null
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Date | string
 }
@@ -395,7 +443,9 @@ export type AssistantSettingsUpdateToOneWithWhereWithoutUserInput = {
 export type AssistantSettingsUpdateWithoutUserInput = {
   onlineEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   memoryEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  memoryAutoVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionSyncEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sessionSyncVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -403,7 +453,9 @@ export type AssistantSettingsUpdateWithoutUserInput = {
 export type AssistantSettingsUncheckedUpdateWithoutUserInput = {
   onlineEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   memoryEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  memoryAutoVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionSyncEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sessionSyncVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   availabilityProfile?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -414,7 +466,9 @@ export type AssistantSettingsSelect<ExtArgs extends runtime.Types.Extensions.Int
   userId?: boolean
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: boolean
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: boolean
   availabilityProfile?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -424,7 +478,9 @@ export type AssistantSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.T
   userId?: boolean
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: boolean
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: boolean
   availabilityProfile?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -434,7 +490,9 @@ export type AssistantSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.T
   userId?: boolean
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: boolean
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: boolean
   availabilityProfile?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -444,12 +502,14 @@ export type AssistantSettingsSelectScalar = {
   userId?: boolean
   onlineEnabled?: boolean
   memoryEnabled?: boolean
+  memoryAutoVersion?: boolean
   sessionSyncEnabled?: boolean
+  sessionSyncVersion?: boolean
   availabilityProfile?: boolean
   updatedAt?: boolean
 }
 
-export type AssistantSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"userId" | "onlineEnabled" | "memoryEnabled" | "sessionSyncEnabled" | "availabilityProfile" | "updatedAt", ExtArgs["result"]["assistantSettings"]>
+export type AssistantSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"userId" | "onlineEnabled" | "memoryEnabled" | "memoryAutoVersion" | "sessionSyncEnabled" | "sessionSyncVersion" | "availabilityProfile" | "updatedAt", ExtArgs["result"]["assistantSettings"]>
 export type AssistantSettingsInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -469,7 +529,9 @@ export type $AssistantSettingsPayload<ExtArgs extends runtime.Types.Extensions.I
     userId: string
     onlineEnabled: boolean
     memoryEnabled: boolean
+    memoryAutoVersion: string | null
     sessionSyncEnabled: boolean
+    sessionSyncVersion: string | null
     availabilityProfile: runtime.JsonValue | null
     updatedAt: Date
   }, ExtArgs["result"]["assistantSettings"]>
@@ -899,7 +961,9 @@ export interface AssistantSettingsFieldRefs {
   readonly userId: Prisma.FieldRef<"AssistantSettings", 'String'>
   readonly onlineEnabled: Prisma.FieldRef<"AssistantSettings", 'Boolean'>
   readonly memoryEnabled: Prisma.FieldRef<"AssistantSettings", 'Boolean'>
+  readonly memoryAutoVersion: Prisma.FieldRef<"AssistantSettings", 'String'>
   readonly sessionSyncEnabled: Prisma.FieldRef<"AssistantSettings", 'Boolean'>
+  readonly sessionSyncVersion: Prisma.FieldRef<"AssistantSettings", 'String'>
   readonly availabilityProfile: Prisma.FieldRef<"AssistantSettings", 'Json'>
   readonly updatedAt: Prisma.FieldRef<"AssistantSettings", 'DateTime'>
 }
@@ -1098,6 +1162,11 @@ export type AssistantSettingsFindManyArgs<ExtArgs extends runtime.Types.Extensio
    * Skip the first `n` AssistantSettings.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantSettings.
+   */
   distinct?: Prisma.AssistantSettingsScalarFieldEnum | Prisma.AssistantSettingsScalarFieldEnum[]
 }
 

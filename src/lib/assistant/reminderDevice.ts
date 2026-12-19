@@ -11,6 +11,26 @@ export function validateNotificationIds(ids: number[] | undefined, requiredCount
     ids.every(id => Number.isSafeInteger(id) && id >= 1 && id <= 2_147_483_647);
 }
 
+type ReminderNotificationAdapter = Pick<typeof LocalNotifications,
+  "getPending" | "cancel" | "getDeliveredNotifications" | "removeDeliveredNotificationsById">;
+export type ReminderNotificationCleanupDependencies = { isNative?: boolean; notifications?: ReminderNotificationAdapter };
+
+/** Remove only GitGud reminders explicitly tagged for a different signed-in account. */
+export async function cancelOtherAccountReminderNotifications(accountId: string, dependencies: ReminderNotificationCleanupDependencies = {}) {
+  if (!accountId || !(dependencies.isNative ?? Capacitor.isNativePlatform())) return;
+  const notifications = dependencies.notifications ?? LocalNotifications;
+  try {
+    const pending = await notifications.getPending();
+    const stale = pending.notifications.filter(item => item.extra?.skarReminder === true && item.extra?.skarAccountId !== accountId);
+    if (stale.length) await notifications.cancel({ notifications: stale.map(item => ({ id: item.id })) });
+  } catch { /* Continue to delivered cleanup even if pending lookup/cancellation fails. */ }
+  try {
+    const delivered = await notifications.getDeliveredNotifications();
+    const stale = delivered.notifications.filter(item => item.extra?.skarReminder === true && item.extra?.skarAccountId !== accountId);
+    if (stale.length) await notifications.removeDeliveredNotificationsById({ ids: stale.map(item => item.id) });
+  } catch { /* Account switching must not block app startup. */ }
+}
+
 const REMINDER_ACTION_TYPE = "gitgud-reminder-actions";
 let actionTypesRegistered: Promise<void> | null = null;
 
@@ -36,7 +56,7 @@ function notificationId() {
   return (bytes % 2_000_000_000) + 1;
 }
 
-export async function scheduleDeviceReminder(input: { reminderId: string; title: string; scheduledAt: string; repeatDays?: string; notificationIds?: number[] }): Promise<ReminderDeviceResult> {
+export async function scheduleDeviceReminder(input: { accountId: string; reminderId: string; title: string; scheduledAt: string; repeatDays?: string; notificationIds?: number[] }): Promise<ReminderDeviceResult> {
   if (!Capacitor.isNativePlatform()) return { ok: false, error: "Timed reminders are currently supported in the Android app only.", notificationId: 1, notificationIds: [1], deviceId: reminderDeviceId() };
   const when = new Date(input.scheduledAt);
   const requiredIds = (input.repeatDays?.split(",") ?? [""]).length + 1;
@@ -68,7 +88,7 @@ export async function scheduleDeviceReminder(input: { reminderId: string; title:
         on: { weekday: ((repeatDays[index] ?? 0) + 1) as Weekday, hour: when.getHours(), minute: when.getMinutes() },
       },
       actionTypeId: REMINDER_ACTION_TYPE,
-      extra: { reminderId: input.reminderId, snoozeNotificationId },
+      extra: { reminderId: input.reminderId, skarReminder: true, skarAccountId: input.accountId, snoozeNotificationId },
       autoCancel: true,
     })) });
     return { ok: true, notificationId: id, notificationIds, deviceId };
@@ -78,7 +98,7 @@ export async function scheduleDeviceReminder(input: { reminderId: string; title:
   }
 }
 
-export async function snoozeDeviceReminder(input: { reminderId: string; title: string; notificationId: number; snoozedUntil: string }): Promise<boolean> {
+export async function snoozeDeviceReminder(input: { accountId: string; reminderId: string; title: string; notificationId: number; snoozedUntil: string }): Promise<boolean> {
   if (!Capacitor.isNativePlatform() || !input.reminderId || !Number.isSafeInteger(input.notificationId) || input.notificationId < 1) return false;
   const when = new Date(input.snoozedUntil);
   if (!Number.isFinite(when.getTime()) || when.getTime() <= Date.now()) return false;
@@ -86,7 +106,7 @@ export async function snoozeDeviceReminder(input: { reminderId: string; title: s
     await registerReminderActions();
     await LocalNotifications.schedule({ notifications: [{ id: input.notificationId, title: "GitGud reminder",
       body: input.title, schedule: { at: when }, actionTypeId: REMINDER_ACTION_TYPE,
-      extra: { reminderId: input.reminderId, snoozeNotificationId: input.notificationId }, autoCancel: true }] });
+      extra: { reminderId: input.reminderId, skarReminder: true, skarAccountId: input.accountId, snoozeNotificationId: input.notificationId }, autoCancel: true }] });
     return true;
   } catch { return false; }
 }

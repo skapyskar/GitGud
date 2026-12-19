@@ -1,11 +1,13 @@
+import { untrustedProviderJson } from "./providerContext";
+
 export type AssistantContextDomain = "tasks" | "schedule" | "reminders" | "productivity" | "fam" | "routines";
 
 const DOMAIN_PATTERNS: Record<AssistantContextDomain, RegExp> = {
-  tasks: /\b(?:overdue|unfinished|remaining|next|first|tasks?|quests?|habits?|backlog|dump|missions?|assignments?|todo|to-do|deadlines?|complete|finish|move|reschedule|rename|delete|remove|priority|priorities)\b/i,
+  tasks: /\b(?:overdue|unfinished|remaining|next|first|tasks?|quests?|habits?|backlog|dump|missions?|assignments?|todo|to-do|deadlines?|complete|finish|move|reschedule|rename|delete|remove|priority|priorities|tiers?)\b/i,
   schedule: /\b(?:schedule|timetable|time\s?table|calendar|class(?:es)?|lecture|exam|free time|available|availability|slot|when should|plan (?:my|the) (?:day|week|revision|study)|study session|at \d{1,2}(?::\d{2})?)\b/i,
   reminders: /\b(?:reminders?|remind me|notification reminders?)\b/i,
   productivity: /\b(?:xp|experience points|level|rank|streak|coins?|progress|productivity|performance|activity|how am i doing|how much have i)\b/i,
-  fam: /\b(?:fams?|family group|invite|invitation|rankings|leaderboard|members|add (?:my )?(?:friend|someone|a person)|join (?:my )?group|group member|group goals?|shared goals?|challenges?|challenge|vote on (?:a )?(?:fam|group) goal|approve (?:a )?(?:fam|group) goal|oppose (?:a )?(?:fam|group) goal|(?:contribut\w*|add)\b.{0,35}\b(?:fam|group) (?:goal|challenge)|(?:contribute|add progress) to (?:a |my )?(?:fam |group )?(?:goal|challenge)|(?:goal|challenge) contribution|(?:goal|challenge) progress)\b/i,
+  fam: /\b(?:fams?|teams?|family group|invite|invitation|rankings|leaderboard|members|add (?:my )?(?:friend|someone|a person)|join (?:my )?group|group member|group goals?|shared goals?|challenges?|challenge|vote on (?:a )?(?:fam|group) goal|approve (?:a )?(?:fam|group) goal|oppose (?:a )?(?:fam|group) goal|(?:contribut\w*|add)\b.{0,35}\b(?:fam|group) (?:goal|challenge)|(?:contribute|add progress) to (?:a |my )?(?:fam |group )?(?:goal|challenge)|(?:goal|challenge) contribution|(?:goal|challenge) progress)\b/i,
   routines: /\b(?:routine|routines|usual routine|study prep|morning routine)\b/i,
 };
 
@@ -32,7 +34,14 @@ export function assistantContextDomains(messages: string[]): AssistantContextDom
   return (["tasks", "schedule", "reminders", "productivity", "fam", "routines"] as AssistantContextDomain[]).filter(domain => selected.has(domain));
 }
 
-const CONTEXT_REFERENCE = /\b(?:it|that|those|these|them|same|instead|actually|the first|the second|the third|the one|what about|and for|no,|not that)\b/i;
+const CONTEXT_REFERENCE = /\b(?:it|that|those|these|them|their|his|her|its|same|instead|actually|the first|the second|the third|the one|what about|and for|no,|not that)\b/i;
+
+/** A short attribute question can inherit the immediately preceding entity domain. */
+export function isContextualTaskTitleQuery(message: string) {
+  return /\b(?:what|which|show|list|tell me)\b/i.test(message) &&
+    /\b(?:titles?|names?)\b/i.test(message) &&
+    /\b(?:their|those|these|them|the tasks?|the ones?)\b/i.test(message);
+}
 
 /** Resolve short corrections and clarification answers against the most recent explicit domain. */
 export function conversationContextDomains(history: Array<{ content: string }>, currentMessage: string): AssistantContextDomain[] {
@@ -53,7 +62,7 @@ export function routineDraftHistoryContent(content: string, draft?: {
   steps: Array<{ capabilityId: string; input: Record<string, unknown> }>;
 }): string {
   if (!draft) return content;
-  const serialized = JSON.stringify({ name: draft.name, steps: draft.steps }).replace(/</g, "\\u003c");
+  const serialized = untrustedProviderJson({ name: draft.name, steps: draft.steps });
   if (new TextEncoder().encode(serialized).byteLength > 12_000) return content;
   return `${content}\n<routine_draft_context_untrusted>${serialized}</routine_draft_context_untrusted>`;
 }

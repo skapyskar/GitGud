@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import {
+  TaskDomainError,
   TaskNotFoundError,
   updateTaskForUser,
   VersionConflictError,
@@ -37,10 +38,14 @@ export async function PATCH(request: Request) {
       deadlineTime,
       allocatedDuration,
       frequency: body.frequency,
+      timeZone: typeof body.timeZone === "string" ? body.timeZone : undefined,
     });
 
     return NextResponse.json({ success: true, task });
   } catch (err) {
+    if (err instanceof TaskDomainError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
     if (err instanceof TaskNotFoundError) {
       return NextResponse.json({ error: "Task not found" }, { status: 404 });
     }

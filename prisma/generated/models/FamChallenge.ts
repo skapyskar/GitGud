@@ -249,7 +249,7 @@ export type FamChallengeGroupByOutputType = {
   _max: FamChallengeMaxAggregateOutputType | null
 }
 
-type GetFamChallengeGroupByPayload<T extends FamChallengeGroupByArgs> = Prisma.PrismaPromise<
+export type GetFamChallengeGroupByPayload<T extends FamChallengeGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<FamChallengeGroupByOutputType, T['by']> &
       {
@@ -1913,6 +1913,11 @@ export type FamChallengeFindManyArgs<ExtArgs extends runtime.Types.Extensions.In
    * Skip the first `n` FamChallenges.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of FamChallenges.
+   */
   distinct?: Prisma.FamChallengeScalarFieldEnum | Prisma.FamChallengeScalarFieldEnum[]
 }
 

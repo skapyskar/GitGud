@@ -19,10 +19,10 @@ public final class SkarInteractionService extends VoiceInteractionService {
         super.onShutdown();
     }
 
-    static boolean openSession(String token) {
-        if (ready == null) return false;
+    static boolean openSession(WakeHandoff.Payload wake) {
+        if (ready == null || wake == null) return false;
         Bundle args = new Bundle();
-        args.putString(GitGudWakeService.WAKE_TOKEN, token);
+        putPayload(args, wake);
         try {
             // No screenshot or app contents are needed from the foreground app.
             ready.showSession(args, 0);
@@ -30,5 +30,15 @@ public final class SkarInteractionService extends VoiceInteractionService {
         } catch (RuntimeException error) {
             return false;
         }
+    }
+
+    static void putPayload(Bundle bundle, WakeHandoff.Payload wake) {
+        bundle.putString(GitGudWakeService.WAKE_TOKEN, wake.token);
+        bundle.putString(GitGudWakeService.WAKE_CORRELATION_ID, wake.correlationId);
+        bundle.putString(GitGudWakeService.WAKE_COMMAND, wake.command);
+        bundle.putBoolean(GitGudWakeService.WAKE_HAS_CONFIDENCE, wake.confidence != null);
+        if (wake.confidence != null) bundle.putFloat(GitGudWakeService.WAKE_CONFIDENCE, wake.confidence);
+        bundle.putString(GitGudWakeService.WAKE_OWNER_SCOPE, wake.ownerScope);
+        bundle.putLong(GitGudWakeService.WAKE_EXPIRES_AT, wake.expiresAt);
     }
 }

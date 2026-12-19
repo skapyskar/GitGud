@@ -161,7 +161,7 @@ export type AssistantSessionGroupByOutputType = {
   _max: AssistantSessionMaxAggregateOutputType | null
 }
 
-type GetAssistantSessionGroupByPayload<T extends AssistantSessionGroupByArgs> = Prisma.PrismaPromise<
+export type GetAssistantSessionGroupByPayload<T extends AssistantSessionGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<AssistantSessionGroupByOutputType, T['by']> &
       {
@@ -1157,6 +1157,11 @@ export type AssistantSessionFindManyArgs<ExtArgs extends runtime.Types.Extension
    * Skip the first `n` AssistantSessions.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   *
+   * Filter by unique combinations of AssistantSessions.
+   */
   distinct?: Prisma.AssistantSessionScalarFieldEnum | Prisma.AssistantSessionScalarFieldEnum[]
 }
 

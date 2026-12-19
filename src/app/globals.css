@@ -626,3 +626,22 @@ body:has(.mobile-dashboard) { overflow-y: hidden; overscroll-behavior: none; }
 
 :is(.desktop-workspace, .mobile-dashboard) .glass::before { background: var(--workspace-panel); backdrop-filter: none; }
 .desktop-workspace .glass { border-radius: .75rem; }
+
+/* Wake-only presentation: one existing assistant and device runtime, no dashboard chrome. */
+.mobile-dashboard[data-compact-wake] {
+  grid-template-rows: minmax(0, 1fr);
+  background-image: none;
+}
+.mobile-dashboard[data-compact-wake] > :is(.mobile-top, .mobile-nav, .mobile-edit),
+.mobile-dashboard[data-compact-wake] > .mobile-screen > :not([data-assistant-surface]) {
+  display: none !important;
+}
+.mobile-dashboard[data-compact-wake] > .mobile-screen {
+  justify-content: flex-end;
+  padding: .65rem;
+}
+.mobile-dashboard[data-compact-wake] [data-assistant-surface] {
+  flex: 0 1 auto;
+  height: min(100%, 36rem);
+  min-height: 0;
+}

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { validateCapabilityInput, type AssistantCapability } from "./capabilityRegistry";
+import { normalizeCapabilityArguments, validateCapabilityInput, type AssistantCapability } from "./capabilityRegistry";
 
 export type WorkflowResultReference = { $result: { stepId: string; path: string } };
 export interface WorkflowPlanStep {
@@ -16,7 +16,9 @@ export interface WorkflowPlan {
   constraints: { maxSteps: number; validateAllBeforeExecution: true };
   steps: WorkflowPlanStep[];
 }
-export type ValidatedWorkflowPlan = WorkflowPlan & { steps: Array<WorkflowPlanStep & { capability: AssistantCapability }> };
+export type ValidatedWorkflowPlan = Omit<WorkflowPlan, "steps"> & {
+  steps: Array<WorkflowPlanStep & { capability: AssistantCapability }>;
+};
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -114,7 +116,10 @@ export function validateWorkflowPlan(value: unknown, capabilities: AssistantCapa
       }
       const capability = capabilities.find(candidate => candidate.id === rawStep.capabilityId);
       if (!capability) return { valid: false, error: `Step ${rawStep.id} requests an unavailable capability.` };
-      const input = rawStep.input as Record<string, unknown>;
+      // Apply the shared deterministic argument normalization before schema validation.
+      // Provider-generated bounded values (for example an oversized search page) must
+      // follow the same contract here as direct dispatch, without widening the schema.
+      const input = normalizeCapabilityArguments(capability.tool.name, rawStep.input as Record<string, unknown>);
       const checkedInput = { ...input };
       for (const [key, value] of Object.entries(input)) {
         if (value && typeof value === "object") {
@@ -143,6 +148,16 @@ export function validateWorkflowPlan(value: unknown, capabilities: AssistantCapa
       ordered.push({ id: rawStep.id as string, capabilityId: rawStep.capabilityId, input, dependsOn: rawStep.dependsOn as string[], capability });
       pending.delete(rawStep.id as string);
     }
+  }
+  const createdTitles = new Set<string>();
+  for (const step of ordered) {
+    if (step.capability.tool.name !== "create_task" || typeof step.input.title !== "string") continue;
+    const titleKey = step.input.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+    if (!titleKey) continue;
+    if (createdTitles.has(titleKey)) {
+      return { valid: false, error: "Plan creates the same task more than once; clarify whether duplicate tasks are intended before any changes." };
+    }
+    createdTitles.add(titleKey);
   }
   const constraints = raw.constraints as Record<string, unknown> | undefined;
   if (!constraints || constraints.validateAllBeforeExecution !== true || constraints.maxSteps !== 8) {
@@ -178,7 +193,7 @@ function resolveReferences(input: Record<string, unknown>, results: Map<string, 
   return output;
 }
 
-/** Execute only a fully validated plan. Unknown device outcomes stop the plan and are never replayed. */
+/** Execute only a fully validated plan. Ready approval steps precede independent writes; unknown device outcomes never replay. */
 export async function executeValidatedWorkflowPlan(input: {
   plan: ValidatedWorkflowPlan;
   execute: (step: WorkflowPlanStep & { capability: AssistantCapability }, args: Record<string, unknown>) => Promise<{
@@ -189,12 +204,22 @@ export async function executeValidatedWorkflowPlan(input: {
   completedStepIds?: string[];
 }) {
   const results = new Map<string, unknown>(Object.entries(input.initialResults ?? {}));
+  const planSteps: ValidatedWorkflowPlan["steps"] = input.plan.steps;
   const completedStepIds = new Set(input.completedStepIds ?? []);
   const outcomes: Array<{ stepId: string; capabilityId: string; status: "COMPLETED" | "FAILED" | "OUTCOME_UNKNOWN" | "CANCELLED" | "WAITING_DEVICE" | "WAITING_APPROVAL"; result?: unknown }> = [];
-  for (const step of input.plan.steps) {
-    if (completedStepIds.has(step.id)) {
-      outcomes.push({ stepId: step.id, capabilityId: step.capabilityId, status: "COMPLETED", result: results.get(step.id) });
-      continue;
+  const pendingSteps = new Set(planSteps.filter(step => !completedStepIds.has(step.id)).map(step => step.id));
+  for (const step of planSteps.filter(item => completedStepIds.has(item.id))) {
+    outcomes.push({ stepId: step.id, capabilityId: step.capabilityId, status: "COMPLETED", result: results.get(step.id) });
+  }
+  while (pendingSteps.size) {
+    const ready = planSteps.filter(step => pendingSteps.has(step.id) &&
+      step.dependsOn.every(dependency => completedStepIds.has(dependency)));
+    const approvalIndex = planSteps.findIndex(step => pendingSteps.has(step.id) && step.capability.policy === "approval");
+    const readBeforeApproval = ready.find(step => step.capability.policy === "read" && planSteps.indexOf(step) < approvalIndex);
+    const step = readBeforeApproval ?? ready.find(candidate => candidate.capability.policy === "approval") ?? ready[0];
+    if (!step) {
+      outcomes.push({ stepId: "plan", capabilityId: "workflow.plan", status: "FAILED", result: { error: "No executable workflow step is ready." } });
+      break;
     }
     if (input.signal?.aborted) { outcomes.push({ stepId: step.id, capabilityId: step.capabilityId, status: "CANCELLED" }); break; }
     try {
@@ -207,6 +232,8 @@ export async function executeValidatedWorkflowPlan(input: {
       results.set(step.id, outcome.result);
       if (outcome.pause) { outcomes.push({ stepId: step.id, capabilityId: step.capabilityId, status: outcome.pause, result: outcome.result }); break; }
       outcomes.push({ stepId: step.id, capabilityId: step.capabilityId, status: "COMPLETED", result: outcome.result });
+      pendingSteps.delete(step.id);
+      completedStepIds.add(step.id);
     } catch (error) {
       outcomes.push({ stepId: step.id, capabilityId: step.capabilityId, status: "FAILED", result: { error: error instanceof Error ? error.message : "Plan step failed." } }); break;
     }

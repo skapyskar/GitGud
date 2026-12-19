@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 
-const { buildTaskSearchQuery, localCalendarDateKey, localCalendarDateStart } = await import("../src/lib/assistant/taskSearch.ts");
+const { buildTaskSearchQuery, localCalendarDateKey, localCalendarDateStart, normalizeTaskSearchTerms } = await import("../src/lib/assistant/taskSearch.ts");
 const { normalizeScheduledTaskTitle } = await import("../src/lib/assistant/taskTitleNormalization.ts");
 
 test("task search always scopes by account and bounded list/status filters", () => {
@@ -45,12 +45,24 @@ test("date filters use half-open local-day ranges and overdue excludes undated t
 test("task search text is bounded, searches title/notes/venue, and sort choice is explicit", () => {
   const query = buildTaskSearchQuery("u", { query: `  ${"x".repeat(160)}  `, sortBy: "title", limit: 200 });
   const search = query.where.AND[0].OR;
-  assert.equal(search[0].title.contains.length, 120);
+  assert.equal(search[0].title.contains.length, 40);
   assert.equal(search[1].description.contains, search[0].title.contains);
   assert.equal(search[2].venue.contains, search[0].title.contains);
   assert.deepEqual(query.orderBy, [{ title: "asc" }, { id: "asc" }]);
   assert.equal(query.take, 21);
   assert.equal(buildTaskSearchQuery("u", { limit: 0 }).take, 2);
+});
+
+test("natural task references search meaningful words instead of requiring the whole phrase in a title", () => {
+  const terms = normalizeTaskSearchTerms("Mark my software engineering task done");
+  assert.deepEqual(terms, ["software", "engineering"]);
+  assert.deepEqual(normalizeTaskSearchTerms("What are my software engineering tasks?"), ["software", "engineering"]);
+  const query = buildTaskSearchQuery("account-1", { query: "my software engineering task" });
+  assert.equal(query.where.userId, "account-1");
+  assert.equal(query.where.AND.length, 2);
+  assert.deepEqual(query.where.AND.map(clause => clause.OR[0].title.contains), ["software", "engineering"]);
+  assert.equal(query.where.AND.every(clause => clause.OR.length === 3), true);
+  assert.equal(query.where.isCompleted, false, "The search remains read-only and defaults to open tasks.");
 });
 
 test("task search paging is deterministic and bounded", () => {

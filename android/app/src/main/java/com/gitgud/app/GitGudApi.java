@@ -101,7 +101,13 @@ public class GitGudApi extends Plugin {
                 call.resolve(response);
             }
         } catch (Exception error) {
-            call.reject("GitGud connection failed");
+            if (error instanceof java.io.IOException) {
+                // Preserve a safe transport category for sync diagnostics. Never send
+                // exception text, request URLs, cookies, or response bodies to JS.
+                call.reject("GitGud network request failed");
+            } else {
+                call.reject("GitGud API request failed");
+            }
         } finally {
             if (connection != null) connection.disconnect();
         }

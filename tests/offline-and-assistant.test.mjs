@@ -107,6 +107,8 @@ installMockIndexedDB();
 const dbMod = await import("../src/lib/offline/db.ts");
 const syncMod = await import("../src/lib/offline/syncEngine.ts");
 const taskApi = await import("../src/app/dashboard/components/taskApi.ts");
+const localAssistant = await import("../src/app/dashboard/components/localAssistant.ts");
+const localCommands = await import("../src/lib/assistant/localCommands.ts");
 const gamMod = await import("../src/lib/gamification.ts");
 const mutationOutcome = await import("../src/lib/assistant/mutationOutcome.ts");
 
@@ -117,6 +119,260 @@ test("local assistant distinguishes queued task changes from failed or unsynced 
   assert.equal(mutationOutcome.describeLocalMutation({ success: true, syncState: "conflict" }, "Task completed.", "Sync needs attention."),
     "Sync needs attention.");
   assert.equal(mutationOutcome.describeLocalMutation(null, "Task completed.", "Sync needs attention."), "Sync needs attention.");
+});
+
+test("ambiguous team/task inventory asks instead of presenting the wrong account data", async () => {
+  const reply = await localAssistant.runLocalTaskCommand("unused-account", {
+    kind: "clarifyInventory", prompt: "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names.",
+  });
+  assert.equal(reply.text, "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names.");
+  assert.equal(reply.choices, undefined);
+});
+
+test("assistant task reads do not present rejected or dependent outbox edits as effective state", async () => {
+  const userId = "assistant_rejected_outbox_read_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "compiler", title: "Compiler revision", type: "BACKLOG", tier: "C", version: 3, isCompleted: false },
+  ] });
+  const rejected = await syncMod.enqueueOfflineMutation(userId, "UPDATE_TASK", "TASK", "compiler", {
+    taskId: "compiler", expectedVersion: 3, title: "Unapproved replacement title",
+  });
+  await dbMod.putOutboxMutation(userId, { ...rejected, rejected: true, lastError: "Server rejected update" });
+  await syncMod.enqueueOfflineMutation(userId, "UPDATE_TASK", "TASK", "compiler", {
+    taskId: "compiler", expectedVersion: 4, tier: "A",
+  });
+  taskApi.setActiveOfflineUserId(userId);
+  try {
+    const reply = await localAssistant.runLocalTaskCommand(userId, { kind: "list", list: "backlog" });
+    assert.match(reply.text, /Compiler revision/);
+    assert.doesNotMatch(reply.text, /Unapproved replacement title/);
+    assert.doesNotMatch(reply.text, /Tier A/);
+    assert.equal((await dbMod.getOutbox(userId)).length, 2, "read must preserve rejected and pending changes for review/recovery");
+  } finally {
+    taskApi.setActiveOfflineUserId(null);
+    await dbMod.clearAccountData(userId);
+  }
+});
+
+test("natural task completion asks to disambiguate and mutates only after a selected candidate", async () => {
+  const userId = "natural_task_reference_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "software-lab", title: "Software Engineering Lab", type: "BACKLOG", tier: "A", version: 1, isCompleted: false },
+    { id: "software-notes", title: "Software Engineering notes", type: "DAILY", tier: "B", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+  const command = localCommands.parseLocalCommand("Mark my software engineering task done");
+  assert.deepEqual(command, { kind: "complete", target: "my software engineering task" });
+
+  const clarification = await localAssistant.runLocalTaskCommand(userId, command);
+  assert.equal(clarification.choices.length, 2);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+
+  const selected = clarification.choices.find(choice => choice.taskId === "software-lab");
+  const completed = await localAssistant.runLocalTaskCommand(userId, command, undefined, selected);
+  assert.match(completed.text, /Software Engineering Lab/);
+  const queued = await dbMod.getOutbox(userId);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].entityId, "software-lab");
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "software-lab").completedFrequency, 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "software-notes").completedFrequency ?? 0, 0);
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("a task absent from the local snapshot is surfaced for online entity resolution without a local write", async () => {
+  const userId = "missing_local_task_reference_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "unrelated", title: "Read chapter 4", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const reply = await localAssistant.runLocalTaskCommand(userId, { kind: "complete", target: "Software Engineering" });
+  assert.equal(reply.needsOnlineResolution, true);
+  assert.match(reply.text, /current offline list/);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks[0].isCompleted, false);
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("provider search references are validated and a server-only task falls back online safely", async () => {
+  const userId = "provider_search_reference_user";
+  const now = Date.now();
+  const references = localAssistant.referencesFromTaskSearchResults(userId, [{
+    tool: "search_tasks", ok: true, result: { tasks: [
+      { id: "server-only-task", title: "Compiler revision", version: 4 },
+    ] },
+  }], now);
+  assert.deepEqual(references, { userId, expiresAt: now + 300000, results: [
+    { taskId: "server-only-task", title: "Compiler revision", version: 4 },
+  ] });
+  assert.equal(localAssistant.referencesFromTaskSearchResults(userId, [{
+    tool: "search_tasks", ok: false, result: { tasks: [{ id: "untrusted", title: "No", version: 1 }] },
+  }]), undefined);
+  assert.equal(localAssistant.referencesFromTaskSearchResults(userId, [{
+    tool: "search_tasks", ok: true, result: { tasks: [{ id: "bad", title: "No version" }] },
+  }]), undefined);
+
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [] });
+  taskApi.setActiveOfflineUserId(userId);
+  const command = localCommands.parseLocalCommand("Mark the one you just found done");
+  assert.deepEqual(command, { kind: "complete", target: "the one you just found" });
+  const reply = await localAssistant.runLocalTaskCommand(userId, command, undefined, undefined, references);
+  assert.equal(reply.needsOnlineResolution, true);
+  assert.match(reply.text, /offline cache/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("an ambiguous generated task abbreviation asks before any offline completion", async () => {
+  const userId = "ambiguous_task_abbreviation_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "dsa-course", title: "Data Structures and Algorithms", type: "BACKLOG", version: 1, isCompleted: false },
+    { id: "dsa-notes", title: "Data Science Assignments", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const command = localCommands.parseLocalCommand("Mark DSA done");
+  const reply = await localAssistant.runLocalTaskCommand(userId, command);
+  assert.match(reply.text, /which task|did you mean/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  const tasks = (await syncMod.getOfflineSnapshot(userId)).tasks;
+  assert.equal(tasks.find(task => task.id === "dsa-course").isCompleted, false);
+  assert.equal(tasks.find(task => task.id === "dsa-notes").isCompleted, false);
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("compound metadata updates with a non-exact cached target request online resolution without partial writes", async () => {
+  const userId = "compound_metadata_cache_miss_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "compiler", title: "Compiler revision", type: "BACKLOG", tier: "C", version: 1, isCompleted: false },
+    { id: "software-lab", title: "Software Engineering Lab", type: "BACKLOG", tier: "C", version: 2, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const command = localCommands.parseLocalCommand(
+    "set Compiler revision to high priority and rename Software Engineering to Software Engineering review");
+  assert.equal(command.kind, "compound");
+  const reply = await localAssistant.runLocalTaskCommand(userId, command);
+  assert.equal(reply.needsOnlineResolution, true);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+  const snapshot = await syncMod.getOfflineSnapshot(userId);
+  assert.equal(snapshot.tasks.find(task => task.id === "compiler").tier, "C");
+  assert.equal(snapshot.tasks.find(task => task.id === "software-lab").title, "Software Engineering Lab");
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("task-title follow-up is grounded in the immediately preceding local list IDs", async () => {
+  const userId = "task_titles_followup_user";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "compiler", title: "Compiler revision", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+    { id: "database", title: "Database lab", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+    { id: "unrelated", title: "Private backlog note", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const list = await localAssistant.runLocalTaskCommand(userId, { kind: "list", list: "today" });
+  assert.deepEqual(list.taskIds, ["compiler", "database"]);
+  const followUp = await localAssistant.runLocalTaskTitleFollowUp(userId, list.taskIds);
+  assert.match(followUp.text, /Compiler revision/);
+  assert.match(followUp.text, /Database lab/);
+  assert.doesNotMatch(followUp.text, /Private backlog note/);
+  assert.equal((await dbMod.getOutbox(userId)).length, 0);
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("previous-task follow-ups use one fresh reference and clarify when the prior turn named several", async () => {
+  const userId = "previous_task_reference_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "previous-task", title: "Compiler revision", type: "BACKLOG", version: 1, isCompleted: false },
+    { id: "other-task", title: "Database lab", type: "BACKLOG", version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+
+  const command = localCommands.parseLocalCommand("Mark the previous task done");
+  assert.deepEqual(command, { kind: "complete", target: "the previous task" });
+  const oneReference = { userId, expiresAt: Date.now() + 60_000, results: [
+    { taskId: "previous-task", title: "Compiler revision", version: 1 },
+  ] };
+  const completed = await localAssistant.runLocalTaskCommand(userId, command, undefined, undefined, oneReference);
+  assert.match(completed.text, /Compiler revision/);
+  assert.equal((await dbMod.getOutbox(userId)).filter(item => item.entityId === "previous-task").length, 1);
+
+  const freshTasks = (await syncMod.getOfflineSnapshot(userId)).tasks;
+  const twoReferences = { userId, expiresAt: Date.now() + 60_000, results: freshTasks.map(task => ({
+    taskId: task.id, title: task.title, version: task.version,
+  })) };
+  const ambiguous = await localAssistant.runLocalTaskCommand(userId, command, undefined, undefined, twoReferences);
+  assert.match(ambiguous.text, /which (?:previous )?task/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "other-task").isCompleted, false);
+  const staleSelection = await localAssistant.runLocalTaskCommand(userId, command, "other-task", undefined, twoReferences);
+  assert.match(staleSelection.text, /which (?:previous )?task/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, 1, "An unrelated UI selection cannot resolve an ambiguous conversational reference.");
+
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
+});
+
+test("local ordinal task references are account-scoped, expiring, and version-checked", async () => {
+  const userId = "ordinal_task_reference_user";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "ordinal-first", title: "Compiler review", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+    { id: "ordinal-second", title: "Software Engineering Lab", type: "DAILY", scheduledDate: today.toISOString(), version: 1, isCompleted: false },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+  const list = await localAssistant.runLocalTaskCommand(userId, { kind: "list", list: "today" });
+  assert.equal(list.references.userId, userId);
+  const ordinal = localCommands.parseLocalCommand("Mark the second one done");
+  assert.deepEqual(ordinal, { kind: "complete", target: "the second one" });
+
+  const completed = await localAssistant.runLocalTaskCommand(userId, ordinal, undefined, undefined, list.references);
+  assert.match(completed.text, /Software Engineering Lab/);
+  assert.equal((await dbMod.getOutbox(userId)).filter(item => item.entityId === "ordinal-second").length, 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "ordinal-first").completedFrequency ?? 0, 0);
+
+  const beforeRejectedReferences = await dbMod.getOutbox(userId);
+  const wrongAccount = { ...list.references, userId: "another_account" };
+  const crossAccount = await localAssistant.runLocalTaskCommand(userId, ordinal, undefined, undefined, wrongAccount);
+  assert.match(crossAccount.text, /expired|which task/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, beforeRejectedReferences.length);
+
+  assert.ok(await taskApi.updateTask({ taskId: "ordinal-first", expectedVersion: 1, title: "Compiler review revised" }));
+  const staleOrdinal = localCommands.parseLocalCommand("Mark the first one done");
+  const stale = await localAssistant.runLocalTaskCommand(userId, staleOrdinal, undefined, undefined, list.references);
+  assert.match(stale.text, /changed/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, beforeRejectedReferences.length + 1);
+  assert.equal((await syncMod.getOfflineSnapshot(userId)).tasks.find(task => task.id === "ordinal-first").completedFrequency ?? 0, 0);
+
+  const beforeExpired = await dbMod.getOutbox(userId);
+  const expired = { ...list.references, expiresAt: Date.now() - 1 };
+  const rejected = await localAssistant.runLocalTaskCommand(userId, staleOrdinal, undefined, undefined, expired);
+  assert.match(rejected.text, /expired/i);
+  assert.equal((await dbMod.getOutbox(userId)).length, beforeExpired.length);
+  taskApi.setActiveOfflineUserId(null);
+  await dbMod.clearAccountData(userId);
 });
 
 test("offline enqueue persists task locally, survives simulated restart, and clears on account logout", async () => {
@@ -277,6 +533,37 @@ test("offline habit exceptions keep the selected future day and preserve occurre
   assert.equal(restoredOccurrence.completedFrequency, 1);
 });
 
+test("queued habit occurrence changes preserve the device calendar time zone", async () => {
+  const userId = "timezone_habit_outbox_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.hydrateLocalSnapshot(userId, { userProfile: { id: userId }, tasks: [
+    { id: "habit-timezone", title: "Walk", type: "WEEKLY", repeatDays: "1,2,3,4,5,6,0", tier: "C", version: 1 },
+  ] });
+  taskApi.setActiveOfflineUserId(userId);
+  try {
+    const result = await taskApi.setHabitOccurrenceSkipped({
+      taskId: "habit-timezone", instanceId: "local_timezone_occurrence", skipped: true,
+      occurrenceDate: new Date(2035, 0, 2, 12),
+    });
+    assert.equal(result.syncState, "queued");
+    const [mutation] = await dbMod.getOutbox(userId);
+    assert.equal(mutation.operation, "SKIP_HABIT_OCCURRENCE");
+    assert.equal(mutation.payload.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    assert.equal(mutation.payload.scheduledDate, "2035-01-02");
+    const completion = await taskApi.completeTask({ taskId: "habit-timezone" });
+    assert.equal(completion.syncState, "queued");
+    const completionMutation = (await dbMod.getOutbox(userId)).find(item => item.operation === "COMPLETE_TASK");
+    assert.equal(completionMutation.payload.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const deletion = await taskApi.deleteTask("habit-timezone");
+    assert.equal(deletion.syncState, "queued");
+    const deletionMutation = (await dbMod.getOutbox(userId)).find(item => item.operation === "DELETE_TASK");
+    assert.equal(deletionMutation.payload.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } finally {
+    taskApi.setActiveOfflineUserId(null);
+    await dbMod.clearAccountData(userId);
+  }
+});
+
 test("synchronizeNow coalesces concurrent calls, handles conflicts, and applies tombstones", async () => {
   const userId = "user_sync";
   await dbMod.clearAccountData(userId);
@@ -340,6 +627,157 @@ test("synchronizeNow coalesces concurrent calls, handles conflicts, and applies 
     assert.equal(resolved.conflicts.length, 0);
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test("sync diagnostics persist safe failure codes, retain queued writes, and clear after recovery", async () => {
+  const userId = "sync_diagnostic_recovery_user";
+  await dbMod.clearAccountData(userId);
+  await syncMod.enqueueOfflineMutation(userId, "CREATE_TASK", "TASK", "local_diag_task", {
+    id: "local_diag_task", title: "Offline task", type: "DAILY", tier: "C",
+  });
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { throw new TypeError("Failed to fetch https://private-host.example/secret"); };
+    await assert.rejects(syncMod.synchronizeNow(userId));
+    let status = await syncMod.getSyncStatus(userId);
+    assert.equal(status.lastFailureCode, "NETWORK");
+    assert.equal(status.pendingCount, 1, "a failed connection must preserve the durable outbox write");
+    assert.ok(Number.isFinite(status.lastAttemptAt));
+    assert.ok(!JSON.stringify(status).includes("private-host"), "diagnostics expose no raw URL or exception text");
+    const mobileUser = `${userId}_mobile_transport`;
+    await dbMod.clearAccountData(mobileUser);
+    globalThis.fetch = async () => { throw new TypeError("GitGud network request failed"); };
+    await assert.rejects(syncMod.synchronizeNow(mobileUser));
+    const mobileFailure = await syncMod.getSyncStatus(mobileUser);
+    assert.equal(mobileFailure.lastFailureCode, "NETWORK", "the native bridge's sanitized transport error is classified as network failure");
+    assert.equal(mobileFailure.state, "error");
+    await dbMod.clearAccountData(mobileUser);
+    const [queued] = await dbMod.getOutbox(userId);
+    await dbMod.putOutboxMutation(userId, { ...queued, nextRetryAt: 0 }); // model the bounded backoff having elapsed
+
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith("/api/sync/push")) {
+        const { mutations } = JSON.parse(init?.body ?? "{}");
+        return new Response(JSON.stringify({ results: mutations.map(mutation => ({
+          clientMutationId: mutation.clientMutationId, status: "APPLIED",
+          data: { task: { id: "local_diag_task", title: "Offline task", type: "DAILY", tier: "C", version: 1 } },
+        })) }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true, serverTime: new Date().toISOString(), hasMore: false,
+        nextCursor: "0", tasks: [], deletedTaskIds: [] }), { status: 200 });
+    };
+    status = await syncMod.synchronizeNow(userId);
+    assert.equal(status.lastFailureCode, null);
+    assert.equal(status.pendingCount, 0);
+    assert.ok(status.lastSyncAt);
+
+    for (const [httpStatus, expectedCode] of [[401, "AUTHENTICATION"], [403, "ACCESS_DENIED"], [503, "TEMPORARY_SERVER"]]) {
+      const scopedUser = `${userId}_${httpStatus}`;
+      await dbMod.clearAccountData(scopedUser);
+      globalThis.fetch = async () => new Response("private server detail", { status: httpStatus });
+      await assert.rejects(syncMod.synchronizeNow(scopedUser));
+      const failed = await syncMod.getSyncStatus(scopedUser);
+      assert.equal(failed.lastFailureCode, expectedCode, `HTTP ${httpStatus} is classified without retaining response content`);
+      assert.equal(failed.state, "error", "an online account with a failed pull must not report synced");
+      assert.ok(!JSON.stringify(failed).includes("private server detail"));
+      if (httpStatus === 401) {
+        await syncMod.hydrateLocalSnapshot(scopedUser, { userProfile: { id: scopedUser }, tasks: [] });
+        taskApi.setActiveOfflineUserId(scopedUser);
+        const reply = await localAssistant.runLocalTaskCommand(scopedUser, { kind: "syncStatus" });
+        assert.match(reply.text, /sign-in may need to be refreshed/i);
+        assert.doesNotMatch(reply.text, /private server detail|private-host/);
+        taskApi.setActiveOfflineUserId(null);
+      }
+      await dbMod.clearAccountData(scopedUser);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await dbMod.clearAccountData(userId);
+  }
+});
+
+test("sync persists the independent shared cursor and invalidates shared views only on server changes", async () => {
+  const userId = "shared_cursor_user";
+  await dbMod.clearAccountData(userId);
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  const events = [];
+  globalThis.window = { dispatchEvent: event => { events.push(event); return true; } };
+  const requested = [];
+  globalThis.fetch = async url => {
+    requested.push(new URL(String(url), "http://localhost").searchParams);
+    return new Response(JSON.stringify({
+      success: true, serverTime: new Date().toISOString(), hasMore: false,
+      nextCursor: "0", sharedCursor: "7", sharedChanged: true, sharedKinds: ["AssistantMemory"], sharedSnapshotIncluded: true,
+      tasks: [], deletedTaskIds: [],
+    }), { status: 200 });
+  };
+  try {
+    await syncMod.synchronizeNow(userId);
+    assert.equal(requested[0].get("after"), "0");
+    assert.equal(requested[0].get("sharedAfter"), "0");
+    assert.equal(requested[0].get("sharedBootstrap"), "1");
+    assert.equal(await dbMod.getMeta(userId, "sharedChangeCursor"), "7");
+    const invalidation = events.find(event => event.type === "gitgud:shared-state-invalidated");
+    assert.deepEqual(invalidation.detail.kinds, ["AssistantMemory"]);
+
+    events.length = 0;
+    requested.length = 0;
+    globalThis.fetch = async url => {
+      requested.push(new URL(String(url), "http://localhost").searchParams);
+      return new Response(JSON.stringify({
+        success: true, serverTime: new Date().toISOString(), hasMore: false,
+        nextCursor: "0", sharedCursor: "7", sharedChanged: false, sharedKinds: [], sharedSnapshotIncluded: false,
+        tasks: [], deletedTaskIds: [],
+      }), { status: 200 });
+    };
+    await syncMod.synchronizeNow(userId);
+    assert.equal(requested[0].get("sharedAfter"), "7");
+    assert.equal(requested[0].get("sharedBootstrap"), "0");
+    assert.ok(!events.some(event => event.type === "gitgud:shared-state-invalidated"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+});
+
+test("Realtime invalidation during a single-flight pull schedules one authoritative catch-up pull", async () => {
+  const userId = "shared_cursor_race_user";
+  await dbMod.clearAccountData(userId);
+  const originalFetch = globalThis.fetch;
+  let releaseFirstPull;
+  let markFirstPullStarted;
+  const firstPullStarted = new Promise(resolve => { markFirstPullStarted = resolve; });
+  const firstPullGate = new Promise(resolve => { releaseFirstPull = resolve; });
+  const queries = [];
+  globalThis.fetch = async url => {
+    const params = new URL(String(url), "http://localhost").searchParams;
+    queries.push(params);
+    if (queries.length === 1) {
+      markFirstPullStarted();
+      await firstPullGate;
+      return new Response(JSON.stringify({ success: true, serverTime: new Date().toISOString(), hasMore: false,
+        nextCursor: "0", sharedCursor: "1", sharedChanged: false, sharedSnapshotIncluded: true,
+        tasks: [], deletedTaskIds: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ success: true, serverTime: new Date().toISOString(), hasMore: false,
+      nextCursor: "0", sharedCursor: "2", sharedChanged: true, sharedSnapshotIncluded: false,
+      tasks: [], deletedTaskIds: [] }), { status: 200 });
+  };
+  try {
+    const first = syncMod.synchronizeNow(userId);
+    await firstPullStarted;
+    const invalidation = syncMod.synchronizeNow(userId, true);
+    assert.equal(invalidation, first);
+    releaseFirstPull();
+    await Promise.all([first, invalidation]);
+    assert.equal(queries.length, 2);
+    assert.equal(queries[1].get("sharedAfter"), "1");
+    assert.equal(await dbMod.getMeta(userId, "sharedChangeCursor"), "2");
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 

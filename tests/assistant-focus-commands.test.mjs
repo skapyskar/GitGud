@@ -88,3 +88,28 @@ test("shared Focus dispatch reports handler state and rejects missing or unchang
     if (original === undefined) delete globalThis.window; else globalThis.window = original;
   }
 });
+
+test("Focus requests accept ordinary articles and explicit app phrasing without executing partial commands", () => {
+  for (const phrase of ["Start the focus timer for 25 minutes", "Start my focus timer for 25 minutes", "I want you to start the focus timer of 25 minutes inside the get good app"]) {
+    assert.deepEqual(parseFocusCommand(phrase), { kind: "start", minutes: 25 }, phrase);
+  }
+  for (const phrase of ["do not start the focus timer for 25 minutes", "start the focus timer for 25 minutes and delete my task", "start the focus timer for 181 minutes"]) assert.equal(parseFocusCommand(phrase), null, phrase);
+});
+
+test("Focus start replies distinguish a blocked session from an absent acknowledgement", () => {
+  const original = globalThis.window;
+  try {
+    for (const blockedBy of ["running", "paused", "invalid-duration"]) {
+      globalThis.window = { dispatchEvent(event) { event.detail.blockedBy = blockedBy; return true; } };
+      const result = dispatchFocusCommand({ kind: "start", minutes: 25 });
+      assert.equal(result.success, false);
+      assert.match(result.message, blockedBy === "invalid-duration" ? /1 to 180/ : new RegExp(blockedBy));
+    }
+    globalThis.window = { dispatchEvent() { return true; } };
+    assert.match(dispatchFocusCommand({ kind: "start", minutes: 25 }).message, /did not acknowledge/);
+  } finally {
+    if (original === undefined) delete globalThis.window; else globalThis.window = original;
+  }
+  assert.deepEqual(parseFocusCommand("Start a focus timer of 25 minutes in the app"), { kind: "start", minutes: 25 });
+  assert.equal(parseFocusCommand("do not start a focus timer of 25 minutes in the app"), null);
+});

@@ -20,6 +20,19 @@ export interface TaskSearchQuery {
   skip: number;
 }
 
+const TASK_QUERY_FILLER = new Set([
+  "a", "an", "and", "are", "called", "complete", "completed", "create", "delete", "do", "done", "find", "for",
+  "finish", "finished", "from", "have", "i", "in", "is", "it", "list", "look", "mark", "me", "my", "of", "on",
+  "please", "remove", "search", "set", "show", "task", "tasks", "tell", "the", "there", "to", "update", "up",
+  "what", "which", "with",
+]);
+
+/** Keep search terms bounded and drop command scaffolding that is not part of an entity name. */
+export function normalizeTaskSearchTerms(value: string) {
+  return [...new Set(value.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])]
+    .filter(term => !TASK_QUERY_FILLER.has(term)).slice(0, 8).map(term => term.slice(0, 40));
+}
+
 /** Calendar date key in the user's IANA timezone (not the server timezone). */
 export function localCalendarDateKey(instant: Date, timeZone = "UTC") {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(instant);
@@ -51,11 +64,14 @@ export function buildTaskSearchQuery(
   if (filters.category) where.category = filters.category;
   if (filters.query?.trim()) {
     const contains = filters.query.trim().slice(0, 120);
-    clauses.push({ OR: [
-      { title: { contains, mode: "insensitive" } },
-      { description: { contains, mode: "insensitive" } },
-      { venue: { contains, mode: "insensitive" } },
+    const terms = normalizeTaskSearchTerms(contains);
+    const fields = (term: string) => ({ OR: [
+      { title: { contains: term, mode: "insensitive" } },
+      { description: { contains: term, mode: "insensitive" } },
+      { venue: { contains: term, mode: "insensitive" } },
     ] });
+    if (terms.length) clauses.push(...terms.map(fields));
+    else clauses.push(fields(contains));
   }
 
   if (list === "habits") where.type = "WEEKLY";

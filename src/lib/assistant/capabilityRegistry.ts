@@ -89,6 +89,12 @@ export function normalizeCapabilityArguments(toolName: string, input: Record<str
     return normalized;
   }
   if (toolName === "search_tasks") {
+    if (Number.isInteger(input.limit)) {
+      normalized = { ...normalized, limit: Math.min(20, Math.max(1, input.limit as number)) };
+    }
+    if (Number.isInteger(input.offset)) {
+      normalized = { ...normalized, offset: Math.min(1000, Math.max(0, input.offset as number)) };
+    }
     const status = typeof input.status === "string" ? input.status.trim().toLowerCase() : "";
     if (["backlog", "dump"].includes(status) && (input.list === undefined || input.list === "backlog")) {
       normalized = { ...normalized, list: "backlog" };
@@ -254,6 +260,9 @@ export function validateTaskScheduleArguments(toolName: string, args: Record<str
     const value = args[key];
     if (value === undefined || value === "") continue;
     if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return `arguments.${key} must be a valid date or time`;
+    if (["plannedStartTime", "plannedEndTime"].includes(key) && !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) {
+      return `arguments.${key} must include an explicit timezone offset`;
+    }
   }
   const suppliedStart = Object.hasOwn(args, "plannedStartTime");
   const suppliedEnd = Object.hasOwn(args, "plannedEndTime");

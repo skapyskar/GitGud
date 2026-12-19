@@ -72,7 +72,8 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
       const conflict = pasteScheduleConflict(p, tasks);
       if (conflict) throw new TaskDomainError(conflict);
     }
-    return createTaskForUser(userId, { ...p, id } as CreateTaskInput, tx);
+    return createTaskForUser(userId, { ...p, id } as CreateTaskInput, tx,
+      typeof p.timeZone === "string" ? p.timeZone : undefined);
   }
   if (p.expectedVersion !== undefined) {
     const task = await tx.task.findFirst({ where: { id, userId } });
@@ -84,10 +85,12 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
   }
   switch (m.operation) {
     case "UPDATE_TASK": return updateTaskForUser(userId, { ...p, taskId: id } as UpdateTaskInput, tx);
-    case "DELETE_TASK": return deleteTaskForUser(userId, id, tx);
+    case "DELETE_TASK": return deleteTaskForUser(userId, id, tx,
+      typeof p.timeZone === "string" ? p.timeZone : undefined);
     case "COMPLETE_TASK": return completeTaskForUser(userId, id, {
       count: p.count as number | undefined, durationMet: p.durationMet === true,
       instanceId: typeof p.instanceId === "string" && p.instanceId.startsWith("local_") ? p.instanceId : undefined,
+      timeZone: typeof p.timeZone === "string" ? p.timeZone : undefined,
     }, tx);
     case "UNCOMPLETE_TASK": return uncompleteTaskForUser(userId, id, p.count as number | undefined, tx);
     case "SKIP_HABIT_OCCURRENCE":
@@ -96,8 +99,9 @@ async function apply(tx: Prisma.TransactionClient, userId: string, m: PushMutati
       const skip = m.operation === "SKIP_HABIT_OCCURRENCE";
       if (p.skipped !== skip) throw new TaskDomainError("Occurrence action does not match its operation");
       const scheduledDate = parseOccurrenceDate(p.scheduledDate);
+      const timeZone = typeof p.timeZone === "string" ? p.timeZone : undefined;
       return setHabitOccurrenceSkippedForUser(userId, id, skip, p.instanceId,
-        typeof p.expectedVersion === "number" ? p.expectedVersion : undefined, scheduledDate, tx);
+        typeof p.expectedVersion === "number" ? p.expectedVersion : undefined, scheduledDate, tx, timeZone);
     }
     default: throw new TaskDomainError("Unknown operation");
   }

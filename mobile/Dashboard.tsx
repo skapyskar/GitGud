@@ -7,6 +7,8 @@ import { compareHabitSchedule, dayKey, habitWeekdayLabel, habitWeekdays, weekday
 import { levelProgress, rankForLevel } from "../src/lib/gamification";
 import { completeTask, createTask, deleteTask, setHabitOccurrenceSkipped, updateTask, uncompleteTask } from "../src/app/dashboard/components/taskApi";
 import { THEME_CATALOG, useTheme } from "../src/app/components/theme";
+import { synchronizeNow } from "../src/lib/offline/syncEngine";
+import AccountCredentials from "../src/app/components/AccountCredentials";
 import ThemePicker from "../src/app/components/ThemePicker";
 import { TaskTier } from "../prisma/generated/enums";
 import SyncStatusBadge from "../src/app/dashboard/components/SyncStatusBadge";
@@ -23,10 +25,7 @@ import ThemeWallpaperToggle from "../src/app/components/ThemeWallpaperToggle";
 import CharacterMotionToggle from "../src/app/components/CharacterMotionToggle";
 import { CopyTaskButton, PasteTaskControl } from "../src/app/dashboard/components/TaskClipboardControls";
 import { compareQuestSchedule } from "../src/lib/taskClipboard";
-import { parseFocusCommand } from "../src/lib/assistant/focusCommands";
-import { parseFocusAudioCommand } from "../src/lib/assistant/compoundCommands";
-import { dispatchAudioCommand, parseAudioCommand } from "../src/lib/assistant/audioCommands";
-import { dispatchFocusCommand } from "../src/lib/assistant/focusCommands";
+import { collectOpenFocusTasks, executeDeviceControl, parseDeviceControl } from "../src/lib/assistant/deviceRuntime";
 import { parseNavigationCommand } from "../src/lib/assistant/localCommands";
 import { runAssistantRuleCommand } from "../src/lib/assistant/ruleCommands";
 
@@ -50,6 +49,8 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   const [tab, setTab] = useState<Tab>(() => !native && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("scrollTo") === "fam" ? "Fam" : "Today");
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const screenRef = useRef<HTMLElement>(null);
+  const [compactWake, setCompactWake] = useState(false);
+  const [compactDismissRequest, setCompactDismissRequest] = useState(0);
   const [section, setSection] = useState<"Quests" | "Habits" | "Backlog">("Quests");
   const [habitDay, setHabitDay] = useState("");
   const [settings, setSettings] = useState(false);
@@ -68,14 +69,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   const [skippedHabits, setSkippedHabits] = useState<Record<string, boolean>>({});
   const { update } = useTheme();
   const today = dayKey();
-  const focusTaskMap = new Map<string, { id: string; title: string }>();
-  for (const task of [...dailyTasks, ...weeklyTemplates, ...backlogTasks]) {
-    if (!task.isCompleted) {
-      const key = task.templateId || task.id;
-      if (!focusTaskMap.has(key)) focusTaskMap.set(key, { id: task.id, title: task.title });
-    }
-  }
-  const focusTasks = [...focusTaskMap.values()];
+  const focusTasks = collectOpenFocusTasks([...dailyTasks, ...weeklyTemplates, ...backlogTasks]);
   const todayInstances = dailyTasks.filter(task => task.scheduledDate && dayKey(new Date(task.scheduledDate)) === today);
   const todaysTasks = todayInstances.filter(task => !task.isSkipped);
   const habitsDue = weeklyTemplates.filter(task => task.repeatDays?.split(",").includes(String(new Date().getDay())))
@@ -112,6 +106,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   }, [todayCompanionLine]);
 
   const navigate = useCallback((next: Tab) => {
+    setCompactWake(false);
     const currentIndex = tabs.findIndex(({ name }) => name === tab);
     const nextIndex = tabs.findIndex(({ name }) => name === next);
     if (next !== tab) {
@@ -134,6 +129,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
     const listener = App.addListener("backButton", () => {
       const openDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
       if (openDialog) openDialog.close();
+      else if (compactWake) setCompactDismissRequest(value => value + 1);
       else if (fullGraph) setFullGraph(false);
       else if (editing) setEditing(null);
       else if (settings) setSettings(false);
@@ -142,7 +138,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
       else void App.minimizeApp();
     });
     return () => { void listener.then(handle => handle.remove()); };
-  }, [editing, settings, progress, fullGraph, tab, native, navigate]);
+  }, [editing, settings, progress, fullGraph, tab, native, navigate, compactWake]);
 
   function beginTabSwipe(event: React.TouchEvent<HTMLElement>) {
     const target = event.target;
@@ -157,7 +153,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   function finishTabSwipe(event: React.TouchEvent<HTMLElement>) {
     const start = touchStart.current;
     touchStart.current = null;
-    if (!start || settings || progress || fullGraph || editing || durationTask) return;
+    if (!start || compactWake || settings || progress || fullGraph || editing || durationTask) return;
     const touch = event.changedTouches[0];
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
@@ -174,6 +170,8 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   }
 
   async function runLocal(command: string): Promise<string | null> {
+    const deviceControl = parseDeviceControl(command);
+    if (deviceControl) return executeDeviceControl(deviceControl, { openTasks: focusTasks, onFocusStarted: () => { if (!compactWake) navigate("Focus"); } });
     const ruleReply = await runAssistantRuleCommand(user.id, command);
     if (ruleReply) return ruleReply;
     const destination = parseNavigationCommand(command);
@@ -188,33 +186,8 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
         navigate(target);
         return `Opened ${target}.`;
       }
-      if (destination === "settings") { setSettings(true); setProgress(false); return "Opened Settings."; }
+      if (destination === "settings") { setCompactWake(false); setSettings(true); setProgress(false); return "Opened Settings."; }
     }
-    const focusAudio = parseFocusAudioCommand(command);
-    const focus = focusAudio?.focus ?? parseFocusCommand(command);
-    if (focus) {
-      if (focus.kind !== "start") return dispatchFocusCommand(focus).message;
-      let task: { id: string; title: string } | undefined;
-      if (focus.taskQuery) {
-        const normalizeTitle = (title: string) => title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-        const matches = focusTasks.filter(candidate => normalizeTitle(candidate.title) === normalizeTitle(focus.taskQuery!));
-        if (matches.length !== 1) return matches.length
-          ? `More than one open task is named “${focus.taskQuery}”. Select the task in Tasks and start focus from there.`
-          : `I couldn’t find an open task named “${focus.taskQuery}”, so I didn’t start a timer.`;
-        task = matches[0];
-      }
-      const result = dispatchFocusCommand(focus, task, !task);
-      if (!result.success) return result.message;
-      navigate("Focus");
-      const started = result.message;
-      if (focusAudio) {
-        const audioReply = await dispatchAudioCommand(focusAudio.audio);
-        return `${started} ${audioReply}`;
-      }
-      return started;
-    }
-    const audio = parseAudioCommand(command);
-    if (audio) return dispatchAudioCommand(audio);
     const themeCommand = command.match(/^use (.+)$/)?.[1];
     const normalizeThemeName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const theme = themeCommand && THEME_CATALOG.find(({ id, name }) =>
@@ -329,7 +302,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
     })) :
     section === "Backlog" ? backlogTasks : [...dailyTasks].filter(task => !task.isSkipped).sort(compareQuestSchedule))
     .filter(task => task.title.toLowerCase().includes(filter.trim().toLowerCase()));
-  return <main className="mobile-dashboard field-workspace text-ink" data-native={native || undefined}>
+  return <main className="mobile-dashboard field-workspace text-ink" data-native={native || undefined} data-compact-wake={compactWake || undefined}>
     <header className="mobile-top">
       <button className="mobile-wordmark" onClick={() => navigate("Today")}><span className="mobile-mark" aria-hidden="true" />Git<span>Gud</span></button>
       <div className="ml-auto flex items-center gap-2">
@@ -340,7 +313,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
         </button>
       </div>
     </header>
-    <section ref={screenRef} className="mobile-screen" data-view={settings ? "settings" : progress ? "progress" : tab.toLowerCase()} aria-label={settings ? "Settings" : progress ? "Progress" : tab}
+    <section ref={screenRef} className="mobile-screen" data-view={compactWake ? "assistant" : settings ? "settings" : progress ? "progress" : tab.toLowerCase()} aria-label={compactWake ? "Compact assistant" : settings ? "Settings" : progress ? "Progress" : tab}
       onTouchStart={beginTabSwipe} onTouchEnd={finishTabSwipe}>
       {settings || progress ? <>
         <button className={control + " self-start flex items-center gap-2"} onClick={() => { setSettings(false); setProgress(false); }}><ArrowLeft size={16} /> Back</button>
@@ -353,6 +326,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
           <ThemePicker className="mobile-theme-picker" />
           <ThemeWallpaperToggle />
           <CharacterMotionToggle compact />
+          <AccountCredentials key={user.id} userId={user.id} onSaved={() => { void synchronizeNow(user.id).catch(() => {}); }} />
           <h2 className="font-bold">Assistant settings</h2>
           <div ref={setAssistantSettings} />
           <button className={control} onClick={() => onSignOut ? onSignOut() : void signOut()}>Sign out</button>
@@ -471,12 +445,14 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
         {fullGraph && <FullPerformanceGraph dayLogs={analysisLogs} onClose={() => setFullGraph(false)} />}
       </> : tab === "Fam" ? <div className="min-h-0 flex-1"><FamPageClient compact summary={famSummary} currentUserId={user.id} onNavDash={() => navigate("Today")} /></div>
         : null}
-      <div hidden={tab !== "Assistant" || settings || progress} className="flex-1 min-h-0">
-        <VoiceAssistantDock key={user.id} settingsContainer={assistantSettings} userId={user.id} activeScreen={assistantTask ? "task" : tab.toLowerCase()}
-          selectedTask={assistantTask} visible={tab === "Assistant" && !settings && !progress} embedded runLocal={runLocal}
-          onWake={() => navigate("Assistant")} />
+      <div data-assistant-surface hidden={!compactWake && (tab !== "Assistant" || settings || progress)} className="flex-1 min-h-0">
+        <VoiceAssistantDock key={user.id} settingsContainer={assistantSettings} userId={user.id} activeScreen={compactWake ? "assistant" : assistantTask ? "task" : tab.toLowerCase()}
+          selectedTask={compactWake ? null : assistantTask} visible={compactWake || (tab === "Assistant" && !settings && !progress)} embedded runLocal={runLocal}
+          compact={compactWake} compactDismissRequest={compactDismissRequest}
+          onCompactDismiss={() => setCompactWake(false)} onCompactExpand={() => navigate("Assistant")}
+          onWake={() => { if (native) setCompactWake(true); else navigate("Assistant"); }} />
       </div>
-      <Focus native={native} userId={user.id} tasks={focusTasks} visible={tab === "Focus" && !settings && !progress} />
+      <Focus native={native} userId={user.id} tasks={focusTasks} visible={!compactWake && tab === "Focus" && !settings && !progress} />
     </section>
     <nav className="mobile-nav" aria-label="GitGud tabs">
       {tabs.map(({ name, Icon }) => <button key={name} aria-current={!settings && !progress && tab === name ? "page" : undefined}

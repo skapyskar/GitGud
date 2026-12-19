@@ -2,9 +2,9 @@
 
 Updated: 2026-12-08
 
-## Current status: installed; voice checks await phone-side consent
+## Current status: foreground speech works; explicit-reference recovery verified
 
-The USB-connected device is a realme RMX5108 running Android 16 (API 36). ADB can read package metadata. The original `com.gitgud.app` package is version `1.2.4` / version code 7, debuggable, and ARM64. The isolated `com.gitgud.app.physicaltest` package is installed separately. Both apps currently deny `RECORD_AUDIO` and `POST_NOTIFICATIONS`. The system assistant role is held by Google; GitGud is not selected.
+The USB-connected device is a realme RMX5108 running Android 16 (API 36). ADB can read package metadata. The original `com.gitgud.app` package is version `1.2.4` / version code 7, debuggable, and ARM64. The isolated `com.gitgud.app.physicaltest` package is installed separately. Its `RECORD_AUDIO` permission is granted; `POST_NOTIFICATIONS` remains denied. The system assistant role is held by Google; GitGud is not selected.
 
 During the initial readiness pass, no app was launched or modified. After the user explicitly authorized the side-by-side method, the isolated `com.gitgud.app.physicaltest` APK was installed and launched. The existing `com.gitgud.app` package and its data remain present and untouched. No runtime permission or assistant-role setting was changed. The original package's configured API origin was inspected but never contacted. The baseline `app-debug.apk` points to `https://example.invalid`, so it is unsuitable for isolated acceptance.
 
@@ -23,17 +23,17 @@ During the initial readiness pass, no app was launched or modified. After the us
 |---|---|---|
 | Side-by-side launch and isolated backend login/sync | PASS | Installed package launched on Android 16; app UI reached Today dashboard. Server recorded credential login, mobile health and sync pull as HTTP 200 over the reverse tunnel. Existing package remained installed. |
 | Offline simple local read (typed, not voice) | PASS | With `adb reverse tcp:3000` temporarily removed, the installed app answered “Show my backlog” with five cached open tasks. The tunnel was restored immediately; no task state changed. This is a local text-path result, not microphone acceptance. |
-| Foreground microphone recognition and TTS | BLOCKED | Tapping the mic opened Android's `RECORD_AUDIO` consent dialog. No option was selected, so recognition/TTS has not started. |
+| Foreground microphone recognition and spoken response | PASS (single turn) | The user physically spoke “Show my backlog”; the recognized request and five open-task titles appeared in chat, and the user confirmed it worked. A second read-only spoken request was recognized and returned one scheduled task (“Compiler revision”). No recognizer confidence or speech/response latency was measured. |
 | Wake phrase plus same-breath command | BLOCKED | GitGud is not the selected assistant; no wake service was started. |
 | Wake from another app while unlocked | BLOCKED | Test app is installed, but microphone/notification permissions are denied and Google remains the selected system assistant. |
-| Follow-up conversation | BLOCKED | Requires user-granted microphone permission and physical speech input. |
+| Two-turn conversational reference | PARTIAL | After “How many open tasks do I have today?” returned one scheduled task, “What are the titles?” was recognized. The first attempt returned “Could not reach online AI” while the local Next server was not listening on port 3000. After restarting the server, it asked which category rather than using the preceding result. When the user then said “The one task you just found,” Skar identified “Compiler revision,” with tier S, daily recurrence, scheduled for Dec 8, not completed. This confirms explicit-reference recovery but also shows the shorter “What are the titles?” follow-up did not resolve its antecedent reliably. |
 | Focus and music controls | BLOCKED | No physical app/device action was issued. Browser results are recorded separately in `VOICE_ACCEPTANCE.md`. |
 | Spoken approval, cancellation, correction | BLOCKED | No proposal or voice confirmation was created. |
 | Touch-to-interrupt TTS | BLOCKED | No physical TTS output was started. |
 | Offline command and unavailable-provider behavior | BLOCKED | App session is active, but voice input and assistant path require microphone permission; no offline spoken command was tested. |
 | Permission revocation, backgrounding, audio-focus interruption | BLOCKED | Requires user-granted permissions and voice session setup; no revocation or interruption was induced. |
 
-Wake success, lost words, transcription accuracy, recognizer confidence, recognition/response latency, actual mic ownership, and speaker/headset behavior have **no physical measurements yet**. A sanitized logcat slice was checked after app launch; no speech/wake events were present because no voice session was started. The Android microphone permission dialog is currently open and awaits the user's choice. Acoustic barge-in remains unimplemented.
+Wake success, lost words, transcription accuracy, recognizer confidence, recognition/response latency, actual mic ownership, and speaker/headset behavior have **no quantitative physical measurements yet**. Foreground speech transcription is visibly functional for the three supplied utterances; one first-turn read result was grounded in a task visible in the isolated account. The initial follow-up failed during local-server downtime; after the server restart, the follow-up path responded but failed to resolve its antecedent. Microphone permission is granted for the test package; notification permission remains denied and Google remains the assistant app. Acoustic barge-in remains unimplemented.
 
 ## Installed test setup and remaining phone-side actions
 
@@ -49,7 +49,7 @@ This created package `com.gitgud.app.physicaltest`; it did not replace, uninstal
 adb reverse tcp:3000 tcp:3000
 ```
 
-Do not reinstall the test package. The phone is currently on its signed-in Today screen. Before voice tests, grant microphone and notification permissions for **GitGud Physical Test**, then select GitGud as the Android assistant for wake tests. Make those OS-level choices on the phone; they have not been changed by ADB.
+Do not reinstall the test package. The phone is currently on its signed-in Assistant screen. Microphone permission is granted for **GitGud Physical Test**. Notification permission and Android assistant-role changes remain user-controlled; grant/select them only if you want to exercise notification-backed or cross-app wake behavior.
 
 ## Acceptance protocol after permissions and assistant selection
 

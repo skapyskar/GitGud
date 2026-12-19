@@ -9,6 +9,12 @@ export async function GET() {
     const [row] = await prisma.$queryRaw<Array<{ ready: boolean }>>`
       SELECT
         to_regclass('"VerificationToken"') IS NOT NULL AND
+        to_regclass('"AuthAttemptLimit"') IS NOT NULL AND
+        to_regclass('"AssistantQualityReport"') IS NOT NULL AND
+        EXISTS (SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('"AssistantSettings"') AND attname = 'memoryAutoVersion' AND NOT attisdropped) AND
+        EXISTS (SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('"AssistantSettings"') AND attname = 'sessionSyncVersion' AND NOT attisdropped) AND
         to_regclass('"Session"') IS NOT NULL AND
         to_regclass('"SyncMutation"') IS NOT NULL AND
         to_regclass('"TaskChange"') IS NOT NULL AND

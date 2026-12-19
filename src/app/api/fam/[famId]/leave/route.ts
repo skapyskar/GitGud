@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { withFamMembershipTransaction } from "@/lib/famMembershipTransaction";
 import { requireUser } from "@/lib/api";
 import { getMembership, logActivity } from "@/lib/fam";
 
@@ -9,23 +9,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ fam
     if (error) return error;
     const { famId } = await params;
 
-    const membership = await getMembership(user.id, famId);
-    if (!membership) {
-      return NextResponse.json({ error: "You're not a member of this Fam" }, { status: 404 });
-    }
-    if (membership.role === "OWNER") {
-      return NextResponse.json(
-        { error: "Transfer ownership or delete the Fam before leaving" },
-        { status: 400 }
-      );
-    }
+    return await withFamMembershipTransaction(famId, async tx => {
+      const membership = await getMembership(user.id, famId, tx);
+      if (!membership) {
+        return NextResponse.json({ error: "You're not a member of this Fam" }, { status: 404 });
+      }
+      const fam = await tx.fam.findUniqueOrThrow({ where: { id: famId }, select: { ownerId: true } });
+      if (membership.role === "OWNER" || fam.ownerId === user.id) {
+        return NextResponse.json(
+          { error: "Transfer ownership or delete the Fam before leaving" },
+          { status: 400 }
+        );
+      }
 
-    await prisma.famMembership.delete({ where: { userId_famId: { userId: user.id, famId } } });
+      await tx.famMembership.delete({ where: { userId_famId: { userId: user.id, famId } } });
 
-    const label = user.username ? `@${user.username}` : user.name || "A member";
-    await logActivity(famId, "MEMBER_LEFT", `${label} left the Fam`, user.id);
+      const label = user.username ? `@${user.username}` : user.name || "A member";
+      await logActivity(famId, "MEMBER_LEFT", `${label} left the Fam`, user.id, tx);
 
-    return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true });
+    });
   } catch (err) {
     console.error("Leave fam error:", err);
     return NextResponse.json({ error: "Failed to leave Fam" }, { status: 500 });

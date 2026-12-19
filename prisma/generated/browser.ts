@@ -28,6 +28,16 @@ export type TaskChangeClock = Prisma.TaskChangeClockModel
  */
 export type TaskChange = Prisma.TaskChangeModel
 /**
+ * Model SyncChangeClock
+ * 
+ */
+export type SyncChangeClock = Prisma.SyncChangeClockModel
+/**
+ * Model SyncChange
+ * 
+ */
+export type SyncChange = Prisma.SyncChangeModel
+/**
  * Model User
  * 
  */
@@ -202,3 +212,13 @@ export type ReminderDelivery = Prisma.ReminderDeliveryModel
  * 
  */
 export type TaskTombstone = Prisma.TaskTombstoneModel
+/**
+ * Model AssistantQualityReport
+ * 
+ */
+export type AssistantQualityReport = Prisma.AssistantQualityReportModel
+/**
+ * Model AuthAttemptLimit
+ * 
+ */
+export type AuthAttemptLimit = Prisma.AuthAttemptLimitModel

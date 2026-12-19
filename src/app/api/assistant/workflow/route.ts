@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { transitionAssistantWorkflow } from "@/lib/assistant/workflow";
+import { getSavedAssistantWorkflowPlan, transitionAssistantWorkflow } from "@/lib/assistant/workflow";
 import { MAX_TIMETABLE_PERIODS, timetableTasks } from "@/lib/assistant/timetable";
+import { CONFIRMED_ASSISTANT_ACTION_TOOLS } from "@/lib/assistant/operationReceipt";
 
-const COMMITTED_TOOLS = new Set(["create_task", "complete_task", "approved", "approved_timetable"]);
+const COMMITTED_TOOLS = new Set<string>(CONFIRMED_ASSISTANT_ACTION_TOOLS);
 const CHANGE_KINDS = new Set(["create", "update", "delete", "undo_progress", "timetable"]);
 const CHANGE_INPUT_FIELDS = new Set(["taskId", "type", "title", "description", "tier", "category", "venue", "start", "end",
   "scheduledDate", "plannedStartTime", "plannedEndTime", "deadline", "allocatedDuration", "repeatDays"]);
@@ -25,6 +26,15 @@ function safeChanges(value: unknown): Array<{ kind: string; title: string; input
   });
 }
 
+function jsonRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function confirmedOperation(row: { toolName: string; resultJson: unknown }) {
+  if (COMMITTED_TOOLS.has(row.toolName)) return true;
+  return row.toolName.startsWith("assistant_device_") && jsonRecord(row.resultJson)?.accepted === true;
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireUser().catch(() => null);
   if (!auth) return NextResponse.json({ error: "GitGud could not check your session." }, { status: 503 });
@@ -43,27 +53,63 @@ export async function GET(req: NextRequest) {
     });
     if (!workflow) return NextResponse.json({ error: "No saved workflow exists for this request." }, { status: 404 });
     const operations = await prisma.assistantActionLog.findMany({ where: { userId: auth.user.id, workflowId: workflow.id },
-      orderBy: { createdAt: "asc" }, select: { id: true, toolName: true, operationId: true, createdAt: true, argsJson: true } });
+      orderBy: { createdAt: "asc" }, select: { id: true, toolName: true, operationId: true, createdAt: true, argsJson: true, resultJson: true } });
     const steps = await prisma.assistantWorkflowStep.findMany({ where: { workflowId: workflow.id }, orderBy: { ordinal: "asc" },
       select: { id: true, ordinal: true, operationId: true, capabilityId: true, state: true, receiptId: true, errorCode: true, createdAt: true, completedAt: true } });
     const pending = operations.some(row => row.toolName === "pending_approval" || row.toolName === "pending_timetable");
-    const committed = operations.some(row => COMMITTED_TOOLS.has(row.toolName));
-    if (["EXECUTING", "OUTCOME_UNKNOWN", "CANCEL_REQUESTED"].includes(workflow.status) && Date.now() - workflow.updatedAt.getTime() > 90_000) {
-      for (const step of steps.filter(item => item.state === "RUNNING")) {
+    const committed = operations.some(confirmedOperation);
+    const hasLegacyUncertainFailure = workflow.status === "FAILED" && steps.some(step =>
+      step.state === "FAILED" && step.errorCode === "no_action_receipt_after_timeout");
+    if ((["EXECUTING", "OUTCOME_UNKNOWN", "CANCEL_REQUESTED"].includes(workflow.status) || hasLegacyUncertainFailure) &&
+      Date.now() - workflow.updatedAt.getTime() > 90_000) {
+      for (const step of steps.filter(item => item.state === "RUNNING" || item.state === "OUTCOME_UNKNOWN" ||
+        (item.state === "FAILED" && item.errorCode === "no_action_receipt_after_timeout") ||
+        (item.state === "WAITING_DEVICE" && item.errorCode?.startsWith("device_claim:")))) {
         const operation = operations.find(row => row.operationId && row.operationId === step.operationId);
-        const state = operation?.toolName.startsWith("pending_") ? "WAITING_APPROVAL" : operation && COMMITTED_TOOLS.has(operation.toolName) ? "COMPLETED" : "FAILED";
-        await prisma.assistantWorkflowStep.updateMany({ where: { id: step.id, workflowId: workflow.id, state: "RUNNING" },
-          data: { state, receiptId: operation?.id, errorCode: state === "FAILED" ? "no_action_receipt_after_timeout" : null, completedAt: new Date() } });
-        await prisma.assistantWorkflowEvent.create({ data: { workflowId: workflow.id, state,
+        const state = operation?.toolName.startsWith("pending_") ? "WAITING_APPROVAL"
+          : operation && confirmedOperation(operation) ? "COMPLETED"
+            : step.state === "WAITING_DEVICE" && step.errorCode?.startsWith("device_claim:") ? "WAITING_DEVICE" : "OUTCOME_UNKNOWN";
+        const errorCode = state === "OUTCOME_UNKNOWN" ? "outcome_unknown_after_timeout"
+          : state === "WAITING_DEVICE" ? step.errorCode : null;
+        if (step.state === state && step.receiptId === operation?.id && step.errorCode === errorCode) continue;
+        const changed = await prisma.assistantWorkflowStep.updateMany({
+          where: { id: step.id, workflowId: workflow.id, state: step.state },
+          data: { state, receiptId: operation?.id, errorCode, completedAt: new Date() },
+        });
+        if (changed.count) await prisma.assistantWorkflowEvent.create({ data: { workflowId: workflow.id, state,
           code: "recovered_stalled_workflow_step", detailsJson: { stepId: step.id, state } } });
       }
-      const recoveredState = workflow.status === "CANCEL_REQUESTED"
-        ? committed ? pending ? "PARTIALLY_COMMITTED" : "COMMITTED" : "CANCELLED"
-        : pending && committed ? "PARTIALLY_COMMITTED" : pending ? "AWAITING_APPROVAL" : committed ? "COMMITTED" : "FAILED";
+      const reconciledSteps = await prisma.assistantWorkflowStep.findMany({ where: { workflowId: workflow.id },
+        select: { state: true, errorCode: true } });
+      const savedPlan = await getSavedAssistantWorkflowPlan(auth.user.id, workflow.id);
+      const planRecord = jsonRecord(savedPlan?.plan);
+      const planSteps = planRecord?.steps;
+      const planIds = Array.isArray(planSteps) ? planSteps.flatMap(step => {
+        const record = jsonRecord(step);
+        return typeof record?.id === "string" ? [record.id] : [];
+      }) : [];
+      const completedPlanIds = new Set(savedPlan?.completedStepIds ?? []);
+      const invalidSavedPlan = !Array.isArray(planSteps) || planSteps.length < 1 || planSteps.length > 8 ||
+        planIds.length !== planSteps.length || new Set(planIds).size !== planIds.length;
+      const incompletePlan = Boolean(savedPlan) && (invalidSavedPlan || planIds.some(id => !completedPlanIds.has(id)));
+      const deviceClaimPending = reconciledSteps.some(item => item.state === "WAITING_DEVICE" && item.errorCode?.startsWith("device_claim:"));
+      const deviceReceiptUnknown = operations.some(row => row.toolName.startsWith("assistant_device_") &&
+        jsonRecord(row.resultJson)?.outcomeUnknown === true);
+      const uncertain = deviceClaimPending || deviceReceiptUnknown || reconciledSteps.some(item =>
+        item.state === "RUNNING" || item.state === "OUTCOME_UNKNOWN");
+      const recoveredState = uncertain
+        ? committed ? "PARTIALLY_COMMITTED" : "OUTCOME_UNKNOWN"
+        : workflow.status === "CANCEL_REQUESTED"
+          ? committed && (pending || incompletePlan) ? "PARTIALLY_COMMITTED" : committed ? "COMMITTED" : "CANCELLED"
+          : pending && committed ? "PARTIALLY_COMMITTED"
+            : pending ? "AWAITING_APPROVAL"
+              : incompletePlan ? committed ? "PARTIALLY_COMMITTED" : "FAILED"
+                : committed ? "COMMITTED" : "FAILED";
       await transitionAssistantWorkflow(auth.user.id, workflow.id, recoveredState,
-        pending && committed ? "recovered_partial_with_pending_approval" : pending ? "recovered_pending_approval" :
-          committed ? "recovered_commit_receipt" : "recovered_without_action_receipt",
-        { operationCount: operations.length });
+        uncertain ? committed ? "recovered_partial_with_uncertain_step" : "recovered_uncertain_without_action_receipt"
+          : pending && committed ? "recovered_partial_with_pending_approval" : pending ? "recovered_pending_approval"
+            : incompletePlan ? "recovered_incomplete_plan" : committed ? "recovered_commit_receipt" : "recovered_without_action_receipt",
+        { operationCount: operations.length, ...(incompletePlan && { incompletePlan: true }) });
     }
     const current = await prisma.assistantWorkflow.findFirst({ where: { id: workflow.id, userId: auth.user.id },
       select: { status: true, updatedAt: true, events: { select: { state: true, code: true, createdAt: true }, orderBy: { createdAt: "asc" } } } });
@@ -85,9 +131,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ workflowId: workflow.id, status: current?.status ?? workflow.status,
       createdAt: workflow.createdAt.toISOString(), updatedAt: (current?.updatedAt ?? workflow.updatedAt).toISOString(),
       operations: operations.map(row => ({ tool: row.toolName, operationId: row.operationId,
-        state: row.toolName.startsWith("pending_") ? "approval_pending" : COMMITTED_TOOLS.has(row.toolName) ? "committed" : "recorded",
+         state: row.toolName.startsWith("pending_") ? "approval_pending" : confirmedOperation(row) ? "committed" : "recorded",
         createdAt: row.createdAt.toISOString() })),
-      steps: currentSteps.map(step => ({ ...step, createdAt: step.createdAt.toISOString(), completedAt: step.completedAt?.toISOString() ?? null })),
+      steps: currentSteps.map(step => ({ ...step,
+        ...(step.errorCode?.startsWith("device_claim:") ? { errorCode: "device_action_in_progress" } : {}),
+        createdAt: step.createdAt.toISOString(), completedAt: step.completedAt?.toISOString() ?? null })),
       approvals,
       events: (current?.events ?? []).map(event => ({ state: event.state, code: event.code, createdAt: event.createdAt.toISOString() })),
     }, { headers: { "Cache-Control": "no-store" } });

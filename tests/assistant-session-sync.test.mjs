@@ -61,3 +61,16 @@ test("session merge keeps newest edits, all starred sessions and only two recent
   assert.deepEqual(result.map(item => item.id), ["work-00001", "work-00003", "starred-02", "starred-01"]);
   assert.equal(result[0].messages[0].text, "newer");
 });
+
+test("local chat updates preserve independent sessions and do not stamp a no-op as newer", async () => {
+  const { updateLocalChatMessages } = await import("../src/lib/assistant/localChatState.ts");
+  const before = [session("session-0001", 1), session("session-0002", 2)];
+  assert.equal(updateLocalChatMessages(before, "session-0001", messages => messages), before);
+  assert.equal(updateLocalChatMessages(before, "missing", []), before);
+  const next = updateLocalChatMessages(before, "session-0001", messages => [...messages, { role: "assistant", text: "Wake response" }], Date.parse(at(3)));
+  assert.equal(next[0].messages.length, 2);
+  assert.equal(next[0].updatedAt, at(3));
+  assert.equal(next[1], before[1]);
+  assert.equal(before[0].messages.length, 1);
+  assert.equal(mergeAssistantSessions(next, before).find(item => item.id === "session-0001").messages.length, 2);
+});

@@ -14,10 +14,24 @@ registerHooks({
   },
 });
 
-const { interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseThemeCommand, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, taskReference } = await import("../src/lib/assistant/localCommands.ts");
+const { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseLocalCommand, parseNavigationCommand, parseThemeCommand, resolveLocalTaskMetadataUpdates, resolveWeekdayDate, taskReference } = await import("../src/lib/assistant/localCommands.ts");
 const { formatPendingSyncSummary } = await import("../src/lib/assistant/syncStatus.ts");
-const { formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } = await import("../src/lib/assistant/localTaskSearch.ts");
+const { findOfflineTaskTitleCandidates, formatOfflineTaskDetails, formatTaskScheduleDetails, rankOfflineTaskTitleCandidates, recommendNextOfflineTask, searchOfflineTasks } = await import("../src/lib/assistant/localTaskSearch.ts");
 const themes = JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../src/app/components/themes.json", import.meta.url), "utf8"));
+
+test("local conversational follow-ups resolve previous action and recommendation references", () => {
+  for (const question of ["What exactly did you change in your previous response?", "What did you just update?", "What changed?"]) {
+    assert.equal(classifyLocalFollowUp(question), "what-changed", question);
+  }
+  for (const question of ["Explain why you recommended that task", "Why did you suggest this one?", "Why that task?"]) {
+    assert.equal(classifyLocalFollowUp(question), "why-recommendation", question);
+  }
+  assert.equal(classifyLocalFollowUp("What tasks are due tomorrow?"), null);
+  assert.equal(classifyLocalFollowUp("Don't change the task"), null);
+  assert.equal(formatLocalChangeFollowUp("Marked Compiler revision complete."), "My last local action was: Marked Compiler revision complete.");
+  assert.equal(formatLocalChangeFollowUp(undefined, "I found three tasks."), "My previous local reply was: I found three tasks.");
+  assert.equal(formatLocalChangeFollowUp(undefined, undefined), null);
+});
 
 test("offline commands recognize common natural variants without changing their intent", () => {
   assert.deepEqual(parseLocalCommand("Skar, what's on my plate today?"), { kind: "list", list: "today" });
@@ -29,6 +43,18 @@ test("offline commands recognize common natural variants without changing their 
     { kind: "complete", target: "revise operating systems" });
   assert.deepEqual(parseLocalCommand("finish read chapter 4"),
     { kind: "complete", target: "read chapter 4" });
+});
+
+test("offline task count and titles-only questions stay read-only across common speech substitutions", () => {
+  const expected = { kind: "search", query: "", list: "all", status: "open", titlesOnly: true };
+  assert.deepEqual(parseLocalCommand("How many open tasks do I have and give their titles only"), expected);
+  assert.deepEqual(parseLocalCommand("How many open teams I have and give their titles only"), {
+    kind: "clarifyInventory", prompt: "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names.",
+  });
+  assert.equal(parseLocalCommand("Show my teams"), null,
+    "An unqualified team list stays on the Fam context path instead of becoming a task read.");
+  assert.equal(parseLocalCommand("Create a team called project group"), null,
+    "The speech correction applies only to read-only task inventory questions, never task mutations.");
 });
 
 test("offline structured interpretation accepts complete create compounds and rejects any unresolved or negated clause", () => {
@@ -200,6 +226,14 @@ test("offline habit creation supports daily and selected-weekday recurrence", ()
     { kind: "create", title: "Gym", list: "weekly habit", repeatDays: "1,3,5" });
   assert.deepEqual(parseLocalCommand("new weekly habit named Walk on weekends"),
     { kind: "create", title: "Walk", list: "weekly habit", repeatDays: "0,6" });
+  assert.equal(parseLocalCommand("Create a daily habit across all 7 days"), null,
+    "Recurrence wording without a title must clarify instead of becoming the task title.");
+  assert.deepEqual(parseLocalCommand("Create a daily habit called Tea Time every day"),
+    { kind: "create", title: "Tea Time", list: "weekly habit", repeatDays: "0,1,2,3,4,5,6" });
+  assert.equal(parseLocalCommand("Create a habit called Tea Time across all seven days from 7pm to 8pm at tier A"), null,
+    "Unmodeled schedule and priority clauses must not be embedded into a habit title.");
+  assert.equal(parseLocalCommand("Create a habit called Tea Time every day from 7:00 p.m. to 8:00 p.m."), null,
+    "Unmodeled clock times must not be embedded into a habit title.");
   assert.equal(parseLocalCommand("create a weekly habit called Gym every Monday and never skip"), null);
   assert.equal(parseLocalCommand("create a weekly habit called Gym every occasionally"), null);
 });
@@ -302,11 +336,25 @@ test("offline task search recognizes clear requests and filters the local task p
     { id: "2", title: "Networks project", type: "BACKLOG", venue: "SJT423", isCompleted: false },
     { id: "3", title: "Networks habit", type: "WEEKLY", isCompleted: false },
     { id: "4", title: "Done networks", type: "DAILY", isCompleted: true },
+    { id: "5", title: "Data Structures and Algorithms", type: "BACKLOG", isCompleted: false },
+    { id: "6", title: "Software Engineering Lab", type: "BACKLOG", isCompleted: false },
+    { id: "7", title: "Network Engineering", type: "BACKLOG", isCompleted: false },
   ];
   assert.deepEqual(searchOfflineTasks(tasks, "networks", "all").matches.map(task => task.id), ["1", "3", "2"]);
   assert.deepEqual(searchOfflineTasks(tasks, "networks", "backlog").matches.map(task => task.id), ["2"]);
   assert.deepEqual(searchOfflineTasks(tasks, "networks", "habits").matches.map(task => task.id), ["3"]);
   assert.deepEqual(searchOfflineTasks(tasks, "networks sjt423", "all").matches.map(task => task.id), ["2"]);
+  assert.deepEqual(searchOfflineTasks(tasks, "DSA", "all").matches.map(task => task.id), ["5"]);
+  assert.equal(searchOfflineTasks(tasks, "DSA", "today").total, 0, "Fuzzy candidates must still honor list scope.");
+  assert.deepEqual(searchOfflineTasks(tasks, "softwre engneering", "all").matches.map(task => task.id), ["6", "7"],
+    "The closest title ranks first while related fallback candidates remain visible for user disambiguation.");
+  const manyTasks = Array.from({ length: 60 }, (_, index) => ({ id: `open-${index}`, title: `Open task ${index}`, isCompleted: false }));
+  assert.equal(searchOfflineTasks(manyTasks, "", "all", { status: "open", limit: 50 }).matches.length, 50,
+    "A titles-only inventory can return a bounded larger page without changing the default search page size.");
+  assert.equal(searchOfflineTasks(manyTasks, "", "all", { status: "open", limit: 50 }).total, 60);
+  assert.equal(searchOfflineTasks(manyTasks, "", "all", { status: "open" }).matches.length, 8);
+  assert.deepEqual(searchOfflineTasks(tasks, "networks", "all").matches.map(task => task.id), ["1", "3", "2"],
+    "Literal results take precedence over similar fallback candidates.");
   assert.equal(searchOfflineTasks(tasks, "missing", "all").total, 0);
 });
 
@@ -322,10 +370,40 @@ test("fuzzy offline task titles only rank safe clarification candidates", () => 
   assert.deepEqual(rankOfflineTaskTitleCandidates(tasks, "", 5), []);
 });
 
+test("natural task descriptions fall back from substring to clarification-only title ranking", () => {
+  const tasks = [
+    { id: "lab", title: "Software Engineering Lab", isCompleted: false },
+    { id: "notes", title: "Software Engineering notes", isCompleted: false },
+    { id: "math", title: "Math revision", isCompleted: false },
+  ];
+
+  // Regression from the physical acceptance report: the spoken description
+  // is a meaningful subset of the title, but not a literal substring match.
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "my software engineering task").map(task => task.id), ["lab", "notes"]);
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "software engineering lab").map(task => task.id), ["lab"]);
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "something unrelated"), []);
+  assert.deepEqual(parseLocalCommand("Mark my software engineering task done"),
+    { kind: "complete", target: "my software engineering task" });
+  assert.deepEqual(parseLocalCommand("Mak my software engineering task done"),
+    { kind: "complete", target: "my software engineering task" },
+    "A single speech-recognition typo in the action verb is recoverable when only one complete command grammar matches.");
+  assert.equal(parseLocalCommand("Mak my software engineering task"), null,
+    "A typo without enough action context is not guessed into a mutation.");
+});
+
 test("lightweight title synonyms improve clarification candidates without exact-mutation authority", () => {
   const task = { id: "revision", title: "Compiler revision", version: 2 };
   assert.deepEqual(rankOfflineTaskTitleCandidates([task], "review"), [task]);
   assert.deepEqual(rankOfflineTaskTitleCandidates([task], "change"), []);
+});
+
+test("generated title initials and single-token recognition slips only suggest candidates", () => {
+  const tasks = [
+    { id: "dsa", title: "Data Structures and Algorithms" },
+    { id: "software", title: "Software Engineering Lab" },
+  ];
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "DSA"), [tasks[0]]);
+  assert.deepEqual(findOfflineTaskTitleCandidates(tasks, "softwre engneering"), [tasks[1]]);
 });
 
 test("offline task detail requests resolve to a read-only task inspection intent", () => {
@@ -414,6 +492,15 @@ test("navigation intent does not absorb ordinary task and agenda requests", () =
   assert.deepEqual(parseLocalCommand("show my tasks today"), { kind: "list", list: "today" });
 });
 
+test("singular task-list speech transcripts remain reads instead of becoming navigation", () => {
+  for (const phrase of ["Show my task", "Show me my task", "List my task"]) {
+    assert.deepEqual(parseLocalCommand(phrase), { kind: "list", list: "all" }, phrase);
+    assert.equal(parseNavigationCommand(phrase), null, phrase);
+  }
+  assert.equal(parseNavigationCommand("open my task"), "tasks");
+  assert.equal(parseNavigationCommand("show me the tasks page"), "tasks");
+});
+
 test("offline theme commands resolve every shipped theme by full name or ID", () => {
   for (const theme of themes) {
     const byName = themes.find(item => item.name === theme.name);
@@ -479,4 +566,18 @@ test("offline task corrections preserve contextual references for the latest sin
     { kind: "rename", target: "that", title: "Review compiler diagnostics" });
   assert.equal(parseLocalCommand("Don't delete it"), null);
   assert.equal(parseLocalCommand("Make it urgent and then delete that"), null);
+});
+
+test("Nova priority requests update existing tasks instead of creating new ones", () => {
+  assert.deepEqual(parseLocalCommand("Make the new task tier a"), { kind: "prioritize", target: "the new task", tier: "A" });
+  assert.deepEqual(parseLocalCommand("The existing task called new task change it to tier a"), { kind: "prioritize", target: "new task", tier: "A" });
+  assert.deepEqual(parseLocalCommand("Hey Nova, set DBMS to tier B"), { kind: "prioritize", target: "DBMS", tier: "B" });
+  assert.equal(parseLocalCommand("Do not make the new task tier A"), null);
+});
+
+test("a current tier selection is not a destination priority", async () => {
+  const { parseCurrentTierChoice } = await import("../src/lib/assistant/localCommands.ts");
+  assert.equal(parseCurrentTierChoice("The task I want to change is the one with Tier C"), "C");
+  assert.equal(parseCurrentTierChoice("the one with C tier"), "C");
+  assert.equal(parseCurrentTierChoice("Change the task with tier C to tier A"), null);
 });

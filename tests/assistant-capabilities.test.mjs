@@ -39,6 +39,12 @@ test("backlog and routine-name aliases normalize only when meaning is unambiguou
     { status: "backlog", list: "daily" });
 });
 
+test("task search pagination is bounded to the published tool contract", () => {
+  assert.deepEqual(normalizeCapabilityArguments("search_tasks", { limit: 100, offset: 5000 }), { limit: 20, offset: 1000 });
+  assert.deepEqual(normalizeCapabilityArguments("search_tasks", { limit: 0, offset: -1 }), { limit: 1, offset: 0 });
+  assert.deepEqual(normalizeCapabilityArguments("search_tasks", { limit: "20" }), { limit: "20" });
+});
+
 test("unrecognized weekday encodings fail schema validation after normalization", () => {
   const [capability] = registerAssistantCapabilities([{ name: "create_task", description: "Create task", parameters: {
     type: "object", required: ["title"], properties: { title: { type: "string" }, repeatDays: {
@@ -344,6 +350,8 @@ test("task schedule validation permits clearing optional fields and requires val
   assert.match(validateTaskScheduleArguments("update_task", { taskId: "task-1", plannedStartTime: "", plannedEndTime: "2026-12-07T10:00:00+05:30" }), /both be set or both cleared/);
   assert.match(validateTaskScheduleArguments("update_task", { taskId: "task-1", plannedStartTime: "2026-12-07T09:00:00+05:30" }), /supplied or cleared together/);
   assert.match(validateTaskScheduleArguments("update_task", { taskId: "task-1", plannedStartTime: "tomorrow", plannedEndTime: "2026-12-07T10:00:00+05:30" }), /valid date or time/);
+  assert.match(validateTaskScheduleArguments("create_task", { plannedStartTime: "2026-12-07T09:00:00", plannedEndTime: "2026-12-07T10:00:00" }), /explicit timezone offset/);
+  assert.equal(validateTaskScheduleArguments("create_task", { plannedStartTime: "2026-12-07T09:00:00+05:30", plannedEndTime: "2026-12-07T10:00:00+05:30" }), null);
   assert.match(validateTaskScheduleArguments("update_task", { taskId: "task-1", plannedStartTime: "2026-12-07T10:00:00+05:30", plannedEndTime: "2026-12-07T09:00:00+05:30" }), /must be later/);
   assert.match(validateTaskScheduleArguments("update_task", { taskId: "task-1", repeatDays: "1,1" }), /unique weekday/);
   assert.equal(validateTaskScheduleArguments("update_task", { taskId: "task-1", plannedStartTime: "2026-12-07T09:00:00+05:30", plannedEndTime: "2026-12-07T10:00:00+05:30", repeatDays: "1,3,5" }), null);

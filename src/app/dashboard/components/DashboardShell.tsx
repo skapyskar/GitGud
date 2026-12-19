@@ -14,9 +14,9 @@ import VoiceAssistantDock from "./VoiceAssistantDock";
 import StatsPanel from "./StatsPanel";
 import { Modal, ModalTitle } from "../../components/ui";
 import { getOfflineSnapshot, hydrateLocalSnapshot } from "@/lib/offline/syncEngine";
-import { dispatchAudioCommand, parseAudioCommand } from "@/lib/assistant/audioCommands";
-import { dispatchFocusCommand, parseFocusCommand } from "@/lib/assistant/focusCommands";
+import { collectOpenFocusTasks, executeDeviceControl, parseDeviceControl } from "@/lib/assistant/deviceRuntime";
 import { runAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
+import { clearWakeSession } from "@/lib/voice/speech";
 
 const phoneQuery = "(max-width: 767px)";
 function subscribeToWidth(listener: () => void) {
@@ -69,8 +69,19 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
       setHydratedWeekly(tasks.filter(task => task.type === "WEEKLY"));
       setHydratedBacklog(tasks.filter(task => task.type === "BACKLOG"));
     };
+    let serverRefresh: number | undefined;
     const refresh = () => { void update().catch(() => {}); };
+    const refreshSharedServerState = (event: Event) => {
+      const kinds = (event as CustomEvent<{ kinds?: string[] }>).detail?.kinds ?? ["*"];
+      if (!kinds.some(kind => kind === "*" || kind === "User" || kind === "DayLog" || kind.startsWith("Fam"))) return;
+      if (serverRefresh !== undefined) window.clearTimeout(serverRefresh);
+      serverRefresh = window.setTimeout(() => {
+        serverRefresh = undefined;
+        router.refresh();
+      }, 150);
+    };
     window.addEventListener("gitgud:sync-updated", refresh);
+    window.addEventListener("gitgud:shared-state-invalidated", refreshSharedServerState);
     (async () => {
       try {
         if (cacheServerProps) await hydrateLocalSnapshot(user.id, {
@@ -86,9 +97,11 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
     })();
     return () => {
       cancelled = true;
+      if (serverRefresh !== undefined) window.clearTimeout(serverRefresh);
       window.removeEventListener("gitgud:sync-updated", refresh);
+      window.removeEventListener("gitgud:shared-state-invalidated", refreshSharedServerState);
     };
-  }, [user, dailyTasks, backlogTasks, weeklyTemplates, dayLogs, famSummary, cacheServerProps]);
+  }, [user, dailyTasks, backlogTasks, weeklyTemplates, dayLogs, famSummary, cacheServerProps, router]);
 
   const dashRef = useRef<HTMLDivElement>(null);
   const grindRef = useRef<HTMLDivElement>(null);
@@ -144,7 +157,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
   }, [compact]);
 
   if (compact) return <FlashToastProvider>
-    <MobileDashboard key={user.id} native={false} onSignOut={() => void signOut({ callbackUrl: "/" })}
+    <MobileDashboard key={user.id} native={false} onSignOut={() => { void clearWakeSession().catch(() => {}).then(() => signOut({ callbackUrl: "/" })); }}
       user={{ ...user, xp, streakDays: accountProgress?.streakDays ?? user.streakDays }}
       dayLogs={accountProgress?.dayLogs ?? dayLogs} dailyTasks={hydratedDaily}
       weeklyTemplates={hydratedWeekly} backlogTasks={hydratedBacklog} isGitHubLinked={false} famSummary={famSummary} />
@@ -155,10 +168,9 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
       <main className="desktop-workspace field-workspace">
         <VoiceAssistantDock key={user.id} userId={user.id} activeScreen={activePage === 0 ? "overview" : activePage === 1 ? "habits" : activePage === 2 ? "dump" : "fam"}
           runLocal={async phrase => {
-            const focusCommand = parseFocusCommand(phrase);
-            if (focusCommand) return dispatchFocusCommand(focusCommand).message;
-            const audioCommand = parseAudioCommand(phrase);
-            return audioCommand ? dispatchAudioCommand(audioCommand) : await runAssistantRuleCommand(user.id, phrase);
+            const control = parseDeviceControl(phrase);
+            return control ? executeDeviceControl(control, { openTasks: collectOpenFocusTasks([...hydratedDaily, ...hydratedWeekly, ...hydratedBacklog]) })
+              : await runAssistantRuleCommand(user.id, phrase);
           }}
           openRequest={assistantOpenRequest} onNavigate={destination => {
             if (destination === "today") { setShowAnalysis(false); scrollToRef(dashRef); return "Opened Today."; }
