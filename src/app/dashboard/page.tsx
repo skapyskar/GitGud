@@ -3,7 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { ensureTodayLog } from "@/lib/api";
-import { dayLogKey, dayStart } from "@/lib/dates";
+import { dayKey, dayLogKey, dayStart } from "@/lib/dates";
 import { computeFamRankingScore, famMemberContribution, getFamGlobalRank } from "@/lib/fam";
 import { levelFromXP } from "@/lib/gamification";
 import RewardProvider from "../components/RewardLayer";
@@ -129,7 +129,7 @@ export default async function DashboardPage() {
 
   return (
     <RewardProvider>
-      <DashboardShell
+      <DashboardShell initialDay={dayKey()}
         user={{
           id: user.id,
           name: user.name,

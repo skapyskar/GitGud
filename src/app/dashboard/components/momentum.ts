@@ -14,10 +14,10 @@ export function buildDayMap(dayLogs: DayLogLike[]): Map<string, number> {
 }
 
 /** Trailing `n` days of XP ending today, oldest first. */
-export function trailingDays(dayMap: Map<string, number>, n: number): number[] {
+export function trailingDays(dayMap: Map<string, number>, n: number, end = new Date()): number[] {
   const out: number[] = [];
   for (let i = n - 1; i >= 0; i--) {
-    const d = new Date();
+    const d = new Date(end);
     d.setDate(d.getDate() - i);
     out.push(dayMap.get(dayKey(d)) ?? 0);
   }

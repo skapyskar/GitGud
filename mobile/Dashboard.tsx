@@ -67,7 +67,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   const [taskTool, setTaskTool] = useState<"search" | "add" | null>(null);
   const busyTasks = useRef(new Set<string>());
   const [durationTask, setDurationTask] = useState<Task | null>(null);
-  const [shiftTask, setShiftTask] = useState<Task | null>(null);
+  const [shiftTask, setShiftTask] = useState<(Task & { openedAt: Date }) | null>(null);
   const [shiftError, setShiftError] = useState("");
   const [skippedHabits, setSkippedHabits] = useState<Record<string, boolean>>({});
   const { update } = useTheme();
@@ -430,7 +430,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
               <p>{filter ? "Try another search." : tab === "Today" ? "Nothing due today." : section === "Quests" ? "Add a quest to make a plan." : "Add an item above when you’re ready."}</p></div>
           </div>}
           {items.map(task => <article key={task.id} className="mobile-task flex min-w-0 items-center gap-2 min-h-[58px] px-2.5" data-task-id={task.id}>
-            {task.type === "BACKLOG" && !task.isCompleted ? <button type="button" className="mobile-task-check grid size-11 shrink-0 place-items-center" aria-label={`Shift ${task.title} to today`} title="Shift to today" onClick={() => { setShiftError(""); setShiftTask(task); }}><ArrowRight size={18} aria-hidden="true" /></button> :
+            {task.type === "BACKLOG" && !task.isCompleted ? <button type="button" className="mobile-task-check grid size-11 shrink-0 place-items-center" aria-label={`Shift ${task.title} to today`} title="Shift to today" onClick={() => { setShiftError(""); setShiftTask({ ...task, openedAt: new Date() }); }}><ArrowRight size={18} aria-hidden="true" /></button> :
               <button className="mobile-task-check grid size-11 shrink-0 place-items-center" aria-pressed={task.isCompleted} disabled={task.isSkipped} aria-label={task.isSkipped ? "Skipped today" : task.isCompleted ? "Undo completion" : `Log completion ${(task.completedFrequency ?? 0) + 1}`}
               onClick={() => void toggleTask(task)}><Check size={17} aria-hidden="true" /></button>}
             <button className="min-w-0 flex-1 text-left" onClick={() => edit(task)}>
@@ -494,7 +494,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
     </nav>
     {shiftTask && <ScheduleTaskModal key={shiftTask.id} mode="schedule" heading="Shift to today" taskTitle={shiftTask.title}
       initial={{ tier: shiftTask.tier, category: shiftTask.category, venue: shiftTask.venue ?? "", frequency: shiftTask.frequency,
-        duration: shiftTask.allocatedDuration, deadlineTime: shiftTask.deadlineTime && dayKey(new Date(shiftTask.deadlineTime)) === dayKey() && +new Date(shiftTask.deadlineTime) > Date.now() ? localDateTime(shiftTask.deadlineTime).slice(11) : "" }}
+        duration: shiftTask.allocatedDuration, deadlineTime: shiftTask.deadlineTime && dayKey(new Date(shiftTask.deadlineTime)) === dayKey(shiftTask.openedAt) && +new Date(shiftTask.deadlineTime) > shiftTask.openedAt.getTime() ? localDateTime(shiftTask.deadlineTime).slice(11) : "" }}
       error={shiftError} submitLabel="Shift to today" onSubmit={shiftToToday} onClose={() => { if (!busyTasks.current.has(shiftTask.id)) setShiftTask(null); }} />}
     {durationTask && <div className="mobile-edit" role="dialog" aria-modal="true" aria-label="Confirm task duration">
       <div className="mobile-editor glass r-xl p-4 grid gap-3">

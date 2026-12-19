@@ -38,9 +38,13 @@ try {
 
   const page = await context.newPage();
   await page.route("**/api/sync/pull*", route => route.abort("failed"));
+  const hydrationErrors = [];
+  page.on("pageerror", error => { if (/hydration|react error #418/i.test(error.message)) hydrationErrors.push(error.name); });
+  const started = performance.now();
   await page.goto("/dashboard");
   const failedBadge = page.getByRole("button", { name: "Sync failed", exact: true });
   await failedBadge.waitFor();
+  console.log("Dashboard to initial sync status (ms)", Math.round(performance.now() - started));
   await failedBadge.click();
 
   const panel = page.getByRole("region", { name: "Sync needs attention" });
@@ -100,6 +104,26 @@ try {
   assert.equal(onlinePosts, 0);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM "Task" WHERE "userId"=$1 AND NOT "isCompleted"', [userId])).rows[0].n, 2);
   console.log("Skar UI passed Monday recurrence, habits, Focus state, duplicate guard, pause and stop without chat API calls");
+  const work = await page.evaluate(async account => {
+    let scans = 0;
+    const original = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === "tasks") scans++;
+      return original.apply(this, args);
+    };
+    try {
+      const burst = async domains => {
+        scans = 0;
+        for (let i = 0; i < 10; i++) window.dispatchEvent(new CustomEvent("gitgud:sync-updated", { detail: { userId: account, domains } }));
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return scans;
+      };
+      return { idle: await burst([]), dirty: await burst(["tasks"]) };
+    } finally { IDBObjectStore.prototype.getAll = original; }
+  }, userId);
+  console.log("Ten idle and ten dirty events, task scans", work, "hydration errors", hydrationErrors.length);
+  assert.deepEqual(work, { idle: 0, dirty: 1 });
+  assert.deepEqual(hydrationErrors, []);
   await page.close();
   console.log("Browser sync diagnostics acceptance passed: authenticated failure, safe report, explicit retry and recovery.");
 } finally {

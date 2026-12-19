@@ -97,7 +97,9 @@ function AccountSyncStatus({ userId, inline }: { userId: string; inline: boolean
     void getSyncStatus(userId).then(snapshot => {
       if (!disposed) storeStatus(snapshot);
     }).catch(() => {}).then(() => {
-      if (!disposed) void handleSync(false, true);
+      if (!disposed) void handleSync(false, true).then(ok => {
+        if (ok && !disposed) window.dispatchEvent(new CustomEvent("gitgud:account-snapshot-synced", { detail: { userId } }));
+      });
     });
     let realtime: SupabaseClient | null = null;
     let realtimeChannel: ReturnType<SupabaseClient["channel"]> | null = null;
@@ -180,7 +182,9 @@ function AccountSyncStatus({ userId, inline }: { userId: string; inline: boolean
           realtimeChannel = realtime.channel(`user:${userId}`, {
             config: { private: true, broadcast: { ack: false, self: false } },
           }).on("broadcast", { event: "sync-invalidate" }, queueAuthoritativeSync);
+          const subscribedChannel = realtimeChannel;
           realtimeChannel.subscribe((status) => {
+            if (disposed || subscribedChannel !== realtimeChannel) return;
             if (status === "SUBSCRIBED") {
               if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
               reconnectTimer = undefined;
@@ -216,7 +220,11 @@ function AccountSyncStatus({ userId, inline }: { userId: string; inline: boolean
 
     const onOnline = () => { void handleSync(); if (!realtimeReady) void connectRealtime(); };
     const onOffline = () => void refresh();
-    const onSyncUpdated = () => void refresh();
+    const onSyncUpdated = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.userId && detail.userId !== userId) return;
+      void refresh();
+    };
     const onVisibility = () => {
       if (document.visibilityState === "visible" && navigator.onLine) {
         void handleSync();

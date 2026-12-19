@@ -1,3 +1,4 @@
+import { affectsSnapshot, observeSnapshot } from "../src/lib/offline/snapshotEvents";
 import { useEffect, useState, type ComponentProps, type FormEvent } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import { App } from "@capacitor/app";
@@ -107,7 +108,8 @@ function MobileApp() {
         focusTaskId });
     };
     // Collapse event bursts, including sync-updated followed by snapshot-synced.
-    const updated = () => {
+    const updated = (event?: Event) => {
+      if (event && !affectsSnapshot(event, account, ["tasks"])) return;
       if (!active || timer !== undefined) return;
       timer = window.setTimeout(() => { timer = undefined; void syncRules(); }, 150);
     };
@@ -118,7 +120,11 @@ function MobileApp() {
     };
     const resume = App.addListener("appStateChange", state => { if (state.isActive) updated(); });
     const online = () => { rulesUpdated(); };
-    const snapshotSynced = () => { updated(); void suggestFromSnapshot("sync"); };
+    const snapshotSynced = (event: Event) => {
+      if ((event as CustomEvent).detail?.userId !== account) return;
+      updated();
+      void suggestFromSnapshot("sync");
+    };
     const focusCompleted = (event: Event) => {
       const detail = (event as CustomEvent<{ taskId?: string | null }>).detail;
       void suggestFromSnapshot("focus-completed", detail?.taskId);
@@ -159,9 +165,9 @@ function MobileApp() {
     if (!account || reauth) return;
     let live = true;
     let hasProfile = false;
-    async function load() {
+    async function load(current = () => live) {
       const snapshot = await getOfflineSnapshot(account!);
-      if (!live || snapshot.userProfile?.id !== account) return;
+      if (!current() || snapshot.userProfile?.id !== account) return;
       hasProfile = true;
       const tasks = snapshot.tasks as unknown as Dashboard["dailyTasks"];
       setDashboard({ user: snapshot.userProfile as Dashboard["user"],
@@ -170,20 +176,21 @@ function MobileApp() {
         dayLogs: snapshot.dayLogs as unknown as Dashboard["dayLogs"], isGitHubLinked: false,
         famSummary: null, cacheServerProps: false });
     }
-    const refresh = () => { void load().catch(() => live && setError("Could not read account data")); };
+    const unsubscribe = observeSnapshot(account, ["tasks", "profile", "logs"], load, () => setError("Could not read account data"));
     const login = () => { if (live) { clearAccountProfileCache(); clearFamMineCache(); setCreateAccount(false); setReauth(true); setDashboard(null); } };
     const sync = async () => {
       try {
-        if (!hasProfile) await checkMobileBackend();
+        if (hasProfile) return;
+        await checkMobileBackend();
         if (!live) return;
         await synchronizeNow(account);
-        if (live) { setError(""); window.dispatchEvent(new Event("gitgud:account-snapshot-synced")); }
+        if (live) setError("");
       } catch (error) {
         if (live) setError(error instanceof Error ? error.message : "Sync unavailable. Your changes are saved on this device.");
       }
     };
     window.addEventListener("gitgud:reauthenticate", login);
-    window.addEventListener("gitgud:sync-updated", refresh);
+    // The mounted status badge owns subsequent pulls, including reconnect.
     window.addEventListener("online", sync);
     void load().then(() => { if (live) return sync(); }).catch(() => {
       if (live) setError("Could not read account data");
@@ -191,7 +198,7 @@ function MobileApp() {
     return () => {
       live = false;
       window.removeEventListener("gitgud:reauthenticate", login);
-      window.removeEventListener("gitgud:sync-updated", refresh);
+      unsubscribe();
       window.removeEventListener("online", sync);
     };
   }, [account, reauth, retry]);

@@ -1,3 +1,4 @@
+import { setMeta } from "../src/lib/offline/db";
 import { registerPlugin } from "@capacitor/core";
 import { recordSkarDiagnostic, type DiagnosticRoute } from "../src/lib/voice/diagnostics";
 
@@ -108,10 +109,12 @@ export async function finishGoogleSignIn(link: string) {
 }
 
 export async function signOut() {
+  const account = localStorage.getItem(activeKey);
   try {
     if (navigator.onLine) await fetch("/api/auth/mobile-logout", { method: "POST" });
   } finally {
     await api.clearSession();
+    if (account) await setMeta(account, "famPreviewV1", null).catch(() => {});
     localStorage.removeItem(activeKey);
     localStorage.removeItem(googlePendingKey);
     location.reload();
