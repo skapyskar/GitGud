@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { TODAY_BRIEFING_TOKEN } from "@/lib/assistant/dailyBriefing";
 import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { DEFAULT_DEADLINE_ALERT_SETTINGS, readDeadlineAlertSettings, writeDeadlineAlertSettings, type DeadlineAlertSettings } from "@/lib/assistant/taskDeadlineNotifications";
+import { readDeadlineAlertSettings, writeDeadlineAlertSettings, type DeadlineAlertSettings } from "@/lib/assistant/taskDeadlineNotifications";
 
 type RuleEvent = { id: string; state: string; outcome: string | null; occurredAt: string; completedAt: string | null };
 type Rule = { id: string; name: string; triggerType: "DAY_START" | "DAY_END" | "WEEK_REVIEW" | "FOCUS_STARTED" | "FOCUS_ENDED"; notificationTitle: string; notificationBody: string;
@@ -19,15 +19,19 @@ const initialDraft = (): Draft => ({ name: "", triggerType: "DAY_START", notific
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", triggerTime: "08:00", weekdays: [1, 2, 3, 4, 5], quietHoursStart: "22:00", quietHoursEnd: "07:00", maxPerDay: 1, expiresAt: "" });
 
 export default function AssistantRuleSettings({ userId }: { userId: string }) {
+  return <AccountRuleSettings key={userId} userId={userId} />;
+}
+
+function AccountRuleSettings({ userId }: { userId: string }) {
   const [rules, setRules] = useState<Rule[]>([]);
   const [draft, setDraft] = useState<Draft>(initialDraft);
   const [editing, setEditing] = useState<{ id: string; version: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [deviceFeedback, setDeviceFeedback] = useState("");
-  const [deadlineAlerts, setDeadlineAlerts] = useState<DeadlineAlertSettings>({ ...DEFAULT_DEADLINE_ALERT_SETTINGS });
+  const [deadlineAlerts, setDeadlineAlerts] = useState<DeadlineAlertSettings>(() => readDeadlineAlertSettings(userId));
 
-  useEffect(() => { setDeadlineAlerts(readDeadlineAlertSettings(userId)); }, [userId]);
+
 
   const request = useCallback(async (method = "GET", body?: Record<string, unknown>) => {
     const response = await fetch("/api/assistant/rules", { method, cache: "no-store", headers: {

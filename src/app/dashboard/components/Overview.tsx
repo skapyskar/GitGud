@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TrendingUp, Plus } from "lucide-react";
 import type { Task, DayLog } from "../../../../prisma/generated/client";
@@ -77,12 +77,11 @@ export default function Overview({
   const [accountOpen, setAccountOpen] = useState(false);
 
   React.useEffect(() => {
-    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  const todayK = useMemo(() => dayKey(), []);
+  const todayK = useMemo(() => dayKey(now ?? new Date()), [now]);
   const dayMap = useMemo(() => buildDayMap(dayLogs), [dayLogs]);
   const progress = levelProgress(user.xp);
   const rank = rankForLevel(progress.level);
@@ -99,13 +98,14 @@ export default function Overview({
   // Same idea in reverse: hide a mission the instant its completion call
   // succeeds, instead of leaving it visible until the page refetches.
   const [optimisticallyDone, setOptimisticallyDone] = useState<string[]>([]);
-  useEffect(() => {
+  const [previousTasks, setPreviousTasks] = useState(dailyTasks);
+  if (previousTasks !== dailyTasks) {
+    setPreviousTasks(dailyTasks);
     if (pendingMissions.length > 0) {
       setPendingMissions((cur) => cur.filter((m) => !dailyTasks.some((t) => t.id === m.id)));
     }
     if (optimisticallyDone.length > 0) setOptimisticallyDone([]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dailyTasks]);
+  }
 
   /* ── missions: today's pending daily tasks + due habits + open dump items ── */
   const missions = useMemo<Mission[]>(() => {

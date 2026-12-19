@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 const url = new URL(process.env.GITGUD_TEST_DATABASE_URL ?? "");
