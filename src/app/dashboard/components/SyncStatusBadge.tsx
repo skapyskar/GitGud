@@ -14,9 +14,15 @@ import {
 import { buildSyncDiagnosticReport, syncFailureGuidance, type RealtimeDiagnostic } from "@/lib/offline/syncDiagnostics";
 import { setActiveOfflineUserId } from "./taskApi";
 
-export default function SyncStatusBadge({ userId, inline = false }: { userId: string; inline?: boolean }) {
+type BadgeProps = { userId: string; inline?: boolean; bootstrapSync?: Promise<SyncStatusSnapshot> };
+
+export default function SyncStatusBadge({ userId, inline = false, bootstrapSync }: BadgeProps) {
+  return <AccountSyncStatus key={userId} userId={userId} inline={inline} bootstrapSync={bootstrapSync} />;
+}
+
+function AccountSyncStatus({ userId, inline, bootstrapSync }: BadgeProps) {
   const [statusRecord, setStatusRecord] = useState<{ userId: string; snapshot: SyncStatusSnapshot } | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [syncing, setSyncing] = useState(true);
   const [syncErrorCode, setSyncErrorCode] = useState<SyncFailureCode | null>(null);
   const [showConflicts, setShowConflicts] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -27,7 +33,7 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
   const [resolutionError, setResolutionError] = useState("");
   const announced = useRef(new Set<string>());
   const activeUserId = useRef(userId);
-  activeUserId.current = userId;
+
   const status = statusRecord?.userId === userId ? statusRecord.snapshot : null;
   const storeStatus = (snapshot: SyncStatusSnapshot) => setStatusRecord({ userId, snapshot });
 
@@ -42,11 +48,12 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
     }
   };
 
-  const handleSync = async (requestFreshAfterCurrent = false) => {
-    if (syncing && !requestFreshAfterCurrent) return;
-    setSyncing(true);
+  const handleSync = async (requestFreshAfterCurrent = false, initial = false) => {
+    // synchronizeNow coalesces overlapping requests and queues subscription catch-up.
+    if (!initial) setSyncing(true);
     try {
-      const s = await synchronizeNow(userId, requestFreshAfterCurrent);
+      // A cold mobile launch already pulled this account to obtain its first profile.
+      const s = await (initial && bootstrapSync ? bootstrapSync : synchronizeNow(userId, requestFreshAfterCurrent));
       if (activeUserId.current !== userId) return false;
       storeStatus(s);
       setSyncErrorCode(null);
@@ -88,16 +95,15 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
 
   useEffect(() => {
     setActiveOfflineUserId(userId);
-    setShowConflicts(false);
-    setShowDiagnostics(false);
-    setSyncing(false);
-    setResolving(false);
-    setResolutionError("");
-    announced.current.clear();
-    setSyncErrorCode(null);
-    setRealtimeDiagnostic({ state: "checking" });
-    void refresh();
-    void handleSync();
+    activeUserId.current = userId;
+    // Restore durable status before the first pull. Ignore stale reads after unmount.
+    void getSyncStatus(userId).then(snapshot => {
+      if (!disposed) storeStatus(snapshot);
+    }).catch(() => {}).then(() => {
+      if (!disposed) void handleSync(false, true).then(ok => {
+        if (ok && !disposed) window.dispatchEvent(new CustomEvent("gitgud:account-snapshot-synced", { detail: { userId } }));
+      });
+    });
     let realtime: SupabaseClient | null = null;
     let realtimeChannel: ReturnType<SupabaseClient["channel"]> | null = null;
     let tokenRefresh: number | undefined;
@@ -179,7 +185,9 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
           realtimeChannel = realtime.channel(`user:${userId}`, {
             config: { private: true, broadcast: { ack: false, self: false } },
           }).on("broadcast", { event: "sync-invalidate" }, queueAuthoritativeSync);
+          const subscribedChannel = realtimeChannel;
           realtimeChannel.subscribe((status) => {
+            if (disposed || subscribedChannel !== realtimeChannel) return;
             if (status === "SUBSCRIBED") {
               if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
               reconnectTimer = undefined;
@@ -215,7 +223,11 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
 
     const onOnline = () => { void handleSync(); if (!realtimeReady) void connectRealtime(); };
     const onOffline = () => void refresh();
-    const onSyncUpdated = () => void refresh();
+    const onSyncUpdated = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.userId && detail.userId !== userId) return;
+      void refresh();
+    };
     const onVisibility = () => {
       if (document.visibilityState === "visible" && navigator.onLine) {
         void handleSync();
@@ -233,6 +245,7 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("gitgud:sync-updated", onSyncUpdated);
       document.removeEventListener("visibilitychange", onVisibility);
+      activeUserId.current = "";
       disposed = true;
       if (tokenRefresh !== undefined) window.clearTimeout(tokenRefresh);
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);

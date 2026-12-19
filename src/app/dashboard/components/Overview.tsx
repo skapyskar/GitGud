@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TrendingUp, Plus } from "lucide-react";
 import type { Task, DayLog } from "../../../../prisma/generated/client";
@@ -13,7 +13,7 @@ import AudioDock from "./AudioDock";
 import ScheduleTaskModal, { ScheduleValues } from "./ScheduleTaskModal";
 import { completeTask, createTask } from "./taskApi";
 import { levelProgress, rankForLevel, tierBaseXP } from "@/lib/gamification";
-import { dayKey, todayAt, todayDayIndex } from "@/lib/dates";
+import { dayKey, todayAt } from "@/lib/dates";
 import { buildDayMap, trailingDays, smoothPath } from "./momentum";
 import SyncStatusBadge from "./SyncStatusBadge";
 import Mascot from "../../components/Mascot";
@@ -21,6 +21,8 @@ import ThemeArtwork from "../../components/ThemeArtwork";
 import ThemeWallpaperToggle from "../../components/ThemeWallpaperToggle";
 
 interface OverviewProps {
+  initialDay?: string;
+  hydrated?: boolean;
   user: { name: string | null; username: string | null; email: string; xp: number; streakDays: number };
   dayLogs: DayLog[];
   dailyTasks: Task[];
@@ -56,6 +58,8 @@ interface Mission {
 }
 
 export default function Overview({
+  initialDay,
+  hydrated = true,
   user,
   dayLogs,
   dailyTasks,
@@ -77,12 +81,12 @@ export default function Overview({
   const [accountOpen, setAccountOpen] = useState(false);
 
   React.useEffect(() => {
-    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  const todayK = useMemo(() => dayKey(), []);
+  const todayK = now ? dayKey(now) : initialDay ?? dayKey();
+  const calendarDay = useMemo(() => new Date(todayK + "T12:00:00"), [todayK]);
   const dayMap = useMemo(() => buildDayMap(dayLogs), [dayLogs]);
   const progress = levelProgress(user.xp);
   const rank = rankForLevel(progress.level);
@@ -99,13 +103,14 @@ export default function Overview({
   // Same idea in reverse: hide a mission the instant its completion call
   // succeeds, instead of leaving it visible until the page refetches.
   const [optimisticallyDone, setOptimisticallyDone] = useState<string[]>([]);
-  useEffect(() => {
+  const [previousTasks, setPreviousTasks] = useState(dailyTasks);
+  if (previousTasks !== dailyTasks) {
+    setPreviousTasks(dailyTasks);
     if (pendingMissions.length > 0) {
       setPendingMissions((cur) => cur.filter((m) => !dailyTasks.some((t) => t.id === m.id)));
     }
     if (optimisticallyDone.length > 0) setOptimisticallyDone([]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dailyTasks]);
+  }
 
   /* ── missions: today's pending daily tasks + due habits + open dump items ── */
   const missions = useMemo<Mission[]>(() => {
@@ -115,7 +120,7 @@ export default function Overview({
     const habitMissions: Mission[] = weeklyTemplates
       .filter((t) => {
         const days = t.repeatDays?.split(",").map(Number) ?? [];
-        return days.includes(todayDayIndex()) && !instanced.has(t.id);
+        return days.includes(calendarDay.getDay()) && !instanced.has(t.id);
       })
       .map((t) => ({ id: t.id, name: t.title, xp: tierBaseXP(t.tier), badgeLabel: "HABIT", badgeColor: "var(--hab)" }));
 
@@ -147,7 +152,7 @@ export default function Overview({
       .filter((m) => !optimisticallyDone.includes(m.id))
       .sort((a, b) => (tierRank[a.badgeLabel.slice(-1)] ?? 4) - (tierRank[b.badgeLabel.slice(-1)] ?? 4))
       .slice(0, 6);
-  }, [dailyTasks, weeklyTemplates, backlogTasks, todayK, pendingMissions, optimisticallyDone]);
+  }, [dailyTasks, weeklyTemplates, backlogTasks, todayK, calendarDay, pendingMissions, optimisticallyDone]);
 
   const openCount = missions.length;
   const missionTasks = new Map([...dailyTasks, ...weeklyTemplates, ...backlogTasks].map(task => [task.id, task]));
@@ -194,7 +199,7 @@ export default function Overview({
 
   /* ── momentum (14d) + week (7d) ── */
   const momentum = useMemo(() => {
-    const vals = trailingDays(dayMap, 14);
+    const vals = trailingDays(dayMap, 14, calendarDay);
     const { line, points, y } = smoothPath(vals, 600, 220, 12, 32);
     const bestVal = Math.max(0, ...vals.slice(0, -1));
     const todayVal = vals[vals.length - 1];
@@ -208,14 +213,14 @@ export default function Overview({
       ? "Today is your best day in the last two weeks."
       : bestVal ? `Today: ${bestPct}% of your best day (${bestVal} XP).` : "Complete a quest or habit to start tracking XP.";
     return { line, bestY: y(bestVal), todayPoint: points[points.length - 1], bestVal, tag, tagColor, msg };
-  }, [dayMap]);
+  }, [dayMap, calendarDay]);
 
   const weekBars = useMemo(() => {
-    const vals = trailingDays(dayMap, 7);
+    const vals = trailingDays(dayMap, 7, calendarDay);
     const maxV = Math.max(1, ...vals);
     const total = vals.reduce((s, v) => s + v, 0);
     const bars = vals.map((v, i) => {
-      const d = new Date();
+      const d = new Date(calendarDay);
       d.setDate(d.getDate() - (6 - i));
       const isToday = dayKey(d) === todayK;
       return {
@@ -226,7 +231,7 @@ export default function Overview({
       };
     });
     return { bars, total };
-  }, [dayMap, todayK]);
+  }, [dayMap, todayK, calendarDay]);
 
   const hh = now ? String(now.getHours()).padStart(2, "0") : "--";
   const mm = now ? String(now.getMinutes()).padStart(2, "0") : "--";
@@ -254,7 +259,7 @@ export default function Overview({
           ))}
         </nav>
         <div className="desktop-account">
-          <SyncStatusBadge userId={userId} inline />
+          {hydrated && <SyncStatusBadge userId={userId} inline />}
           <details className="desktop-appearance">
             <summary>Appearance</summary>
             <div className="desktop-appearance-menu">

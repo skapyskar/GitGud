@@ -139,6 +139,8 @@ try {
   assert.ok(taskAndProgressDelta.sharedKinds.includes("Task"));
   assert.ok(taskAndProgressDelta.sharedKinds.includes("DayLog"));
   assert.equal(taskAndProgressDelta.sharedSnapshotIncluded, true);
+  assert.equal(taskAndProgressDelta.famMemberships, null, "task progress should not reload Fam records");
+  assert.ok(Array.isArray(taskAndProgressDelta.dayLogs));
   assert.equal((await web.request.patch("/api/tasks/update", { data: { taskId: id, title: "Release gate" } })).status(), 200);
   const taskOnlyPull = await web.request.get(`/api/sync/pull?after=0&sharedAfter=${taskAndProgressDelta.sharedCursor}`, { headers });
   const taskOnlyDelta = await taskOnlyPull.json();
@@ -161,6 +163,8 @@ try {
   const snapshot = () => page.evaluate(uid => window.sync.getOfflineSnapshot(uid), userId);
   await sync();
   assert.equal((await snapshot()).tasks[0].id, id);
+  assert.deepEqual(await page.evaluate(async uid => (await db.getMeta(uid, "famPreviewV1")).names, userId), []);
+  assert.equal(await page.evaluate(uid => db.getMeta(uid + "-other", "famPreviewV1"), userId), null);
   await phone.setOffline(true);
   await page.evaluate(id => api.completeTask({ taskId: id }), id);
   await openClient();
@@ -279,6 +283,17 @@ try {
   await sync();
   assert.deepEqual(new Set((await snapshot()).tasks.map(t => t.id)), new Set([first, second, third]));
   await phone.unroute("**/api/sync/pull?*");
+  // An online edit arriving after push but during pull must not wait for the next poll.
+  let duringPull = 0;
+  await phone.route("**/api/sync/pull?*", async route => {
+    if (++duringPull === 1) await page.evaluate(taskId => api.updateTask({ taskId, title: "During pull" }), second);
+    await route.continue();
+  });
+  await sync();
+  await phone.unroute("**/api/sync/pull?*");
+  assert.equal(duringPull, 2);
+  assert.equal((await pool.query('SELECT title FROM "Task" WHERE id=$1 AND "userId"=$2', [second, userId])).rows[0].title, "During pull");
+  assert.equal((await snapshot()).tasks.find(t => t.id === second)._pendingLocal, undefined);
   await page.evaluate(async uid => {
     let failed = false;
     try {

@@ -2646,7 +2646,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
               disabled={voiceState === "thinking"} onClick={() => { if (m.offer) void sendMessage(m.offer.label); }}>
               {m.offer.label}
             </button>}
-            {m.role === "assistant" && m.requestId && m.issue && <button type="button" className="chip r-md mt-2 min-h-9 px-2.5 text-xs"
+            {m.role === "assistant" && m.requestId && m.issue && !(m.issue === "empty-reply" && m.workflowStatus === "FAILED" && !m.outcomeUnknown) && <button type="button" className="chip r-md mt-2 min-h-9 px-2.5 text-xs"
               onClick={() => void checkWorkflowStatus(m)}>Check action status</button>}
             {m.choices?.map(choice => <button key={choice.taskId} type="button"
               className="chip r-md my-1 block min-h-11 w-full px-3 text-left"

@@ -1,4 +1,5 @@
 "use client";
+import type { SnapshotDomain } from "./snapshotEvents";
 
 import { dayStart } from "../dates";
 import { pasteScheduleConflict } from "../taskClipboard";
@@ -186,7 +187,7 @@ export async function enqueueOfflineMutation(
   const offlineSince = await getMeta<number>(userId, "offlineSince");
   if (!offlineSince) await setMeta(userId, "offlineSince", Date.now());
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("gitgud:sync-updated"));
+    window.dispatchEvent(new CustomEvent("gitgud:sync-updated", { detail: { userId, domains: ["tasks"] } }));
   }
   return mut;
 }
@@ -251,7 +252,7 @@ export async function enqueueOfflineTaskBatch(userId: string, operations: Array<
   });
   const offlineSince = await getMeta<number>(userId, "offlineSince");
   if (!offlineSince) await setMeta(userId, "offlineSince", now);
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("gitgud:sync-updated"));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("gitgud:sync-updated", { detail: { userId, domains: ["tasks"] } }));
   return mutations;
 }
 
@@ -383,8 +384,8 @@ export async function resolveConflict(
     return () => undefined;
   });
   if (invalidRetry) throw new Error("This change cannot be reapplied. Review or discard it.");
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("gitgud:sync-updated"));
-  return synchronizeNow(userId);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("gitgud:sync-updated", { detail: { userId, domains: ["tasks"] } }));
+  return synchronizeNow(userId, true);
 }
 
 async function pushNextBatch(userId: string, applied: Record<string, unknown>) {
@@ -437,7 +438,8 @@ async function pushNextBatch(userId: string, applied: Record<string, unknown>) {
           error?: string;
         }>;
       };
-      const expected = new Set(pushable.map(m => m.clientMutationId));
+      const byId = new Map(pushable.map(m => [m.clientMutationId, m]));
+      const expected = new Set(byId.keys());
       if (!Array.isArray(json.results) || json.results.length !== expected.size ||
           !json.results.every(r => expected.delete(r.clientMutationId) && ["APPLIED", "CONFLICT", "REJECTED"].includes(r.status))) {
         throw new Error("Invalid mutation acknowledgements");
@@ -445,7 +447,7 @@ async function pushNextBatch(userId: string, applied: Record<string, unknown>) {
       for (const r of json.results) {
         if (r.status === "APPLIED") {
           applied[r.clientMutationId] = r.data;
-          const original = pushable.find(m => m.clientMutationId === r.clientMutationId);
+          const original = byId.get(r.clientMutationId);
           if (!original) continue;
           await localTransaction(userId, ["tasks", "outbox", "meta"], "readwrite", tx => {
             const tasks = tx.objectStore("tasks");
@@ -461,7 +463,7 @@ async function pushNextBatch(userId: string, applied: Record<string, unknown>) {
             return () => undefined;
           });
         } else if (r.status === "CONFLICT") {
-          const orig = pushable.find((m) => m.clientMutationId === r.clientMutationId);
+          const orig = byId.get(r.clientMutationId);
           if (orig) {
             await putOutboxMutation(userId, {
               ...orig,
@@ -470,7 +472,7 @@ async function pushNextBatch(userId: string, applied: Record<string, unknown>) {
             });
           }
         } else if (r.status === "REJECTED") {
-          const orig = pushable.find((m) => m.clientMutationId === r.clientMutationId);
+          const orig = byId.get(r.clientMutationId);
           if (orig) {
 
             await putOutboxMutation(userId, {
@@ -497,98 +499,115 @@ export function synchronizeNow(userId: string, requestFreshAfterCurrent = false)
       }
       await setMeta(userId, "lastSyncAttemptAt", Date.now()).catch(() => undefined);
 
-      const applied: Record<string, unknown> = Object.create(null);
-      while (await pushNextBatch(userId, applied)) {
-        // Re-read dependencies after each batch has committed locally.
-      }
-
-      // Paginated incremental delta pull + tombstones
-      let cursor = (await getMeta<string>(userId, "taskChangeCursor")) ?? "0";
-      let sharedCursor = (await getMeta<string>(userId, "sharedChangeCursor")) ?? "0";
-      let sharedBootstrapped = (await getMeta<boolean>(userId, "sharedChangeBootstrapped")) === true;
+      const domains = new Set<SnapshotDomain>();
       let sharedStateChanged = false;
       const changedSharedKinds = new Set<string>();
-      let latestServerTime: string | null = null;
+      try {
+        const applied: Record<string, unknown> = Object.create(null);
+        while (await pushNextBatch(userId, applied)) {
+          domains.add("tasks");
+        }
 
-      for (;;) {
-        const params = new URLSearchParams({ after: cursor, sharedAfter: sharedCursor,
-          sharedBootstrap: sharedBootstrapped ? "0" : "1" });
-        const pullRes = await fetch(`/api/sync/pull?${params.toString()}`, { headers: { "X-GitGud-Account": userId } });
-        if (pullRes.status === 409 && cursor !== "0" && (await pullRes.json()).code === "CURSOR_RESET") {
-          await localTransaction(userId, ["tasks", "meta"], "readwrite", tx => {
-            tx.objectStore("tasks").clear();
-            tx.objectStore("meta").delete("taskChangeCursor");
+        // Paginated incremental delta pull + tombstones
+        let cursor = (await getMeta<string>(userId, "taskChangeCursor")) ?? "0";
+        let sharedCursor = (await getMeta<string>(userId, "sharedChangeCursor")) ?? "0";
+        let sharedBootstrapped = (await getMeta<boolean>(userId, "sharedChangeBootstrappedV2")) === true;
+        let latestServerTime: string | null = null;
+
+        for (;;) {
+          const params = new URLSearchParams({ after: cursor, sharedAfter: sharedCursor,
+            sharedBootstrap: sharedBootstrapped ? "0" : "1" });
+          const pullRes = await fetch(`/api/sync/pull?${params.toString()}`, { headers: { "X-GitGud-Account": userId } });
+          if (pullRes.status === 409 && cursor !== "0" && (await pullRes.json()).code === "CURSOR_RESET") {
+            await localTransaction(userId, ["tasks", "meta"], "readwrite", tx => {
+              tx.objectStore("tasks").clear();
+              tx.objectStore("meta").delete("taskChangeCursor");
+              return () => undefined;
+            });
+            domains.add("tasks");
+            cursor = "0";
+            continue;
+          }
+          if (!pullRes.ok) throw new Error(`Pull failed (HTTP ${pullRes.status})`);
+          const pullJson = (await pullRes.json()) as {
+            serverTime: string;
+            hasMore?: boolean;
+            nextCursor?: string | null;
+            tasks?: Array<Record<string, unknown>>;
+            deletedTaskIds?: string[];
+            dayLogs?: Array<Record<string, unknown>>;
+            user?: Record<string, unknown>;
+            famMemberships?: Array<Record<string, unknown>>;
+            sharedCursor?: string;
+            sharedChanged?: boolean;
+            sharedKinds?: string[];
+            sharedSnapshotIncluded?: boolean;
+          };
+          if (pullJson.sharedCursor !== undefined && !/^(0|[1-9]\d{0,18})$/.test(pullJson.sharedCursor)) {
+            throw new Error("Invalid shared cursor");
+          }
+          latestServerTime = pullJson.serverTime;
+          if (pullJson.hasMore && (!pullJson.nextCursor || pullJson.nextCursor === cursor)) {
+            throw new Error("Invalid page cursor");
+          }
+          await localTransaction(userId, ["tasks", "dayLogs", "meta"], "readwrite", tx => {
+            const tasks = tx.objectStore("tasks");
+            const meta = tx.objectStore("meta");
+            for (const task of pullJson.tasks ?? []) {
+              tasks.put(task);
+              meta.delete("deleted:" + task.id);
+            }
+            for (const id of pullJson.deletedTaskIds ?? []) {
+              tasks.delete(id);
+              meta.put({ key: "deleted:" + id, value: true });
+            }
+            for (const log of pullJson.dayLogs ?? []) tx.objectStore("dayLogs").put(log);
+            if (pullJson.user) meta.put({ key: "userProfile", value: pullJson.user });
+            if (pullJson.famMemberships) {
+              const names = pullJson.famMemberships.flatMap(row => {
+                const name = (row.fam as { name?: unknown } | undefined)?.name;
+                return typeof name === "string" ? [name] : [];
+              });
+              meta.delete("famMemberships");
+              meta.put({ key: "famPreviewV1", value: { names, savedAt: Date.now() } });
+            }
+            if (pullJson.nextCursor) meta.put({ key: "taskChangeCursor", value: pullJson.nextCursor });
+            if (pullJson.sharedCursor !== undefined) meta.put({ key: "sharedChangeCursor", value: pullJson.sharedCursor });
+            if (pullJson.sharedSnapshotIncluded) meta.put({ key: "sharedChangeBootstrappedV2", value: true });
             return () => undefined;
           });
-          cursor = "0";
-          continue;
-        }
-        if (!pullRes.ok) throw new Error(`Pull failed (HTTP ${pullRes.status})`);
-        const pullJson = (await pullRes.json()) as {
-          serverTime: string;
-          hasMore?: boolean;
-          nextCursor?: string | null;
-          tasks?: Array<Record<string, unknown>>;
-          deletedTaskIds?: string[];
-          dayLogs?: Array<Record<string, unknown>>;
-          user?: Record<string, unknown>;
-          famMemberships?: Array<Record<string, unknown>>;
-          sharedCursor?: string;
-          sharedChanged?: boolean;
-          sharedKinds?: string[];
-          sharedSnapshotIncluded?: boolean;
-        };
-        if (pullJson.sharedCursor !== undefined && !/^(0|[1-9]\d{0,18})$/.test(pullJson.sharedCursor)) {
-          throw new Error("Invalid shared cursor");
-        }
-        latestServerTime = pullJson.serverTime;
-        sharedStateChanged ||= pullJson.sharedChanged === true || pullJson.sharedSnapshotIncluded === true;
-        if (pullJson.sharedChanged === true) {
-          if (Array.isArray(pullJson.sharedKinds) && pullJson.sharedKinds.every(kind => typeof kind === "string")) {
-            for (const kind of pullJson.sharedKinds) changedSharedKinds.add(kind);
-          } else changedSharedKinds.add("*");
-        }
-        if (pullJson.hasMore && (!pullJson.nextCursor || pullJson.nextCursor === cursor)) {
-          throw new Error("Invalid page cursor");
-        }
-        await localTransaction(userId, ["tasks", "dayLogs", "meta"], "readwrite", tx => {
-          const tasks = tx.objectStore("tasks");
-          const meta = tx.objectStore("meta");
-          for (const task of pullJson.tasks ?? []) {
-            tasks.put(task);
-            meta.delete("deleted:" + task.id);
+          sharedStateChanged ||= pullJson.sharedChanged === true || pullJson.sharedSnapshotIncluded === true;
+          if (pullJson.sharedChanged === true) {
+            if (Array.isArray(pullJson.sharedKinds) && pullJson.sharedKinds.every(kind => typeof kind === "string")) {
+              for (const kind of pullJson.sharedKinds) changedSharedKinds.add(kind);
+            } else changedSharedKinds.add("*");
           }
-          for (const id of pullJson.deletedTaskIds ?? []) {
-            tasks.delete(id);
-            meta.put({ key: "deleted:" + id, value: true });
-          }
-          for (const log of pullJson.dayLogs ?? []) tx.objectStore("dayLogs").put(log);
-          if (pullJson.user) meta.put({ key: "userProfile", value: pullJson.user });
-          if (pullJson.famMemberships) meta.put({ key: "famMemberships", value: pullJson.famMemberships });
-          if (pullJson.nextCursor) meta.put({ key: "taskChangeCursor", value: pullJson.nextCursor });
-          if (pullJson.sharedCursor !== undefined) meta.put({ key: "sharedChangeCursor", value: pullJson.sharedCursor });
-          if (pullJson.sharedSnapshotIncluded) meta.put({ key: "sharedChangeBootstrapped", value: true });
-          return () => undefined;
-        });
-        cursor = pullJson.nextCursor ?? cursor;
-        sharedCursor = pullJson.sharedCursor ?? sharedCursor;
-        sharedBootstrapped ||= pullJson.sharedSnapshotIncluded === true;
-        if (!pullJson.hasMore) break;
-      }
+          if (pullJson.tasks?.length || pullJson.deletedTaskIds?.length) domains.add("tasks");
+          if (pullJson.user) domains.add("profile");
+          if (pullJson.dayLogs) domains.add("logs");
+          if (pullJson.famMemberships) domains.add("fams");
+          cursor = pullJson.nextCursor ?? cursor;
+          sharedCursor = pullJson.sharedCursor ?? sharedCursor;
+          sharedBootstrapped ||= pullJson.sharedSnapshotIncluded === true;
+          if (!pullJson.hasMore) break;
+        }
 
-      if (latestServerTime) {
-        await setMeta(userId, "lastSyncAt", latestServerTime);
-        await setMeta(userId, "offlineSince", null);
-      }
-      await setMeta(userId, "lastSyncFailureCode", null).catch(() => undefined);
+        if (latestServerTime) {
+          await setMeta(userId, "lastSyncAt", latestServerTime);
+          await setMeta(userId, "offlineSince", null);
+        }
+        await setMeta(userId, "lastSyncFailureCode", null).catch(() => undefined);
 
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("gitgud:sync-updated"));
-        if (sharedStateChanged) window.dispatchEvent(new CustomEvent("gitgud:shared-state-invalidated", {
-          detail: { kinds: [...changedSharedKinds] },
-        }));
+        return { ...(await getSyncStatus(userId)), applied };
+      } finally {
+        // Earlier pages may have committed even if a later page failed.
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("gitgud:sync-updated", { detail: { userId, domains: [...domains] } }));
+          if (sharedStateChanged) window.dispatchEvent(new CustomEvent("gitgud:shared-state-invalidated", {
+            detail: { userId, kinds: [...changedSharedKinds] },
+          }));
+        }
       }
-      return { ...(await getSyncStatus(userId)), applied };
   };
   const synchronize = async () => {
     let result: SyncStatusSnapshot;

@@ -8,9 +8,10 @@ export function createFamClientCache<T>(ttl = 5 * 60_000, now = Date.now) {
     if (account !== id) { account = id; value = undefined; pending = undefined; generation++; }
   }
   return {
-    peek(id: string) {
-      return account === id && value && now() - value.at <= ttl ? value.data : null;
+    peek(id: string, maxAge = ttl) {
+      return account === id && value && now() - value.at <= Math.min(ttl, maxAge) ? value.data : null;
     },
+    clear() { account = undefined; value = undefined; pending = undefined; generation++; },
     invalidate(id: string) {
       if (account === id) { value = undefined; pending = undefined; generation++; }
     },

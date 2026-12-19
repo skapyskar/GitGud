@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getMeta } from "@/lib/offline/db";
+import { observeSnapshot } from "@/lib/offline/snapshotEvents";
 import { ArrowLeft } from "lucide-react";
 import { HudButton } from "../../components/ui";
 import {
@@ -24,6 +26,12 @@ import FamInviteRedeemer from "./FamInviteRedeemer";
 
 type Mine = NonNullable<Awaited<ReturnType<typeof fetchMyFams>>>;
 const mineCache = createFamClientCache<Mine>();
+export function clearFamMineCache() { mineCache.clear(); }
+export function preloadFamMine(account: string, force = false) {
+  const fresh = !force && mineCache.peek(account, 30_000);
+  if (fresh) return Promise.resolve(fresh);
+  return mineCache.load(account, async () => { const result = await fetchMyFams(account); return result?.success ? result : null; }, force);
+}
 
 type Props = { currentUserId: string; onNavDash: () => void; compact?: boolean; summary?: FamSummaryData | null };
 export default function FamPageClient(props: Props) {
@@ -45,6 +53,7 @@ function FamPageContent({
   const [memberships, setMemberships] = useState<FamMembershipRow[]>(initial?.memberships ?? []);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>(initial?.pendingInvites ?? []);
   const [hasMine, setHasMine] = useState(initial !== null);
+  const [preview, setPreview] = useState<string[]>([]);
   const [loadingMine, setLoadingMine] = useState(true);
   const [mineError, setMineError] = useState(false);
   const [detailError, setDetailError] = useState(false);
@@ -70,7 +79,7 @@ function FamPageContent({
     const request = ++mineRequest.current;
     setLoadingMine(true);
     setMineError(false);
-    const res = await mineCache.load(currentUserId, async () => { const result = await fetchMyFams(currentUserId); return result?.success ? result : null; }, force);
+    const res = await preloadFamMine(currentUserId, force);
     if (request !== mineRequest.current) return;
     setLoadingMine(false);
     if (!res?.success) { setMineError(true); return; }
@@ -85,6 +94,22 @@ function FamPageContent({
     void loadMine();
     return invalidateMineRequest;
   }, [loadMine, invalidateMineRequest]);
+
+  useEffect(() => {
+    let live = true;
+    const refresh = async (current = () => live) => {
+      const data = await getMeta<{ names: string[]; savedAt: number }>(currentUserId, "famPreviewV1");
+      if (current()) setPreview(data && Date.now() >= data.savedAt && Date.now() - data.savedAt < 86_400_000
+        && Array.isArray(data.names) ? data.names.filter(name => typeof name === "string") : []);
+    };
+    if (!hasMine) void refresh().catch(() => {});
+    const unsubscribe = observeSnapshot(currentUserId, ["fams"], async current => {
+      mineCache.invalidate(currentUserId);
+      if (!hasMine) await refresh(current);
+      if (current()) await loadMine(true);
+    });
+    return () => { live = false; unsubscribe(); };
+  }, [currentUserId, hasMine, loadMine]);
 
   const loadDetail = useCallback(async (famId: string) => {
     const request = ++detailRequest.current;
@@ -157,6 +182,8 @@ function FamPageContent({
         <ThemeArtwork role="fam-skar" alt="Skar, Scout, Link and Loop together as a Fam" interactive onReaction={setCompanionLine} />
       </section>
       <div className={compact ? "field-fam-content flex-1 min-h-0 overflow-auto overscroll-contain" : ""}>
+        {!hasMine && preview.length > 0 && section === "My Fams" &&
+          <p className="text-sm">Last synced Fams · {preview.join(", ")}</p>}
         <div role="status" className="flex items-center gap-2 text-xs text-ink3">
           {loadingMine ? (hasMine ? "Refreshing Fams…" : "Loading your Fams…") : mineError ? (hasMine ? "Refresh failed. Showing last loaded Fams." : "Could not load your Fams.") : "Fams up to date"}
           <button type="button" className="chip r-md px-2 py-1" disabled={loadingMine} onClick={() => void loadMine(true)}>Refresh</button>

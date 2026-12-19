@@ -448,7 +448,8 @@ function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean
     sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6,
   };
   const weekdayToken = "(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)";
-  const weekdayAgenda = command.match(new RegExp(`^(?:what(?:['’]s| is) (?:on (?:my |the )?(?:schedule|timetable|agenda)|planned|scheduled)|what (?:(?:classes|tasks) )?do i have|what (?:classes|tasks)|show(?: me)?|list)(?: (?:my|the))?(?: (?:classes|tasks|schedule|timetable|agenda))?(?: for| on)? (next )?${weekdayToken}(?:['’]s)?(?: tasks| classes)?\\??$`, "i")) ??
+  const inventory = command.replace(/^(?:what|which) are (?:my|the) /i, "list my ").replace(/\?$/, "");
+  const weekdayAgenda = inventory.match(new RegExp(`^(?:what(?:['’]s| is) (?:on (?:my |the )?(?:schedule|timetable|agenda)|planned|scheduled)|what (?:(?:classes|tasks) )?do i have|what (?:classes|tasks)|show(?: me)?|list)(?: (?:my|the))?(?: (?:classes|tasks|schedule|timetable|agenda))?(?: for| on)? (next )?${weekdayToken}(?:['’]s)?(?: tasks| classes)?\\??$`, "i")) ??
     command.match(new RegExp(`^(?:what|how) about (?:on )?(next )?${weekdayToken}\\??$`, "i")) ??
     command.match(new RegExp(`^(?:and )?(?:for|on) (next )?${weekdayToken}\\??$`, "i"));
   if (weekdayAgenda) {
@@ -468,7 +469,7 @@ function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean
   }
   const inferredAgenda = inferAgendaRead(command);
   if (inferredAgenda) return inferredAgenda;
-  if (/^(?:(?:show|list|view) (?:me )?(?:my )?habits|what habits do i have|show (?:me )?my recurring habits)$/i.test(command)) {
+  if (/^(?:(?:show|list|view) (?:me )?(?:my )?habits|what habits do i have|show (?:me )?my recurring habits)$/i.test(inventory)) {
     return { kind: "list", list: "habits" };
   }
   if (/^(?:(?:what|which)(?: tasks| changes)? (?:hasn't|has not|haven't|have not) synced|what(?:'s| is) waiting to sync|show (?:my )?(?:pending sync|unsynced changes|unsynced tasks)|is everything synced)$/i.test(command)) {

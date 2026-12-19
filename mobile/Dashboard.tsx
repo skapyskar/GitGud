@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { App } from "@capacitor/app";
-import { ArrowLeft, BarChart3, Calendar, Check, CircleCheck, Headphones, ListTodo, Plus, Search, SkipForward, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, Calendar, Check, CircleCheck, Headphones, ListTodo, Plus, Search, SkipForward, Sparkles, Users } from "lucide-react";
 import type { Task } from "../prisma/generated/client";
 import type DashboardShell from "../src/app/dashboard/components/DashboardShell";
-import { compareHabitSchedule, dayKey, habitWeekdayLabel, habitWeekdays, weekdayOrder } from "../src/lib/dates";
+import { compareHabitSchedule, dayKey, habitWeekdayLabel, habitWeekdays, todayAt, weekdayOrder } from "../src/lib/dates";
 import { levelProgress, rankForLevel } from "../src/lib/gamification";
 import { completeTask, createTask, deleteTask, setHabitOccurrenceSkipped, updateTask, uncompleteTask } from "../src/app/dashboard/components/taskApi";
 import { THEME_CATALOG, useTheme } from "../src/app/components/theme";
 import { synchronizeNow } from "../src/lib/offline/syncEngine";
-import AccountCredentials from "../src/app/components/AccountCredentials";
+import AccountCredentials, { warmAccountProfile } from "../src/app/components/AccountCredentials";
+import ScheduleTaskModal, { type ScheduleValues } from "../src/app/dashboard/components/ScheduleTaskModal";
 import ThemePicker from "../src/app/components/ThemePicker";
 import { TaskTier } from "../prisma/generated/enums";
 import SyncStatusBadge from "../src/app/dashboard/components/SyncStatusBadge";
 import VoiceAssistantDock from "../src/app/dashboard/components/VoiceAssistantDock";
-import FamPageClient from "../src/app/fam/components/FamPageClient";
+import FamPageClient, { preloadFamMine } from "../src/app/fam/components/FamPageClient";
 import { buildDayMap, trailingDays } from "../src/app/dashboard/components/momentum";
 import FullPerformanceGraph from "../src/app/dashboard/components/FullPerformanceGraph";
 import ActivityChart from "../src/app/dashboard/components/ActivityChart";
@@ -34,7 +35,7 @@ const tabs = [
   { name: "Focus", Icon: Headphones }, { name: "Analysis", Icon: BarChart3 }, { name: "Fam", Icon: Users }, { name: "Assistant", Icon: Sparkles },
 ] as const;
 type Tab = typeof tabs[number]["name"];
-type Props = React.ComponentProps<typeof DashboardShell> & { native?: boolean; onSignOut?: () => void };
+type Props = React.ComponentProps<typeof DashboardShell> & { bootstrapSync?: ReturnType<typeof synchronizeNow>; native?: boolean; onSignOut?: () => void };
 const control = "mobile-control min-h-11 px-3 text-sm font-semibold";
 const primary = "mobile-primary min-h-11 px-4 text-sm font-bold disabled:opacity-50";
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -45,7 +46,7 @@ function localDateTime(value: Date | string | null | undefined) {
   return dayKey(date) + "T" + date.toTimeString().slice(0, 5);
 }
 
-export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTemplates, backlogTasks, famSummary, native = true, onSignOut }: Props) {
+export default function MobileDashboard({ bootstrapSync, user, dayLogs, dailyTasks, weeklyTemplates, backlogTasks, famSummary, native = true, onSignOut }: Props) {
   const [tab, setTab] = useState<Tab>(() => !native && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("scrollTo") === "fam" ? "Fam" : "Today");
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const screenRef = useRef<HTMLElement>(null);
@@ -66,6 +67,8 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   const [taskTool, setTaskTool] = useState<"search" | "add" | null>(null);
   const busyTasks = useRef(new Set<string>());
   const [durationTask, setDurationTask] = useState<Task | null>(null);
+  const [shiftTask, setShiftTask] = useState<(Task & { openedAt: Date }) | null>(null);
+  const [shiftError, setShiftError] = useState("");
   const [skippedHabits, setSkippedHabits] = useState<Record<string, boolean>>({});
   const { update } = useTheme();
   const today = dayKey();
@@ -100,6 +103,16 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   const openBacklog = backlogTasks.filter(task => !task.isCompleted).length;
 
   useEffect(() => {
+    if (!native) return;
+    const timer = window.setTimeout(() => {
+      if (!navigator.onLine) return;
+      void preloadFamMine(user.id).catch(() => {});
+      warmAccountProfile(user.id);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [native, user.id]);
+
+  useEffect(() => {
     if (!todayCompanionLine) return;
     const timeout = window.setTimeout(() => setTodayCompanionLine(""), 2600);
     return () => window.clearTimeout(timeout);
@@ -131,6 +144,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
       if (openDialog) openDialog.close();
       else if (compactWake) setCompactDismissRequest(value => value + 1);
       else if (fullGraph) setFullGraph(false);
+      else if (shiftTask) { if (!busyTasks.current.has(shiftTask.id)) setShiftTask(null); }
       else if (editing) setEditing(null);
       else if (settings) setSettings(false);
       else if (progress) setProgress(false);
@@ -138,7 +152,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
       else void App.minimizeApp();
     });
     return () => { void listener.then(handle => handle.remove()); };
-  }, [editing, settings, progress, fullGraph, tab, native, navigate, compactWake]);
+  }, [editing, shiftTask, settings, progress, fullGraph, tab, native, navigate, compactWake]);
 
   function beginTabSwipe(event: React.TouchEvent<HTMLElement>) {
     const target = event.target;
@@ -153,7 +167,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
   function finishTabSwipe(event: React.TouchEvent<HTMLElement>) {
     const start = touchStart.current;
     touchStart.current = null;
-    if (!start || compactWake || settings || progress || fullGraph || editing || durationTask) return;
+    if (!start || compactWake || settings || progress || fullGraph || editing || durationTask || shiftTask) return;
     const touch = event.changedTouches[0];
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
@@ -204,6 +218,25 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
       return "Sent the pause command to the player.";
     }
     return null;
+  }
+
+  async function shiftToToday(values: ScheduleValues) {
+    const task = shiftTask;
+    if (!task || task.type !== "BACKLOG" || task.isCompleted || busyTasks.current.has(task.id)) return;
+    if (values.frequency <= (task.completedFrequency ?? 0)) { setShiftError("Repetitions must exceed your existing completion count."); return; }
+    const deadline = todayAt(values.deadlineTime);
+    if (deadline.getTime() <= Date.now()) { setShiftError("Choose a future deadline for today."); return; }
+    busyTasks.current.add(task.id);
+    setShiftError("");
+    try {
+      const result = await updateTask({ taskId: task.id, expectedVersion: task.version, type: "DAILY", scheduledDate: new Date(`${dayKey()}T12:00:00`).toISOString(),
+        tier: values.tier, category: values.category, venue: values.venue || null, deadlineTime: deadline.toISOString(),
+        allocatedDuration: values.duration, frequency: values.frequency, deadline: null });
+      if (!result?.success) throw new Error("Task changed or could not be saved. Close and try again.");
+      setShiftTask(null);
+      navigate("Today");
+    } catch (error) { setShiftError(error instanceof Error ? error.message : "Could not shift this task."); }
+    finally { busyTasks.current.delete(task.id); }
   }
 
   async function toggleTask(task: Task, undo = false, durationMet?: boolean) {
@@ -306,7 +339,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
     <header className="mobile-top">
       <button className="mobile-wordmark" onClick={() => navigate("Today")}><span className="mobile-mark" aria-hidden="true" />Git<span>Gud</span></button>
       <div className="ml-auto flex items-center gap-2">
-        <SyncStatusBadge userId={user.id} inline />
+        <SyncStatusBadge userId={user.id} bootstrapSync={bootstrapSync} inline />
         <button className="mobile-avatar grid size-11 place-items-center font-bold" aria-label="Account and appearance"
           onClick={() => { setSettings(true); setProgress(false); }}>
           {(user.name || user.username || "G").slice(0, 1).toUpperCase()}
@@ -326,7 +359,7 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
           <ThemePicker className="mobile-theme-picker" />
           <ThemeWallpaperToggle />
           <CharacterMotionToggle compact />
-          <AccountCredentials key={user.id} userId={user.id} onSaved={() => { void synchronizeNow(user.id).catch(() => {}); }} />
+          <AccountCredentials key={user.id} userId={user.id} knownUsername={user.username} onSaved={() => { void synchronizeNow(user.id).catch(() => {}); }} />
           <h2 className="font-bold">Assistant settings</h2>
           <div ref={setAssistantSettings} />
           <button className={control} onClick={() => onSignOut ? onSignOut() : void signOut()}>Sign out</button>
@@ -397,8 +430,9 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
               <p>{filter ? "Try another search." : tab === "Today" ? "Nothing due today." : section === "Quests" ? "Add a quest to make a plan." : "Add an item above when you’re ready."}</p></div>
           </div>}
           {items.map(task => <article key={task.id} className="mobile-task flex min-w-0 items-center gap-2 min-h-[58px] px-2.5" data-task-id={task.id}>
-            <button className="mobile-task-check grid size-11 shrink-0 place-items-center" aria-pressed={task.isCompleted} disabled={task.isSkipped} aria-label={task.isSkipped ? "Skipped today" : task.isCompleted ? "Undo completion" : `Log completion ${(task.completedFrequency ?? 0) + 1}`}
-              onClick={() => void toggleTask(task)}><Check size={17} aria-hidden="true" /></button>
+            {task.type === "BACKLOG" && !task.isCompleted ? <button type="button" className="mobile-task-check grid size-11 shrink-0 place-items-center" aria-label={`Shift ${task.title} to today`} title="Shift to today" onClick={() => { setShiftError(""); setShiftTask({ ...task, openedAt: new Date() }); }}><ArrowRight size={18} aria-hidden="true" /></button> :
+              <button className="mobile-task-check grid size-11 shrink-0 place-items-center" aria-pressed={task.isCompleted} disabled={task.isSkipped} aria-label={task.isSkipped ? "Skipped today" : task.isCompleted ? "Undo completion" : `Log completion ${(task.completedFrequency ?? 0) + 1}`}
+              onClick={() => void toggleTask(task)}><Check size={17} aria-hidden="true" /></button>}
             <button className="min-w-0 flex-1 text-left" onClick={() => edit(task)}>
               <span className="block truncate text-sm font-semibold">{task.title}</span>
               <span className="flex items-center text-xs text-ink2 gap-2"><span className="mobile-tier" data-tier={task.tier}>Tier {task.tier}</span>{task.venue && <span className="truncate">{task.venue}</span>}{(task.frequency ?? 1) > 1 && <span>{task.completedFrequency ?? 0}/{task.frequency}</span>}</span>
@@ -458,6 +492,10 @@ export default function MobileDashboard({ user, dayLogs, dailyTasks, weeklyTempl
       {tabs.map(({ name, Icon }) => <button key={name} aria-current={!settings && !progress && tab === name ? "page" : undefined}
         onClick={() => navigate(name)} className="mobile-tab"><span className="mobile-tab-icon"><Icon size={19} aria-hidden="true" /></span><span>{name}</span></button>)}
     </nav>
+    {shiftTask && <ScheduleTaskModal key={shiftTask.id} mode="schedule" heading="Shift to today" taskTitle={shiftTask.title}
+      initial={{ tier: shiftTask.tier, category: shiftTask.category, venue: shiftTask.venue ?? "", frequency: shiftTask.frequency,
+        duration: shiftTask.allocatedDuration, deadlineTime: shiftTask.deadlineTime && dayKey(new Date(shiftTask.deadlineTime)) === dayKey(shiftTask.openedAt) && +new Date(shiftTask.deadlineTime) > shiftTask.openedAt.getTime() ? localDateTime(shiftTask.deadlineTime).slice(11) : "" }}
+      error={shiftError} submitLabel="Shift to today" onSubmit={shiftToToday} onClose={() => { if (!busyTasks.current.has(shiftTask.id)) setShiftTask(null); }} />}
     {durationTask && <div className="mobile-edit" role="dialog" aria-modal="true" aria-label="Confirm task duration">
       <div className="mobile-editor glass r-xl p-4 grid gap-3">
         <strong>{durationTask.title}</strong>

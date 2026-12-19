@@ -141,3 +141,12 @@ test("a response arriving after cancellation or account switch cannot produce a 
   await assert.rejects(sendOnlineAssistantRequest(second.input, second.adapters), /Account changed after online dispatch/);
   assert.deepEqual(second.calls, [["dispatch"]]);
 });
+
+test("whitespace reply cannot authorize a pending device effect", () => {
+  const decoded = decodeOnlineAssistantReply(true, 200, { reply: "   ", toolResults: [
+    { tool: "device", ok: true, result: { pendingDeviceAction: { id: "invalid" } } }
+  ] });
+  assert.equal(decoded.pendingDeviceAction, undefined);
+  assert.ok(decoded.issue);
+  assert.ok(decoded.reply.trim());
+});
