@@ -151,9 +151,15 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (command.list === "weekday") {
       date.setTime(resolveWeekdayDate(date, command.weekday, command.nextWeek).getTime());
     }
+    const status = await getSyncStatus(userId);
+    if (getActiveOfflineUserId() !== userId) return { text: "Your account changed. Ask again in the active account." };
+    const note = status.conflicts.length ? "Local view includes unresolved sync conflicts." :
+      status.pendingCount ? "Includes local changes waiting to sync." :
+      !status.lastSyncAt || status.state !== "synced" || Date.now() - Date.parse(status.lastSyncAt) > 60_000
+        ? "Showing cached data. Recent changes may be missing." : "";
     const listedDay = dayKey(date);
     const listedTemplates = new Set(tasks.filter(task => dateKey(task.scheduledDate) === listedDay).map(task => task.templateId));
-    const pending = tasks.filter(task => task.isCompleted !== true && (task.type !== "WEEKLY" || !listedTemplates.has(task.id)));
+    const pending = tasks.filter(task => task.isSkipped !== true && task.isCompleted !== true && (task.type !== "WEEKLY" || !listedTemplates.has(task.id)));
     const matches = command.list === "habits" ? tasks.filter(task => task.type === "WEEKLY" && task.isCompleted !== true) : pending.filter(task => {
       if (command.list === "all") return true;
       if (command.list === "backlog") return task.type === "BACKLOG";
@@ -168,6 +174,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     const dayLabel = command.list === "weekday" ?
       `${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][command.weekday]}${command.nextWeek ? " next week" : ""}` :
       command.list === "tomorrow" ? "tomorrow" : command.list === "today" ? "today" : null;
+    if (!matches.length && note) return { text: `No open entries found locally${dayLabel ? ` for ${dayLabel}` : ""}. ${note}` };
     if (!matches.length) return { text: dayLabel ? `You’re clear for ${dayLabel}. Want to check another day or your backlog?` : "You’re clear here. Want to check another day or your backlog?" };
     const visibleMatches = matches.slice(0, 8);
     const names = visibleMatches.map(task => {
@@ -178,7 +185,7 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
     if (matches.length > names.length) names.push(`Plus ${matches.length - names.length} more in Tasks.`);
     const intro = dayLabel ? `You have ${matches.length} open ${matches.length === 1 ? "task" : "tasks"} for ${dayLabel}.` :
       matches.length === 1 ? "There’s one open task." : `You have ${matches.length} open tasks.`;
-    return { text: [intro, ...names].join("\n"), taskIds: visibleMatches.map(task => task.id), references: referencesFor(userId, visibleMatches),
+    return { text: [intro, ...names, note].filter(Boolean).join("\n"), taskIds: visibleMatches.map(task => task.id), references: referencesFor(userId, visibleMatches),
       ...(matches.length === 1 && { taskId: matches[0].id }) };
   }
   if (command.kind === "search") {

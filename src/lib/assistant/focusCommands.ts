@@ -97,6 +97,7 @@ export function dispatchFocusCommand(command: FocusCommand, linkedTask?: { id: s
 
 export function parseFocusCommand(command: string): FocusCommand | null {
   const value = command.trim().toLowerCase().replace(/[.!?]+$/, "")
+    .replace(/(\d+)[ -]mins?\b/g, "$1 minutes")
     .replace(/^(?:i want you to|can you|could you|would you)\s+/, "")
     .replace(/^(start|begin)\s+(?:the|my)\s+/, "$1 ")
     .replace(/\s+(?:inside|in)\s+(?:the\s+)?(?:(?:gitgud|get good|git gud)\s+)?app$/, "");

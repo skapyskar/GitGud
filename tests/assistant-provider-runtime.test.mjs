@@ -389,3 +389,12 @@ test("explicit make-task-tier request exposes update but not creation", async ()
   assert.ok(capabilities.includes("tasks.update"));
   assert.ok(!capabilities.includes("tasks.create"));
 });
+
+test("an empty provider response retries once without dispatching an action", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return completion({ content: null }); };
+  const answer = await runAssistantTurn("account", "what are my monday tasks?", scene, [], personal);
+  assert.equal(calls, 2);
+  assert.equal(answer.issue, "empty-reply");
+  assert.equal(answer.toolResults.some(item => item.logId), false);
+});

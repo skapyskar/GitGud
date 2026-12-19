@@ -184,3 +184,15 @@ test("preference changes are recognized separately from task actions", () => {
   }
   assert.equal(isPreferenceManagementMutation("I prefer studying in the morning"), false);
 });
+
+test("possessive weekday and habit questions stay local even with a provider", () => {
+  for (const [text, expected] of [
+    ["what are my monday tasks?", { kind: "list", list: "weekday", weekday: 1, nextWeek: false }],
+    ["what are my habits?", { kind: "list", list: "habits" }],
+    ["Which are my next Friday tasks?", { kind: "list", list: "weekday", weekday: 5, nextWeek: true }],
+  ]) {
+    const command = interpretedCommand(text);
+    assert.deepEqual(command, expected, text);
+    for (const onlineEnabled of [false, true]) assert.equal(localCommandRoute(text, command, { onlineEnabled, history: [] }).route, "local");
+  }
+});
