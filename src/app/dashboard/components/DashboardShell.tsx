@@ -13,6 +13,7 @@ import FamPageClient from "../../fam/components/FamPageClient";
 import VoiceAssistantDock from "./VoiceAssistantDock";
 import StatsPanel from "./StatsPanel";
 import { Modal, ModalTitle } from "../../components/ui";
+import { observeSnapshot } from "@/lib/offline/snapshotEvents";
 import { getOfflineSnapshot, hydrateLocalSnapshot } from "@/lib/offline/syncEngine";
 import { collectOpenFocusTasks, executeDeviceControl, parseDeviceControl } from "@/lib/assistant/deviceRuntime";
 import { runAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
@@ -25,7 +26,7 @@ function subscribeToWidth(listener: () => void) {
   return () => media.removeEventListener("change", listener);
 }
 function isPhoneWidth() { return window.matchMedia(phoneQuery).matches; }
-function isServerPhoneWidth() { return false; }
+function isServerPhoneWidth(): boolean | null { return null; }
 
 interface DashboardShellProps {
   user: { id: string; name: string | null; username: string | null; email: string; xp: number; streakDays: number; coins: number };
@@ -33,6 +34,7 @@ interface DashboardShellProps {
   backlogTasks: Task[];
   weeklyTemplates: Task[];
   dailyTasks: Task[];
+  initialDay?: string;
   cacheServerProps?: boolean;
   isGitHubLinked: boolean;
   famSummary: FamSummaryData | null;
@@ -42,7 +44,7 @@ interface DashboardShellProps {
  * Desktop has four snap pages with a shared top bar. Narrow screens use the
  * same tabbed dashboard as the Android app.
  */
-export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemplates, dailyTasks, famSummary, isGitHubLinked, cacheServerProps = true }: DashboardShellProps) {
+export default function DashboardShell({ initialDay, user, dayLogs, backlogTasks, weeklyTemplates, dailyTasks, famSummary, isGitHubLinked, cacheServerProps = true }: DashboardShellProps) {
   const compact = useSyncExternalStore(subscribeToWidth, isPhoneWidth, isServerPhoneWidth);
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -56,9 +58,9 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
 
   useEffect(() => {
     let cancelled = false;
-    const update = async () => {
+    const update = async (current = () => !cancelled) => {
       const snapshot = await getOfflineSnapshot(user.id);
-      if (cancelled) return;
+      if (!current()) return;
       const tasks = snapshot.tasks as unknown as Task[];
       const profile = snapshot.userProfile;
       if (profile?.id === user.id && typeof profile.xp === "number" && typeof profile.streakDays === "number") {
@@ -70,17 +72,19 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
       setHydratedBacklog(tasks.filter(task => task.type === "BACKLOG"));
     };
     let serverRefresh: number | undefined;
-    const refresh = () => { void update().catch(() => {}); };
+    const unsubscribe = observeSnapshot(user.id, ["tasks", "profile", "logs"], update);
     const refreshSharedServerState = (event: Event) => {
+      const account = (event as CustomEvent).detail?.userId;
+      if (account && account !== user.id) return;
       const kinds = (event as CustomEvent<{ kinds?: string[] }>).detail?.kinds ?? ["*"];
-      if (!kinds.some(kind => kind === "*" || kind === "User" || kind === "DayLog" || kind.startsWith("Fam"))) return;
+      if (!kinds.some(kind => kind === "*" || kind === "User" || kind.startsWith("Fam"))) return;
       if (serverRefresh !== undefined) window.clearTimeout(serverRefresh);
       serverRefresh = window.setTimeout(() => {
         serverRefresh = undefined;
         router.refresh();
       }, 150);
     };
-    window.addEventListener("gitgud:sync-updated", refresh);
+
     window.addEventListener("gitgud:shared-state-invalidated", refreshSharedServerState);
     (async () => {
       try {
@@ -98,7 +102,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
     return () => {
       cancelled = true;
       if (serverRefresh !== undefined) window.clearTimeout(serverRefresh);
-      window.removeEventListener("gitgud:sync-updated", refresh);
+      unsubscribe();
       window.removeEventListener("gitgud:shared-state-invalidated", refreshSharedServerState);
     };
   }, [user, dailyTasks, backlogTasks, weeklyTemplates, dayLogs, famSummary, cacheServerProps, router]);
@@ -119,17 +123,16 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
   // Deep link from the standalone /fam route (e.g. invite links): land here, scroll to
   // the Fam page, then drop the query param so a refresh/back doesn't re-trigger it.
   useEffect(() => {
-    if (!compact && searchParams.get("scrollTo") === "fam") {
+    if (compact === false && searchParams.get("scrollTo") === "fam") {
       const id = requestAnimationFrame(() => scrollToRef(famRef));
       router.replace("/dashboard", { scroll: false });
       return () => cancelAnimationFrame(id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [compact, searchParams, router]);
 
   // Page-level scroll-snap for the duration this dashboard is mounted.
   useEffect(() => {
-    if (compact) return;
+    if (compact !== false) return;
     const de = document.documentElement;
     const prevSnap = de.style.scrollSnapType;
     const prevBehavior = de.style.scrollBehavior;
@@ -143,7 +146,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
 
   // Reflect the snapped page in the persistent desktop navigation.
   useEffect(() => {
-    if (compact) return;
+    if (compact !== false) return;
     const onScroll = () => {
       const position = [dashRef, grindRef, dumpRef, famRef].findLastIndex(
         ref => ref.current && ref.current.getBoundingClientRect().top <= window.innerHeight / 2,
@@ -166,7 +169,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
   return (
     <FlashToastProvider>
       <main className="desktop-workspace field-workspace">
-        <VoiceAssistantDock key={user.id} userId={user.id} activeScreen={activePage === 0 ? "overview" : activePage === 1 ? "habits" : activePage === 2 ? "dump" : "fam"}
+        {compact === false && <VoiceAssistantDock key={user.id} userId={user.id} activeScreen={activePage === 0 ? "overview" : activePage === 1 ? "habits" : activePage === 2 ? "dump" : "fam"}
           runLocal={async phrase => {
             const control = parseDeviceControl(phrase);
             return control ? executeDeviceControl(control, { openTasks: collectOpenFocusTasks([...hydratedDaily, ...hydratedWeekly, ...hydratedBacklog]) })
@@ -182,7 +185,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
             return destination === "focus"
               ? "The Focus page is available in the mobile app."
               : "Settings are available from the account menu in the mobile app.";
-          }} />
+          }} />}
         {showAnalysis && <Modal wide onClose={() => setShowAnalysis(false)}>
           <ModalTitle>Analysis</ModalTitle>
           <button className="chip r-md my-2 px-3 py-1" onClick={() => setShowAnalysis(false)}>Close analysis</button>
@@ -191,7 +194,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
         </Modal>}
 
         <div ref={dashRef} className="desktop-snap-page">
-          <Overview
+          <Overview initialDay={initialDay} hydrated={compact !== null}
             user={{ name: user.name, username: user.username, email: user.email, xp, streakDays: accountProgress?.streakDays ?? user.streakDays }}
             dayLogs={accountProgress?.dayLogs ?? dayLogs}
             dailyTasks={hydratedDaily}
@@ -206,6 +209,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
           />
         </div>
 
+        {compact === false && <>
           <TheGrind
             weeklyTemplates={hydratedWeekly}
             backlogTasks={hydratedBacklog}
@@ -217,7 +221,7 @@ export default function DashboardShell({ user, dayLogs, backlogTasks, weeklyTemp
         <div ref={famRef} className="desktop-snap-page">
           <FamPageClient compact summary={famSummary} currentUserId={user.id} onNavDash={() => scrollToRef(dashRef)} />
         </div>
-
+        </>}
       </main>
     </FlashToastProvider>
   );

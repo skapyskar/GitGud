@@ -34,8 +34,8 @@ android {
     defaultConfig {
         applicationId "com.gitgud.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 9
-        versionName "3.1.0"
+        versionCode 12
+        versionName "3.2.0-rc2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         def targetAbi = System.getenv('GITGUD_ANDROID_ABI')
         if (targetAbi) {
@@ -98,6 +98,9 @@ dependencies {
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.1'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

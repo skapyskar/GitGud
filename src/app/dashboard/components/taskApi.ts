@@ -49,7 +49,7 @@ async function call<T>(
   const payload = task && operation !== "CREATE_TASK"
     ? { expectedVersion: task.version, ...body } : body;
   await enqueueOfflineMutation(userId, operation, "TASK", entityId, payload);
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  if (navigator.onLine) void synchronizeNow(userId, true).catch(() => {});
   if (operation === "COMPLETE_TASK" && task) {
     const frequency = Number(task.frequency ?? 1);
     const progress = Math.min(frequency, Number(task.completedFrequency ?? 0) + Number(payload.count ?? 1));
@@ -81,7 +81,7 @@ export async function createTasks(payloads: Record<string, unknown>[]) {
   });
   const mutations = await enqueueOfflineTaskCreations(userId, tasks);
   if (activeOfflineUserId !== userId) return null;
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  if (navigator.onLine) void synchronizeNow(userId, true).catch(() => {});
   return { success: true, syncState: "queued" as const, tasks: tasks.map(task => ({ id: task.id })), mutationIds: mutations.map(item => item.clientMutationId) };
 }
 
@@ -139,7 +139,7 @@ export async function updateTasks(changes: Array<Record<string, unknown> & { tas
   if (updates.some(update => update === null)) return null;
   const mutations = await enqueueOfflineTaskMutations(userId, updates.filter((update): update is NonNullable<typeof update> => update !== null));
   if (activeOfflineUserId !== userId) return null;
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  if (navigator.onLine) void synchronizeNow(userId, true).catch(() => {});
   return { success: true, syncState: "queued" as const, taskIds: updates.map(update => update!.entityId),
     mutationIds: mutations.map(mutation => mutation.clientMutationId) };
 }
@@ -181,7 +181,7 @@ export async function createAndUpdateTasks(payloads: Record<string, unknown>[], 
   });
   const mutations = await enqueueOfflineTaskBatch(userId, [...tasks, ...updates.filter((update): update is NonNullable<typeof update> => update !== null)]);
   if (activeOfflineUserId !== userId) return null;
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  if (navigator.onLine) void synchronizeNow(userId, true).catch(() => {});
   return { success: true, syncState: "queued" as const, taskIds: [...tasks.map(task => task.entityId), ...updates.map(update => update!.entityId)],
     mutationIds: mutations.map(mutation => mutation.clientMutationId) };
 }

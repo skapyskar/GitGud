@@ -92,12 +92,23 @@ export function dispatchFocusCommand(command: FocusCommand, linkedTask?: { id: s
       message: `${appliedSeconds > 0 ? "Extended" : "Shortened"} the focus timer by ${actualMinutes} minute${actualMinutes === 1 ? "" : "s"}${actualMinutes < requestedMinutes ? `; the session limit allows only ${actualMinutes} minutes` : ""}.` };
   }
   const message = command.kind === "pause" ? "Paused the focus timer." : command.kind === "resume" ? "Resumed the focus timer." : "Stopped the focus timer.";
-  return { success: command.kind === "pause" ? state.state === "paused" : command.kind === "resume" ? state.state === "running" : state.state === "idle", message, state };
+  const expectedState = command.kind === "pause" ? "paused" : command.kind === "resume" ? "running" : "idle";
+  const success = state.state === expectedState;
+  return {
+    success,
+    message: success ? message :
+      `The device did not confirm the requested change. Focus is currently ${state.state}.`,
+    state,
+  };
 }
 
 export function parseFocusCommand(command: string): FocusCommand | null {
   const value = command.trim().toLowerCase().replace(/[.!?]+$/, "")
+    .replace(/(\d+)[ -]mins?\b/g, "$1 minutes")
     .replace(/^(?:i want you to|can you|could you|would you)\s+/, "")
+    .replace(/^please\s+/, "")
+    .replace(/,?\s+please$/, "")
+    .replace(/^paise (?=(?:(?:my|the) )?focus\b)/, "pause ")
     .replace(/^(start|begin)\s+(?:the|my)\s+/, "$1 ")
     .replace(/\s+(?:inside|in)\s+(?:the\s+)?(?:(?:gitgud|get good|git gud)\s+)?app$/, "");
   if (/^(?:how much time (?:is )?(?:left|remaining)|how long (?:is )?(?:left|remaining)|time (?:left|remaining))(?: on| in| for)? (?:my )?(?:focus|focus timer|focus session)$/.test(value)) {

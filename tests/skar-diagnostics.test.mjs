@@ -67,3 +67,13 @@ test("Skar diagnostic event storage is strictly bounded", () => {
   for (let i = 0; i < SKAR_DIAGNOSTIC_MAX_EVENTS + 25; i++) diagnostics.record({ kind: "chat", outcome: "started" });
   assert.equal(diagnostics.read().length, SKAR_DIAGNOSTIC_MAX_EVENTS);
 });
+
+
+test("API timing exports are opt-in, bounded and contain no URL or payload", () => {
+  const storage = memoryStorage(); const d = createSkarDiagnostics(storage, "a", () => 1000);
+  const event = {kind:"api",outcome:"succeeded",route:"fam-detail",durationMs:234,httpStatus:200,url:"/api/fam/private",body:"private"};
+  d.record(event); assert.deepEqual(d.read(), []); d.setEnabled(true); d.record(event);
+  assert.deepEqual(d.read(), [{at:1000,kind:"api",outcome:"succeeded",route:"fam-detail",durationMs:234,httpStatus:200}]);
+  d.record({...event,route:"private",durationMs:-1}); assert.equal(d.read()[1].route, undefined); assert.equal(d.read()[1].durationMs, undefined);
+  assert.deepEqual(createSkarDiagnostics(storage,"b",()=>1000).read(),[]);
+});

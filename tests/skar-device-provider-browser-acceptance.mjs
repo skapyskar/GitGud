@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
 import dotenv from "dotenv";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { chromium } from "playwright-core";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";

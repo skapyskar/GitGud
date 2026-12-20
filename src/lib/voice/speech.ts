@@ -4,6 +4,10 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 import { isFillerOnlyTranscript, normalizeRecognitionTimeout, normalizeSilenceTimeout, speechEndpointDelay } from "./speechEndpoint";
 import { splitSpeechText } from "./speechText";
 import { clearWakeSessionNonce } from "./wakeSessionNonce";
+import { createNativeRecognitionGate } from "./nativeRecognitionGate";
+
+const nativeRecognitionGate = createNativeRecognitionGate();
+let androidSpeechStop: Promise<void> = Promise.resolve();
 
 export type WakePhrase = "kivo" | "zuno" | "nova";
 export type WakeSensitivity = "balanced" | "high" | "conservative";
@@ -79,14 +83,15 @@ function recognizeSegment(
 ): () => void {
   if (Capacitor.getPlatform() === "android") {
     let stopped = false;
+    const turn = nativeRecognitionGate.createTurn();
     const activity = speech.addListener("speechActivity", () => {
       if (!stopped) onActivity();
     });
     const partial = speech.addListener("speechPartial", data => {
       if (!stopped && data.transcript) onPartial?.(data.transcript);
     });
-    void Promise.all([activity, partial]).then(() => {
-      if (!stopped) return speech.listen();
+    void Promise.all([activity, partial, androidSpeechStop]).then(() => {
+      if (!stopped) return turn.start(() => speech.listen());
     }).then(result => {
       if (!stopped && result) onResult(result.transcript, usableConfidence(result.confidence) ? result.confidence : undefined);
     }).catch(error => { if (!stopped) onError(error.message ?? "Recognition failed"); });
@@ -94,7 +99,7 @@ function recognizeSegment(
       stopped = true;
       void activity.then(handle => handle.remove()).catch(() => {});
       void partial.then(handle => handle.remove()).catch(() => {});
-      void speech.stop().catch(() => {});
+      turn.cancel(() => speech.stop());
     };
   }
   if (typeof window === "undefined") {
@@ -324,7 +329,7 @@ export function speakText(text: string): Promise<void> {
 
 export function stopSpeaking(): void {
   if (Capacitor.getPlatform() === "android") {
-    void speech.stopSpeaking().catch(() => {});
+    androidSpeechStop = speech.stopSpeaking().catch(() => {});
     return;
   }
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;

@@ -41,3 +41,13 @@ test("invite links use fragments and configured HTTPS origin, with no redirect o
   assert.equal(parseFamInviteLink(`https://gitgud.example/fam/join?token=${token}`),null);
   assert.equal(parseFamInviteLink(`https://user@host/fam/join#${token}`),null);
 });
+
+test("short freshness window and session clearing preserve account isolation", async () => {
+  let now = 0; const cache = createFamClientCache(300_000, () => now);
+  await cache.load("a", async () => ["A"]);
+  now = 30_001;
+  assert.deepEqual(cache.peek("a"), ["A"]); assert.equal(cache.peek("a", 30_000), null);
+  let resolve; const pending = cache.load("a", () => new Promise(r => { resolve = r; }));
+  await Promise.resolve(); cache.clear(); resolve(["old"]);
+  assert.equal(await pending, null); assert.equal(cache.peek("a"), null);
+});

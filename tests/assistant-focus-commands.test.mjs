@@ -113,3 +113,10 @@ test("Focus start replies distinguish a blocked session from an absent acknowled
   assert.deepEqual(parseFocusCommand("Start a focus timer of 25 minutes in the app"), { kind: "start", minutes: 25 });
   assert.equal(parseFocusCommand("do not start a focus timer of 25 minutes in the app"), null);
 });
+
+test("abbreviated Focus durations remain bounded and do not swallow other actions", () => {
+  assert.deepEqual(parseFocusCommand("start a focus timer of 25 mins"), { kind: "start", minutes: 25 });
+  assert.deepEqual(parseFocusCommand("Begin a 15-min focus session."), { kind: "start", minutes: 15 });
+  for (const text of ["start a focus timer of 181 mins", "start focus for 0 min", "don't start focus for 25 mins", "start focus for 25 mins and delete my task"])
+    assert.equal(parseFocusCommand(text), null);
+});

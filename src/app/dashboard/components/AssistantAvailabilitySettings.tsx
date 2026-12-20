@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { WeeklyAvailabilityProfile } from "@/lib/assistant/weeklyAvailability";
 
 type Window = { start: string; end: string };
@@ -22,10 +22,13 @@ export default function AssistantAvailabilitySettings({ userId }: { userId: stri
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
     try {
-      const response = await fetch("/api/assistant/availability", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
+      const response = await fetch("/api/assistant/availability", { headers: { "X-GitGud-Account": userId }, cache: "no-store", signal: controller.signal });
       const data = await response.json();
+      if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(data.error ?? "Could not load availability.");
       const profile = data.profile as WeeklyAvailabilityProfile | null;
       if (profile) {
@@ -38,10 +41,11 @@ export default function AssistantAvailabilitySettings({ userId }: { userId: stri
         setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
       }
       setFeedback("");
-    } catch (error) { setFeedback(error instanceof Error ? error.message : "Could not load availability."); }
+    } catch (error) { if (!controller.signal.aborted) setFeedback(error instanceof Error ? error.message : "Could not load availability."); }
+    }
+    void load();
+    return () => controller.abort();
   }, [userId]);
-
-  useEffect(() => { void load(); }, [load]);
 
   function updateWeekly(day: number, index: number, key: keyof Window, value: string) {
     setWeek(current => current.map((windows, dayIndex) => dayIndex !== day ? windows : windows.map((window, itemIndex) => itemIndex !== index ? window : { ...window, [key]: value })));

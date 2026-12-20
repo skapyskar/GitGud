@@ -23,6 +23,7 @@ interface ScheduleTaskModalProps {
   taskTitle?: string;
   initial?: Partial<ScheduleValues>;
   submitLabel?: string;
+  error?: string;
   onSubmit: (values: ScheduleValues) => void | Promise<void>;
   onClose: () => void;
 }
@@ -37,6 +38,7 @@ export default function ScheduleTaskModal({
   taskTitle,
   initial,
   submitLabel = "Deploy Task",
+  error,
   onSubmit,
   onClose,
 }: ScheduleTaskModalProps) {
@@ -49,13 +51,18 @@ export default function ScheduleTaskModal({
   const [frequency, setFrequency] = useState<string>(String(initial?.frequency ?? 1));
   const [submitting, setSubmitting] = useState(false);
 
+  const [clock, setClock] = useState(Date.now);
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const minDeadline = useMemo(() => {
-    const now = new Date();
+    const now = new Date(clock);
     now.setMinutes(now.getMinutes() + 1);
     return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  }, []);
+  }, [clock]);
 
-  const deadlineValid = !!deadlineTime && todayAt(deadlineTime).getTime() > Date.now();
+  const deadlineValid = !!deadlineTime && todayAt(deadlineTime).getTime() > clock;
   const maxDuration = deadlineValid ? Math.max(1, minutesUntil(todayAt(deadlineTime))) : 999;
 
   const parsedFrequency = Math.min(50, Math.max(1, parseInt(frequency) || 1));
@@ -67,7 +74,7 @@ export default function ScheduleTaskModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || todayAt(deadlineTime).getTime() <= Date.now()) return;
     setSubmitting(true);
     try {
       await onSubmit({
@@ -94,6 +101,7 @@ export default function ScheduleTaskModal({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+        {error && <p role="alert" className="text-sm text-rosy">{error}</p>}
         {needsTitle && (
           <div>
             <label className={labelCls}>Objective *</label>
