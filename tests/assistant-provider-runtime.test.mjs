@@ -398,3 +398,17 @@ test("an empty provider response retries once without dispatching an action", as
   assert.equal(answer.issue, "empty-reply");
   assert.equal(answer.toolResults.some(item => item.logId), false);
 });
+
+test("RC2: online Focus claims without execution receipts are rejected", () => {
+  for (const text of [
+    "Paused the focus timer.",
+    "Paused the 25-minute focus timer.",
+    '{"content":"Paused the 25-minute focus timer."}',
+    "Started a 25-minute focus session."
+  ]) {
+    const reply = finalTextReply(text, []);
+
+    assert.equal(reply.issue, "unverified-action", text);
+    assert.match(reply.reply, /can.t verify/i);
+  }
+});

@@ -9,7 +9,7 @@ import { DEFAULT_OPENROUTER_MODEL } from "./openRouterModels";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "./chatLimits";
 import { proposeTimetable, replayAssistantOperation } from "./approval";
 import { expandVelloreImport, velloreTimetableContext } from "./velloreTimetable";
-import { jsonObject, readCompletion, readGeminiCompletion } from "./providerReply";
+import { jsonObject, readCompletion, readGeminiCompletion, isBareFocusSuccessClaim } from "./providerReply";
 import { conversationContextDomains, hasAssistantContext, relevantConversationHistory } from "./contextPolicy";
 import { assistantOperationFingerprint, assistantOperationId, CONFIRMED_ASSISTANT_ACTION_TOOLS } from "./operationReceipt";
 import { isToolBatchWithinBudget, MAX_PROVIDER_ROUNDS_PER_TURN } from "./providerBudget";
@@ -389,7 +389,7 @@ export function finalTextReply(text: string, toolResults: AssistantResponse["too
     userFacingText = userFacingText.replace(/\b\d+\s+(?:open\s+)?(?:tasks?|items?)\b/gi,
       `${returned}${mayBePartial ? "+" : ""} retrieved task${returned === 1 ? "" : "s"}`);
   }
-  if (unverifiedMutationClaim(text)) {
+  if (unverifiedMutationClaim(text) || isBareFocusSuccessClaim(text)) {
     const verified = verifiedMutationSummary(toolResults);
     if (!verified) {
       return { reply: "I can’t verify that any change was saved. Review the action status before relying on that statement.",

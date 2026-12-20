@@ -581,7 +581,9 @@ function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean
     const title = unquote(backlog[1]);
     return title && title.length <= 200 ? { kind: "create", title, list: "backlog" } : null;
   }
-  const create = command.match(/^(?:add|create|new)\s+(?:(?:a\s+)?(?:task|quest)(?:\s+(?:called|named))?\s+)?(.+?)(?:\s+(?:for\s+(today|tomorrow)|to\s+(?:my\s+|the\s+)?(backlog)))?$/i);
+
+  if (/^(?:add|create|new)\s+(?:a\s+)?(?:new\s+)?(?:task|quest)(?:\s+(?:called|named))?$/i.test(command)) return null;
+  const create = command.match(/^(?:add|create|new)\s+(?:(?:a\s+)?(?:new\s+)?(?:task|quest)(?:\s+(?:called|named))?\s+)?(.+?)(?:\s+(?:for\s+(today|tomorrow)|to\s+(?:my\s+|the\s+)?(backlog)))?$/i);
   if (create) {
     const title = unquote(create[1]);
     if (/^(?:a\s+)?(?:team|group|fam)(?:\s+(?:called|named)\b)/i.test(title)) return null;

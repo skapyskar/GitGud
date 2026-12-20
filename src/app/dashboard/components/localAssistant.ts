@@ -176,14 +176,17 @@ export async function runLocalTaskCommand(userId: string, command: LocalCommand,
       command.list === "tomorrow" ? "tomorrow" : command.list === "today" ? "today" : null;
     if (!matches.length && note) return { text: `No open entries found locally${dayLabel ? ` for ${dayLabel}` : ""}. ${note}` };
     if (!matches.length) return { text: dayLabel ? `You’re clear for ${dayLabel}. Want to check another day or your backlog?` : "You’re clear here. Want to check another day or your backlog?" };
+    const isHabitList = command.list === "habits";
     const visibleMatches = matches.slice(0, 8);
     const names = visibleMatches.map(task => {
       const progress = Number(task.frequency ?? 1) > 1 ? ` (${Number(task.completedFrequency ?? 0)}/${task.frequency})` : "";
       const details = formatTaskScheduleDetails(task);
       return `• ${task.title}${progress}${details ? ` · ${details}` : ""}`;
     });
-    if (matches.length > names.length) names.push(`Plus ${matches.length - names.length} more in Tasks.`);
-    const intro = dayLabel ? `You have ${matches.length} open ${matches.length === 1 ? "task" : "tasks"} for ${dayLabel}.` :
+    if (matches.length > names.length) names.push(`Plus ${matches.length - names.length} more in ${isHabitList ? "Habits" : "Tasks"}.`);
+    const intro = isHabitList
+      ? `You have ${matches.length} recurring habit${matches.length === 1 ? "" : "s"}.`
+      : dayLabel ? `You have ${matches.length} open ${matches.length === 1 ? "task" : "tasks"} for ${dayLabel}.` :
       matches.length === 1 ? "There’s one open task." : `You have ${matches.length} open tasks.`;
     return { text: [intro, ...names, note].filter(Boolean).join("\n"), taskIds: visibleMatches.map(task => task.id), references: referencesFor(userId, visibleMatches),
       ...(matches.length === 1 && { taskId: matches[0].id }) };
