@@ -22,7 +22,7 @@ import type { AssistantContextDomain } from "./contextPolicy";
 import { capabilityAvailableInContext, normalizeCapabilityArguments, registerAssistantCapabilities, validateCapabilityInput, validateTaskScheduleArguments } from "./capabilityRegistry";
 import { assistantOperationFingerprint } from "./operationReceipt";
 import { expandWeeklyAvailability, type WeeklyAvailabilityProfile } from "./weeklyAvailability";
-import { buildTaskSearchQuery, localCalendarDateStart, type TaskSearchFilters } from "./taskSearch";
+import { buildTaskSearchQuery, localCalendarDateStart, taskSearchCalendarWindow, type TaskSearchFilters } from "./taskSearch";
 import { normalizeRoutineName, routineCapabilities, routinePreview, validateAssistantRoutine } from "./routinePolicy";
 import { normalizeUsername, validateUsername } from "../username";
 import { bulkMoveSelection, nextLocalDateStart, shiftTimedTaskToDate } from "./bulkTaskMove";
@@ -119,7 +119,7 @@ export const ASSISTANT_TOOLS: ToolSchema[] = [
   },
   {
     name: "search_tasks",
-    description: "Search the signed-in user's tasks. Filter by today, tomorrow, habits, backlog, overdue, or all; optionally search title, notes, and venue, filter by status, priority tier, or category, and sort the matches. Use this for explicit list/search/filter/sort requests. Returns at most 20 matching tasks; when hasMore is true, request the next page with offset equal to nextOffset (maximum offset 1000).",
+    description: "Search the signed-in user's tasks. Filter by today, tomorrow, habits, backlog, overdue, or all; optionally search title, notes, and venue, filter by status, priority tier, or category, and sort the matches. Use this for explicit list/search/filter/sort requests. Today and tomorrow include due recurring habits without duplicating materialized occurrences. A virtualHabitOccurrence is a read-only projection of the underlying WEEKLY template, not a materialized daily task ID. Do not use that template ID to imply completion or edit of a future occurrence. Returns at most 20 matching tasks; when hasMore is true, request the next page with offset equal to nextOffset (maximum offset 1000).",
     parameters: { type: "object", properties: {
       query: { type: "string", maxLength: 120, description: "Words to match in task title, notes, or venue." },
       list: { type: "string", enum: ["today", "tomorrow", "habits", "backlog", "overdue", "all"] },
@@ -528,17 +528,37 @@ export async function executeAssistantTool(
       }
       const referenceDate = scene.activeDate && Number.isFinite(Date.parse(scene.activeDate))
         ? new Date(scene.activeDate) : new Date();
-      const query = buildTaskSearchQuery(userId, args as TaskSearchFilters, referenceDate, scene.timeZone ?? "UTC");
-      const matches = await prisma.task.findMany({
-        where: query.where as Prisma.TaskWhereInput,
-        orderBy: query.orderBy as Prisma.TaskOrderByWithRelationInput[],
-        take: query.take, skip: query.skip,
-        select: { id: true, title: true, description: true, venue: true, tier: true, category: true, type: true,
-          scheduledDate: true, plannedStartTime: true, plannedEndTime: true, deadline: true,
-          completedAt: true, allocatedDuration: true, repeatDays: true, frequency: true, completedFrequency: true, isCompleted: true, version: true },
-      });
+      const filters = args as TaskSearchFilters;
+      const timeZone = scene.timeZone ?? "UTC";
+      const calendar = taskSearchCalendarWindow(filters.list, referenceDate, timeZone);
+      const readMatches = async (db: Prisma.TransactionClient) => {
+        // Suppression must be independent of the search filters. A completed,
+        // skipped or renamed instance must not resurrect its underlying template.
+        const instances = calendar && filters.status !== "completed" ? await db.task.findMany({
+          where: { userId, type: "DAILY", templateId: { not: null },
+            scheduledDate: { gte: calendar.start, lt: calendar.end } },
+          select: { templateId: true }, distinct: ["templateId"],
+        }) : [];
+        const ids = instances.flatMap(row => row.templateId === null ? [] : [row.templateId]);
+        const query = buildTaskSearchQuery(userId, filters, referenceDate, timeZone, ids);
+        const matches = await db.task.findMany({
+          where: query.where as Prisma.TaskWhereInput,
+          orderBy: query.orderBy as Prisma.TaskOrderByWithRelationInput[],
+          take: query.take, skip: query.skip,
+          select: { id: true, title: true, description: true, venue: true, tier: true, category: true, type: true,
+            templateId: true, scheduledDate: true, plannedStartTime: true, plannedEndTime: true, deadline: true,
+            completedAt: true, allocatedDuration: true, repeatDays: true, frequency: true, completedFrequency: true, isCompleted: true, version: true },
+        });
+        return { query, matches };
+      };
+      // Both reads must share a snapshot so an occurrence created during search
+      // cannot appear beside its virtual template in the same result.
+      const { query, matches } = calendar && filters.status !== "completed"
+        ? await prisma.$transaction(readMatches, { isolationLevel: "RepeatableRead" })
+        : await readMatches(prisma);
       const tasks = matches.slice(0, query.take - 1).map(task => ({
         ...task,
+        ...(calendar && { occurrenceDate: calendar.start.toISOString().slice(0, 10), virtualHabitOccurrence: task.type === "WEEKLY" }),
         title: task.title.slice(0, 200), titleTruncated: task.title.length > 200,
         description: task.description?.slice(0, 500) ?? null,
         descriptionTruncated: (task.description?.length ?? 0) > 500,

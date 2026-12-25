@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/api";
+import { requireUser, ensureTodayLog } from "@/lib/api";
+import { activeDeviceEnforced } from "@/lib/activeDeviceRequest";
+import { TaskDomainError } from "@/lib/services/taskService";
 import { dayLogKey } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 
@@ -27,6 +29,18 @@ export async function GET(req: NextRequest) {
   const hasSharedCursor = req.nextUrl.searchParams.has("sharedAfter");
   const requested = Number(req.nextUrl.searchParams.get("limit") ?? DEFAULT_PAGE_SIZE);
   const limit = Number.isSafeInteger(requested) ? Math.max(1, Math.min(MAX_PAGE_SIZE, requested)) : DEFAULT_PAGE_SIZE;
+
+  // The future owner-gated startup sends initialize=1 exactly once. Do not
+  // mutate a daily log during ordinary page rendering or background pulls.
+  if (activeDeviceEnforced() && req.nextUrl.searchParams.get("initialize") === "1") {
+    try { await ensureTodayLog(userId); }
+    catch (error) {
+      if (error instanceof TaskDomainError && error.code === "LEASE_LOST") {
+        return NextResponse.json({ code: "LEASE_LOST", error: error.message }, { status: 409 });
+      }
+      throw error;
+    }
+  }
 
   const page = await prisma.$transaction(async tx => {
     if (after !== "0") {
@@ -62,7 +76,7 @@ export async function GET(req: NextRequest) {
       kind === "User" || kind === "DayLog" || kind === "*" || kind.startsWith("Fam"));
     const rows = changes.slice(0, limit);
     const ids = [...new Set(rows.map(row => row.taskId))];
-    const tasks = await tx.task.findMany({ where: { userId, id: { in: ids } } });
+    const tasks = ids.length ? await tx.task.findMany({ where: { userId, id: { in: ids } } }) : [];
     const existing = new Set(tasks.map(task => task.id));
     return {
       tasks,
@@ -78,17 +92,18 @@ export async function GET(req: NextRequest) {
 
   if (!page) return NextResponse.json({ code: "CURSOR_RESET" }, { status: 409 });
 
+  const all = !hasSharedCursor || sharedBootstrap || page.sharedKinds.includes("*");
   const [dayLogs, user, famMemberships] = page.includeSharedSnapshot ? await Promise.all([
-      prisma.dayLog.findMany({ where: { userId }, orderBy: { date: "desc" }, take: 60 }),
-      prisma.user.findUnique({
+      all || page.sharedKinds.includes("DayLog") ? prisma.dayLog.findMany({ where: { userId }, orderBy: { date: "desc" }, take: 60 }) : null,
+      all || page.sharedKinds.includes("User") ? prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, name: true, username: true, email: true, xp: true, level: true,
           coins: true, streakDays: true, multiplier: true },
-      }),
-      prisma.famMembership.findMany({
+      }) : null,
+      all || page.sharedKinds.some(kind => kind.startsWith("Fam")) ? prisma.famMembership.findMany({
         where: { userId },
         include: { fam: { select: { id: true, name: true, description: true, icon: true, xp: true, level: true } } },
-      }),
+      }) : null,
     ]) : [null, null, null] as const;
 
   const { includeSharedSnapshot, ...cursorPage } = page;

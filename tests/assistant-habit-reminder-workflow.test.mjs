@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseHabitReminderWorkflow } from "../src/lib/assistant/habitReminderWorkflow.ts";
-import { validateNotificationIds } from "../src/lib/assistant/reminderDevice.ts";
+import { validateNotificationIds, validReviewedScheduleIds, REVIEWED_REMINDER_ID_MIN, REVIEWED_REMINDER_ID_MAX } from "../src/lib/assistant/reminderNotificationIds.ts";
 
 // Pin test instants instead of relying on the runner's local timezone. The
 // workflow inputs below explicitly use Asia/Kolkata.
@@ -51,4 +51,13 @@ test("stable notification ID sets are validated without silently replacing malfo
   assert.equal(validateNotificationIds([1, 2, 3], 8), false);
   assert.equal(validateNotificationIds([0, 2, 3, 4, 5, 6, 7, 8], 8), false);
   assert.equal(validateNotificationIds([1, 2, 3, 4, 5, 6, 7, 2_147_483_648], 8), false);
+});
+
+test("reviewed notification identifiers use their reserved range and reject malformed evidence", () => {
+  const min = REVIEWED_REMINDER_ID_MIN, max = REVIEWED_REMINDER_ID_MAX;
+  assert.equal(validReviewedScheduleIds([min, min + 1]), true);
+  assert.equal(validReviewedScheduleIds([max - 1, max]), true);
+  for (const invalid of [null, [min], [min, min], [min - 1, min], [max, max + 1], [min, String(min + 1)], [min, min + 0.5], [min, min + 1, min + 2]]) {
+    assert.equal(validReviewedScheduleIds(invalid), false);
+  }
 });

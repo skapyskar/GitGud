@@ -32,10 +32,10 @@ test("task search always scopes by account and bounded list/status filters", () 
 test("date filters use half-open local-day ranges and overdue excludes undated tasks", () => {
   const reference = new Date(2026, 11, 5, 16, 30);
   const today = buildTaskSearchQuery("u", { list: "today" }, reference);
-  const range = today.where.scheduledDate;
+  const range = today.where.AND[0].OR[0].scheduledDate;
   assert.equal(range.gte.toISOString(), "2026-12-05T00:00:00.000Z");
   assert.equal(range.lt.toISOString(), "2026-12-06T00:00:00.000Z");
-  assert.equal(today.where.type, "DAILY");
+  assert.equal(today.where.AND[0].OR[0].type, "DAILY");
   const overdue = buildTaskSearchQuery("u", { list: "overdue", status: "all" }, reference);
   assert.deepEqual(overdue.where.deadline, { lt: reference });
   assert.deepEqual(overdue.where.AND, [{ deadline: { not: null } }]);
@@ -82,8 +82,8 @@ test("date-only task searches use the account calendar day across UTC midnight",
   assert.equal(localCalendarDateStart(instant, "Asia/Kolkata").toISOString(), "2026-12-07T00:00:00.000Z");
   assert.equal(localCalendarDateStart(instant, "Asia/Kolkata", 1).toISOString(), "2026-12-08T00:00:00.000Z");
   const today = buildTaskSearchQuery("u", { list: "today" }, instant, "Asia/Kolkata");
-  assert.equal(today.where.scheduledDate.gte.toISOString(), "2026-12-07T00:00:00.000Z");
-  assert.equal(today.where.scheduledDate.lt.toISOString(), "2026-12-08T00:00:00.000Z");
+  assert.equal(today.where.AND[0].OR[0].scheduledDate.gte.toISOString(), "2026-12-07T00:00:00.000Z");
+  assert.equal(today.where.AND[0].OR[0].scheduledDate.lt.toISOString(), "2026-12-08T00:00:00.000Z");
 });
 
 test("task title cleanup removes only suffixes represented by structured scheduling fields", () => {
@@ -97,4 +97,32 @@ test("task title cleanup removes only suffixes represented by structured schedul
     { title: "Read every weekday", type: "DAILY" });
   assert.deepEqual(normalizeScheduledTaskTitle("create_task", { title: "Write for today", type: "DAILY" }),
     { title: "Write for today", type: "DAILY" });
+});
+
+
+test("calendar search includes due habits, suppresses all instantiated templates and retains account and text filters", () => {
+  const reference = new Date("2026-12-20T20:00:00Z"); // Monday in India
+  const query = buildTaskSearchQuery("owner", { list: "today", query: "physics", tier: "A", limit: 2, offset: 2 }, reference, "Asia/Kolkata", ["skipped", "completed", "renamed", "skipped"]);
+  const [daily, habit] = query.where.AND.at(-1).OR;
+  assert.equal(query.where.userId, "owner");
+  assert.equal(query.where.isSkipped, false);
+  assert.equal(query.where.isCompleted, false);
+  assert.equal(query.where.tier, "A");
+  assert.equal(query.where.AND[0].OR[0].title.contains, "physics");
+  assert.equal(daily.scheduledDate.gte.toISOString(), "2026-12-21T00:00:00.000Z");
+  assert.deepEqual(habit.id.notIn, ["skipped", "completed", "renamed"]);
+  assert.deepEqual(habit.OR.map(x=>x.repeatDays), [{equals:"1"},{startsWith:"1,"},{endsWith:",1"},{contains:",1,"}]);
+  assert.equal(query.take, 3);
+  assert.equal(query.skip, 2);
+});
+
+test("tomorrow uses the next local weekday and completed searches only return real occurrences", () => {
+  const reference = new Date("2026-12-20T20:00:00Z");
+  const all = buildTaskSearchQuery("owner", { list: "tomorrow", status: "all" }, reference, "Asia/Kolkata");
+  assert.equal(all.where.AND[0].OR[1].OR[0].repeatDays.equals, "2");
+  assert.equal(all.where.AND[0].OR[1].isCompleted, false);
+  const done = buildTaskSearchQuery("owner", { list: "today", status: "completed" }, reference, "Asia/Kolkata");
+  assert.equal(done.where.type, "DAILY");
+  assert.equal(done.where.isCompleted, true);
+  assert.equal(done.where.scheduledDate.gte.toISOString(), "2026-12-21T00:00:00.000Z");
 });

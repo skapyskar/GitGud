@@ -1104,7 +1104,7 @@ export type TaskChangeFindManyArgs<ExtArgs extends runtime.Types.Extensions.Inte
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of TaskChanges.
    */
   distinct?: Prisma.TaskChangeScalarFieldEnum | Prisma.TaskChangeScalarFieldEnum[]

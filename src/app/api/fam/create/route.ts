@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { requireUser } from "@/lib/api";
 import { FAM_FREE_LIMIT, FAM_CREATION_COST } from "@/lib/fam-constants";
 
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     // are retried (never retry an ambiguous network/commit failure).
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const result = await prisma.$transaction(async tx => {
+        const result = await withActiveDeviceWrite(user.id, async tx => {
           const ownedCount = await tx.fam.count({ where: { ownerId: user.id } });
           const costPaid = ownedCount < FAM_FREE_LIMIT ? 0 : FAM_CREATION_COST;
           if (costPaid > 0) {
@@ -49,6 +49,8 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ error: "Fam creation could not complete. Please retry." }, { status: 409 });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Create fam error:", err);
     return NextResponse.json({ error: "Failed to create Fam" }, { status: 500 });
   }

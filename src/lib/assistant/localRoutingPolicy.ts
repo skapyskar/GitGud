@@ -68,6 +68,7 @@ export function localCommandRoute(input: string, command: LocalCommand | null, o
 }): { route: LocalRouteDecision; reason: string } {
   const text = normalizeUtterance(input);
   if (memoryOrPreferenceRequest(text)) return { route: options.onlineEnabled ? "online" : "clarify", reason: "memory-domain" };
+  if (command?.kind === "workflowStatus") return {route:"local",reason:"explicit-workflow-status"};
   if (options.hasPendingChoices) {
     if (options.confirmedChoice || isChoiceAnswer(text)) return { route: "local", reason: "clarification-response" };
     return { route: options.onlineEnabled ? "online" : "clarify", reason: "new-request-during-clarification" };

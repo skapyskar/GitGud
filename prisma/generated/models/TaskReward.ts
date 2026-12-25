@@ -1299,7 +1299,7 @@ export type TaskRewardFindManyArgs<ExtArgs extends runtime.Types.Extensions.Inte
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of TaskRewards.
    */
   distinct?: Prisma.TaskRewardScalarFieldEnum | Prisma.TaskRewardScalarFieldEnum[]

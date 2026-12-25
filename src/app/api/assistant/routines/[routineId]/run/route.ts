@@ -1,5 +1,7 @@
+import { reviewedRoutineIdentity, reviewedRoutineSteps } from "@/lib/assistant/reviewedRoutineSpec";
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -80,6 +82,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
     const validated = validateAssistantRoutine({ name: routine.name, steps: routine.stepsJson }, routineCapabilitySet);
     if (!validated.valid) return json({ error: "This saved routine is invalid and cannot run. Edit it and preview it again." }, 409);
 
+    if (body.reviewedServerOnly !== undefined || body.reviewedFingerprint !== undefined) {
+      if (body.reviewedServerOnly !== true || typeof body.reviewedFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(body.reviewedFingerprint) ||
+          body.resumeRunId !== undefined || body.claimAction !== undefined || body.deviceReceipt !== undefined ||
+          !reviewedRoutineSteps(routine.stepsJson) || !reviewedRoutineSteps(validated.definition.steps) || !validated.plan.steps.every(step => step.capability.target === "server") ||
+          reviewedRoutineIdentity(routine.id,routine.name,routine.version,validated.definition.steps) !== reviewedRoutineIdentity(routine.id,routine.name,routine.version,routine.stepsJson) ||
+          createHash("sha256").update(reviewedRoutineIdentity(routine.id,routine.name,routine.version,routine.stepsJson)).digest("hex") !== body.reviewedFingerprint) {
+        return json({ error: "The reviewed server-only routine no longer matches its exact preview." }, 409);
+      }
+    }
+
     const priorRun = await prisma.assistantRoutineRun.findUnique({ where: { userId_requestId: { userId, requestId } } });
     if (priorRun) {
       if (priorRun.routineId !== routine.id || priorRun.routineVersion !== routine.version) {
@@ -144,7 +156,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         if (existingReceipt && existingReceipt.operationFingerprint !== deviceReceiptFingerprint) {
           return json({ error: "This routine step already has a different device receipt." }, 409);
         }
-        const committedReceipt = existingReceipt ?? await prisma.$transaction(async tx => {
+        const committedReceipt = existingReceipt ?? await withActiveDeviceWrite(userId, async tx => {
           const saved = await tx.assistantActionLog.create({ data: {
             userId, requestId: workflowRequestId, workflowId: workflow.id, operationId: pendingAction.operationId,
             operationFingerprint: deviceReceiptFingerprint, toolName: `routine_device_${pendingAction.capabilityId}`,
@@ -172,7 +184,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
           results: priorRun.resultsJson, error: "The device did not confirm this action. Its outcome is recorded for manual review; it will not be replayed." }, 200);
         if (existingReceipt && workflowStep) {
           // An exact receipt retry is safe. Reconcile an uncommitted WAITING_DEVICE row if needed.
-          await prisma.$transaction(async tx => {
+          await withActiveDeviceWrite(userId, async tx => {
             await tx.assistantWorkflowStep.updateMany({ where: { id: workflowStep.id, workflowId: workflow.id, state: "WAITING_DEVICE" },
               data: { state: "COMPLETED", receiptId: committedReceipt.id, completedAt: new Date() } });
             await tx.assistantRoutineRun.updateMany({ where: { id: priorRun.id, userId, status: "WAITING_DEVICE" }, data: { status: "RUNNING", completedAt: null } });
@@ -208,7 +220,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         const blocker = routineResumeBlocker(steps.map(step => ({ state: step.state,
           hasReceipt: Boolean(step.receiptId || (step.operationId && receiptIds.has(step.operationId))) })));
         if (blocker) return json({ error: blocker }, 409);
-        const claimed = await prisma.$transaction(async tx => {
+        const claimed = await withActiveDeviceWrite(userId, async tx => {
           const updated = await tx.assistantRoutineRun.updateMany({ where: { id: priorRun.id, userId,
             status: priorRun.status }, data: { status: "RUNNING", completedAt: null } });
           if (!updated.count) return false;
@@ -223,8 +235,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         return json({ error: "The selected routine run does not match this run identity." }, 409);
       } else if (priorRun.status === "RUNNING" && Date.now() - priorRun.updatedAt.getTime() > 90_000) {
         const reconciliationClaim = new Date();
-        const claimed = await prisma.assistantRoutineRun.updateMany({ where: { id: priorRun.id, userId, status: "RUNNING", updatedAt: priorRun.updatedAt },
-          data: { updatedAt: reconciliationClaim } });
+        const claimed = await withActiveDeviceWrite(userId, tx => tx.assistantRoutineRun.updateMany({ where: { id: priorRun.id, userId, status: "RUNNING", updatedAt: priorRun.updatedAt },
+          data: { updatedAt: reconciliationClaim } }));
         if (!claimed.count) return json({ runId: priorRun.id, status: "RUNNING", message: "The run changed; check its status again." }, 202);
         const workflowRequestId = `routine-${routine.id.slice(0, 16)}-${requestId}`;
         const workflow = await prisma.assistantWorkflow.findUnique({ where: { userId_requestId: { userId, requestId: workflowRequestId } },
@@ -235,7 +247,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         ]) : [[], []];
         // A killed process cannot run the catch-path reconciler. On a later retry,
         // reconcile every stale RUNNING step from its operation receipt first.
-        const reconciliation = await prisma.$transaction(async tx => {
+        const reconciliation = await withActiveDeviceWrite(userId, async tx => {
           const locked = await tx.assistantRoutineRun.updateMany({ where: { id: priorRun.id, userId, status: "RUNNING", updatedAt: reconciliationClaim }, data: { updatedAt: reconciliationClaim } });
           if (!locked.count) return null;
           for (const step of steps) {
@@ -281,9 +293,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
     const started = await beginAssistantWorkflow({ userId, requestId: workflowRequestId,
       message: `Run routine: ${routine.name} (version ${routine.version})`, history: [], scene: { source: "saved_routine" } });
     if (started.conflict) return json({ error: "A request ID collision prevented this routine from starting." }, 409);
-    const run = resumeRun ?? await prisma.assistantRoutineRun.create({ data: {
+    const run = resumeRun ?? await withActiveDeviceWrite(userId, tx => tx.assistantRoutineRun.create({ data: {
       userId, routineId: routine.id, routineName: routine.name, routineVersion: routine.version, requestId, status: "RUNNING",
-    } });
+    } }));
     activeRunId = run.id;
     activeWorkflowId = started.workflow.id;
     if (!resumeRun) await transitionAssistantWorkflow(userId, started.workflow.id, "EXECUTING", "routine_run_started", {
@@ -360,7 +372,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         results.push({ ordinal, capabilityId: step.capabilityId, ok: false, result });
         // Publish the pending action and its workflow state together. A process
         // interruption must never leave a waiting step with no recoverable action.
-        await prisma.$transaction(async tx => {
+        await withActiveDeviceWrite(userId, async tx => {
           const changed = await tx.assistantWorkflowStep.updateMany({ where: {
             id: workflowStep.id, workflowId: started.workflow.id, state: "RUNNING",
           }, data: { state: "WAITING_DEVICE", completedAt: null } });
@@ -383,12 +395,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
             // Treat this deterministic read like a durable workflow receipt. If the process
             // stops after selecting a task but before saving the run summary, a retry can
             // recover the exact selection instead of silently choosing a different task.
-            const receipt = await prisma.assistantActionLog.create({ data: {
+            const receipt = await withActiveDeviceWrite(userId, tx => tx.assistantActionLog.create({ data: {
               userId, requestId: workflowRequestId, workflowId: started.workflow.id, operationId,
               operationFingerprint: assistantOperationFingerprint(step.capabilityId, step.input),
               toolName: "routine_resolve_priority_task", argsJson: JSON.parse(JSON.stringify(step.input)),
               resultJson: JSON.parse(JSON.stringify(resolved)),
-            }, select: { id: true } });
+            }, select: { id: true } }));
             return { ok: true, result: resolved, logId: receipt.id };
           }).catch(error => ({ ok: false, result: { error: error instanceof Error ? error.message : "Could not resolve a task." }, logId: undefined }))
         : await executeAssistantTool(userId, capability.tool.name, routineStep.input, {
@@ -421,16 +433,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
     else if (planExecution.status === "CANCELLED") finalStatus = results.length > 1 ? "PARTIALLY_COMMITTED" : "FAILED";
     else finalStatus = "COMPLETED";
     const completedAt = finalStatus === "AWAITING_APPROVAL" ? null : new Date();
-    await prisma.assistantRoutineRun.update({ where: { id: run.id }, data: {
+    await withActiveDeviceWrite(userId, tx => tx.assistantRoutineRun.update({ where: { id: run.id }, data: {
       status: finalStatus, resultsJson: JSON.parse(JSON.stringify(results)), completedAt,
-    } });
+    } }));
     await transitionAssistantWorkflow(userId, started.workflow.id,
       finalStatus === "AWAITING_APPROVAL" ? "AWAITING_APPROVAL" : finalStatus === "COMPLETED" ? "COMPLETED" : finalStatus,
       `routine_run_${finalStatus.toLowerCase()}`, { routineRunId: run.id, results });
     return json({ runId: run.id, workflowId: started.workflow.id, routineId: routine.id,
-      routineVersion: routine.version, status: finalStatus, results,
+      routineVersion: routine.version, requestId, status: finalStatus, results,
       preview: routinePreview(validated.definition.steps, routineCapabilitySet) });
   } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       const existing = await prisma.assistantRoutineRun.findUnique({ where: { userId_requestId: { userId, requestId } } });
       return existing ? json({ runId: existing.id, status: existing.status, results: existing.resultsJson }, 200)
@@ -444,7 +458,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         const operationById = new Map(operations.flatMap(operation => operation.operationId ? [[operation.operationId, operation.id] as const] : []));
         const runningSteps = await prisma.assistantWorkflowStep.findMany({ where: { workflowId, state: "RUNNING" },
           select: { id: true, operationId: true } });
-        await prisma.$transaction(async tx => {
+        await withActiveDeviceWrite(userId, async tx => {
           for (const step of runningSteps) {
             const receiptId = step.operationId ? operationById.get(step.operationId) : undefined;
             await tx.assistantWorkflowStep.updateMany({ where: { id: step.id, workflowId, state: "RUNNING" },
@@ -456,9 +470,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ routine
         const committed = routineHasCommittedMutation(operations.map(operation => operation.toolName));
         const state = committed ? "PARTIALLY_COMMITTED" : "FAILED";
         const result = [{ ok: false, result: { error: "The run stopped unexpectedly. Check its action receipts before retrying." } }];
-        await prisma.assistantRoutineRun.updateMany({ where: { id: activeRunId, userId, status: "RUNNING" }, data: {
+        await withActiveDeviceWrite(userId, tx => tx.assistantRoutineRun.updateMany({ where: { id: activeRunId!, userId, status: "RUNNING" }, data: {
           status: state, resultsJson: result, completedAt: new Date(),
-        } });
+        } }));
         await transitionAssistantWorkflow(userId, workflowId, state, "routine_run_interrupted", {
           actionReceipts: committed, reconciledRunningSteps: runningSteps.length,
         });

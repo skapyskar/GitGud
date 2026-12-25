@@ -4,23 +4,36 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 import { isFillerOnlyTranscript, normalizeRecognitionTimeout, normalizeSilenceTimeout, speechEndpointDelay } from "./speechEndpoint";
 import { splitSpeechText } from "./speechText";
 import { clearWakeSessionNonce } from "./wakeSessionNonce";
+import { createNativeRecognitionGate } from "./nativeRecognitionGate";
 
-export type WakePhrase = "kivo" | "zuno" | "nova";
+const nativeRecognitionGate = createNativeRecognitionGate();
+let androidSpeechStop: Promise<void> = Promise.resolve();
+
+export type WakePhrase = "kivo" | "zuno" | "nova" | "taviko" | "mavelo" | "taviro" | "paviko" | "zavelo" | "kavuno" | "raviko" | "temaro" | "naviko" | "maviko" | "tavuno" | "kevano";
+export type VoicePermissionStatus = { mic: boolean; notifications: boolean; notificationRuntime: boolean };
 export type WakeSensitivity = "balanced" | "high" | "conservative";
+export type CalibrationAudio = { audioMs: number; rmsDbfs: number; peakDbfs: number; clippedPercent: number; frameDbfs: number };
+export type CalibrationReply = { detected: boolean; audio: CalibrationAudio; setupMs: number; detectionMs?: number };
 
 const speech = registerPlugin<{
+  addListener(event: "calibrationAudio", callback: (data: CalibrationAudio & { trialId: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: "speechActivity", callback: () => void): Promise<PluginListenerHandle>;
   addListener(event: "speechPartial", callback: (data: { transcript: string }) => void): Promise<PluginListenerHandle>;
-  listen(): Promise<{ transcript: string; confidence?: number }>;
+  listen(options?: { prompt?: "listen" | "followup" | "sorry" }): Promise<{ transcript: string; confidence?: number }>;
+  voicePrompt(options: { kind: "stop" }): Promise<void>;
   finishListening(): Promise<void>;
   stop(): Promise<void>;
-  speak(options: { text: string }): Promise<void>;
+  speak(options: { text: string; requireUnlocked?: boolean }): Promise<void>;
+  answerReadyCue(): Promise<void>;
   stopSpeaking(): Promise<void>;
   startWake(): Promise<void>;
   stopWake(): Promise<void>;
   resumeWake(): Promise<void>;
   dismissWakeSurface(): Promise<void>;
-  runWakeCalibration(options: { phrase: WakePhrase; sensitivity: WakeSensitivity }): Promise<{ detected: boolean }>;
+  voicePermissionStatus(): Promise<VoicePermissionStatus>;
+  requestVoicePermission(options: { permission: "mic" | "notifications" }): Promise<VoicePermissionStatus>;
+  openVoicePermissionSettings(): Promise<void>;
+  runWakeCalibration(options: { phrase: WakePhrase; sensitivity: WakeSensitivity; trialId: string }): Promise<CalibrationReply>;
   cancelWakeCalibration(): Promise<void>;
   setWakeProfile(options: { phrase: WakePhrase; sensitivity: WakeSensitivity }): Promise<void>;
   wakeState(options: { accountId: string; sessionNonce: string }): Promise<{ status: string; failureReason?: string; enabled: boolean; phrase?: WakePhrase; sensitivity?: WakeSensitivity; sherpaAvailable?: boolean; openedFromWake: boolean; wakeCommand?: string; wakeConfidence?: number; wakeCorrelationId?: string }>;
@@ -48,7 +61,11 @@ export const DEFAULT_RECOGNITION_TIMEOUT_MS = 30_000;
 export const androidWake = {
   supported: () => Capacitor.getPlatform() === "android",
   start: () => speech.startWake(),
-  calibrate: (phrase: WakePhrase, sensitivity: WakeSensitivity) => speech.runWakeCalibration({ phrase, sensitivity }),
+  permissionStatus: () => speech.voicePermissionStatus(),
+  requestPermission: (permission: "mic" | "notifications") => speech.requestVoicePermission({ permission }),
+  openPermissionSettings: () => speech.openVoicePermissionSettings(),
+  calibrate: (phrase: WakePhrase, sensitivity: WakeSensitivity, trialId: string) => speech.runWakeCalibration({ phrase, sensitivity, trialId }),
+  observeCalibration: (callback: (data: CalibrationAudio & { trialId: string }) => void) => speech.addListener("calibrationAudio", callback),
   cancelCalibration: () => speech.cancelWakeCalibration(),
   setProfile: (phrase: WakePhrase, sensitivity: WakeSensitivity) => speech.setWakeProfile({ phrase, sensitivity }),
   stop: () => speech.stopWake(),
@@ -75,18 +92,20 @@ function recognizeSegment(
   onResult: (transcript: string, confidence?: number) => void,
   onError: (err: string) => void,
   onActivity: () => void,
-  onPartial?: (transcript: string) => void
+  onPartial?: (transcript: string) => void,
+  prompt?: "listen" | "followup" | "sorry"
 ): () => void {
   if (Capacitor.getPlatform() === "android") {
     let stopped = false;
+    const turn = nativeRecognitionGate.createTurn();
     const activity = speech.addListener("speechActivity", () => {
       if (!stopped) onActivity();
     });
     const partial = speech.addListener("speechPartial", data => {
       if (!stopped && data.transcript) onPartial?.(data.transcript);
     });
-    void Promise.all([activity, partial]).then(() => {
-      if (!stopped) return speech.listen();
+    void Promise.all([activity, partial, androidSpeechStop]).then(() => {
+      if (!stopped) return turn.start(() => speech.listen({ prompt }));
     }).then(result => {
       if (!stopped && result) onResult(result.transcript, usableConfidence(result.confidence) ? result.confidence : undefined);
     }).catch(error => { if (!stopped) onError(error.message ?? "Recognition failed"); });
@@ -94,7 +113,7 @@ function recognizeSegment(
       stopped = true;
       void activity.then(handle => handle.remove()).catch(() => {});
       void partial.then(handle => handle.remove()).catch(() => {});
-      void speech.stop().catch(() => {});
+      turn.cancel(() => speech.stop());
     };
   }
   if (typeof window === "undefined") {
@@ -167,7 +186,7 @@ function recognizeSegment(
 // the endpoint window expires. Android uses one bounded on-device recognizer
 // session and lets its endpoint detection finish the utterance.
 export function startListening(onResult: (text: string, confidence?: number) => void, onError: (error: string) => void, onActivity?: () => void,
-  onPartial?: (text: string) => void, timeoutConfig?: { recognitionTimeoutMs?: number; silenceTimeoutMs?: number }): () => void {
+  onPartial?: (text: string) => void, timeoutConfig?: { recognitionTimeoutMs?: number; silenceTimeoutMs?: number; prompt?: "listen" | "followup" | "sorry" }): () => void {
   const segments: string[] = [];
   const confidences: number[] = [];
   let closed = false;
@@ -175,6 +194,7 @@ export function startListening(onResult: (text: string, confidence?: number) => 
   let silence: ReturnType<typeof setTimeout>;
   let restart: ReturnType<typeof setTimeout>;
   let finalizationTimeout: ReturnType<typeof setTimeout>;
+  let hardStop: ReturnType<typeof setTimeout> | undefined;
   let lastActivity = Date.now();
   const androidOneShot = Capacitor.getPlatform() === "android";
   const recognitionTimeout = normalizeRecognitionTimeout(timeoutConfig?.recognitionTimeoutMs ?? DEFAULT_RECOGNITION_TIMEOUT_MS);
@@ -183,6 +203,12 @@ export function startListening(onResult: (text: string, confidence?: number) => 
   let finalizing = false;
 
   function resetEndpoint() {
+    if (closed || finalizing) return;
+    // Native readiness (or first speech activity) starts the listening budget.
+    if (androidOneShot && hardStop === undefined) {
+      clearTimeout(startupTimeout);
+      hardStop = setTimeout(finish, recognitionTimeout);
+    }
     clearTimeout(silence);
     onActivity?.();
     const quietMs = speechEndpointDelay(hasMeaningfulSpeech, silenceTimeout);
@@ -197,6 +223,7 @@ export function startListening(onResult: (text: string, confidence?: number) => 
     closed = true;
     clearTimeout(silence);
     clearTimeout(hardStop);
+    clearTimeout(startupTimeout);
     clearTimeout(restart);
     clearTimeout(finalizationTimeout);
     const stop = stopSegment;
@@ -273,23 +300,46 @@ export function startListening(onResult: (text: string, confidence?: number) => 
       if (!isFillerOnlyTranscript(partial)) hasMeaningfulSpeech = true;
       resetEndpoint();
       onPartial?.(partial);
-    });
+    }, timeoutConfig?.prompt);
   }
 
-  const hardStop = setTimeout(finish, recognitionTimeout);
-  silence = setTimeout(finish, speechEndpointDelay(false, silenceTimeout));
+  const startupTimeout = androidOneShot ? setTimeout(() => {
+    if (closed) return;
+    close();
+    onError("recognition-start-timeout");
+  }, timeoutConfig?.prompt ? 25_000 : 10_000) : undefined;
+  if (!androidOneShot) {
+    hardStop = setTimeout(finish, recognitionTimeout);
+    silence = setTimeout(finish, speechEndpointDelay(false, silenceTimeout));
+  }
   listen();
   return close;
 }
 
 let finishBrowserSpeech: (() => void) | undefined;
 let browserSpeechRun = 0;
+let androidSpeechRun = 0;
 
-export function speakText(text: string): Promise<void> {
+/** Android-only short answer-ready cue; no voice transcription or chat write. */
+export async function playVoicePrompt(kind: "stop"): Promise<void> {
+  if (Capacitor.getPlatform() === "android") { await androidSpeechStop; await speech.voicePrompt({ kind }); }
+}
+
+export async function playAnswerReadyCue(): Promise<void> {
+  if (Capacitor.getPlatform() === "android") await speech.answerReadyCue();
+}
+
+export function speakText(text: string, requireUnlocked = false): Promise<void> {
   const chunks = splitSpeechText(text);
   if (!chunks.length) return Promise.resolve();
   if (Capacitor.getPlatform() === "android") {
-    return chunks.reduce((queue, chunk) => queue.then(() => speech.speak({ text: chunk })), Promise.resolve());
+    const run = ++androidSpeechRun;
+    return chunks.reduce((queue, chunk) => queue.then(() => {
+      if (run !== androidSpeechRun) throw new Error("Speech stopped");
+      return speech.speak({ text: chunk, requireUnlocked });
+    }), androidSpeechStop).then(() => {
+      if (run !== androidSpeechRun) throw new Error("Speech stopped");
+    });
   }
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return Promise.reject(new Error("Speech output unavailable"));
   stopSpeaking();
@@ -324,7 +374,8 @@ export function speakText(text: string): Promise<void> {
 
 export function stopSpeaking(): void {
   if (Capacitor.getPlatform() === "android") {
-    void speech.stopSpeaking().catch(() => {});
+    androidSpeechRun++;
+    androidSpeechStop = speech.stopSpeaking().catch(() => {});
     return;
   }
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;

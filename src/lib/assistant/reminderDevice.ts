@@ -1,15 +1,13 @@
 import { Capacitor } from "@capacitor/core";
 import { LocalNotifications, Weekday } from "@capacitor/local-notifications";
+import { REVIEWED_REMINDER_ID_MIN, REVIEWED_REMINDER_ID_MAX, validReviewedScheduleIds, validateNotificationIds } from "./reminderNotificationIds";
+export { validateNotificationIds } from "./reminderNotificationIds";
+import type { ReviewedSchedulePort } from "./reminderScheduleHandoff";
 
 export function supportsDeviceReminders() { return Capacitor.isNativePlatform(); }
 
 export type ReminderDeviceResult = { ok: true; notificationId: number; notificationIds: number[]; deviceId: string } |
   { ok: false; error: string; notificationId: number; notificationIds: number[]; deviceId: string };
-
-export function validateNotificationIds(ids: number[] | undefined, requiredCount: number) {
-  return Array.isArray(ids) && ids.length === requiredCount && new Set(ids).size === ids.length &&
-    ids.every(id => Number.isSafeInteger(id) && id >= 1 && id <= 2_147_483_647);
-}
 
 type ReminderNotificationAdapter = Pick<typeof LocalNotifications,
   "getPending" | "cancel" | "getDeliveredNotifications" | "removeDeliveredNotificationsById">;
@@ -118,3 +116,39 @@ export async function cancelDeviceReminder(notificationId: number): Promise<bool
     return true;
   } catch { return false; }
 }
+
+/** Dedicated non-reusing ID range for reviewed schedules. Foreground only;
+ * legacy reminder, Focus, contextual and deadline IDs use other ranges. */
+export const reviewedReminderSchedulePort:ReviewedSchedulePort = {
+  async allocate() {
+    if(!Capacitor.isNativePlatform()) throw new Error("Android required");
+    const key="gitgud-reviewed-reminder-notification-next-v1", raw=localStorage.getItem(key);
+    const first=raw===null ? REVIEWED_REMINDER_ID_MIN : Number(raw);
+    if(!Number.isSafeInteger(first) || first<REVIEWED_REMINDER_ID_MIN || first+1>REVIEWED_REMINDER_ID_MAX) throw new Error("Reviewed notification IDs unavailable");
+    // Synchronous allocation in the active foreground runtime; gaps are safe.
+    localStorage.setItem(key,String(first+2));
+    return {deviceId:reminderDeviceId(),notificationIds:[first,first+1]};
+  },
+  async schedule(input,current) {
+    const when=new Date(input.scheduledAt);
+    const live=()=>current() && Capacitor.isNativePlatform() && reminderDeviceId()===input.deviceId && Number.isFinite(when.getTime()) && when.getTime()>Date.now();
+    if(!validReviewedScheduleIds(input.notificationIds) || !live()) return false;
+    try {
+      await registerReminderActions();
+      if(!live()) return false;
+      let permission=await LocalNotifications.checkPermissions();
+      if(!live()) return false;
+      if(permission.display!=="granted") permission=await LocalNotifications.requestPermissions();
+      if(permission.display!=="granted" || !live()) return false;
+      const pending=await LocalNotifications.getPending();
+      if(!live() || pending.notifications.some((n:{id:number})=>input.notificationIds.includes(n.id))) return false;
+      const delivered=await LocalNotifications.getDeliveredNotifications();
+      if(!live() || delivered.notifications.some((n:{id:number})=>input.notificationIds.includes(n.id))) return false;
+      const [id,snoozeNotificationId]=input.notificationIds;
+      const result=await LocalNotifications.schedule({notifications:[{id,title:"GitGud reminder",body:input.title,schedule:{at:when},actionTypeId:REMINDER_ACTION_TYPE,
+        extra:{reminderId:input.reminderId,skarReminder:true,skarAccountId:input.accountId,snoozeNotificationId},autoCancel:true}]});
+      // No replay or blind cancellation if the native acknowledgement was lost.
+      return live() && result.notifications.length===1 && result.notifications[0].id===id;
+    } catch { return false; }
+  },
+};

@@ -51,6 +51,9 @@
         <service android:name=".SkarSessionService" android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
         <service android:name=".SkarRecognitionService" android:exported="false" />
+        <receiver android:name=".GitGudAssistantNotification$ActionReceiver" android:exported="false" />
+        <receiver android:name=".GitGudWakeService$StopReceiver" android:exported="false" />
+        <receiver android:name=".GitGudFocusAlarm$Receiver" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

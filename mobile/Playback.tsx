@@ -58,7 +58,6 @@ export function Playback({ expanded }: { expanded: boolean }) {
           return command.mode === "off" ? "Track repeat is off." : command.mode === "one" ? "Repeating this track." : "Repeating the playlist.";
         }
         if (command.action === "pause") {
-          if (!playing) return "Music is already paused.";
           const next = await player.control({ action: "pause" });
           setState(next);
           return next.playing ? "The music player did not pause." : "Paused the music.";
@@ -130,9 +129,9 @@ export function Playback({ expanded }: { expanded: boolean }) {
   }, []);
 
   if (!expanded && !playing) return null;
-  return <section aria-label="Focus audio" className="mobile-brief p-3 grid gap-3">
-    {expanded && <label className="grid gap-1 text-sm">Music
-      <select className="mobile-control min-h-11 px-3 w-full" value={selection} onChange={event => setSelection(event.target.value)}>
+  return <section aria-label="Focus audio" className="mobile-brief min-w-0 w-full max-w-full p-3 grid grid-cols-[minmax(0,1fr)] gap-3">
+    {expanded && <label className="grid min-w-0 gap-1 text-sm">Music
+      <select className="mobile-control min-h-11 min-w-0 max-w-full px-3 w-full" value={selection} onChange={event => setSelection(event.target.value)}>
         {sources.map(item => <option key={item.src} value={item.src}>{item.name}</option>)}
       </select>
     </label>}

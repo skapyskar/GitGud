@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { approveChanges } from "@/lib/assistant/approval";
@@ -34,6 +35,11 @@ export async function POST(request: Request) {
       ? await resumeApprovedAssistantWorkflow(auth.user.id, proposal.workflowId, request.signal) : null;
     return NextResponse.json({ ...result, ...(continuation && { continuation }), ...(routineContinuation && { routineContinuation }) });
   } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    if (error instanceof TaskDomainError && error.code === "LEASE_LOST") {
+      return NextResponse.json({ code: "LEASE_LOST", error: error.message }, { status: 409 });
+    }
     if (error instanceof TaskDomainError && error.status === 409) {
       const proposal = await prisma.assistantActionLog.findFirst({ where: { id: body.approvalId, userId: auth.user.id },
         select: { workflowId: true } }).catch(() => null);

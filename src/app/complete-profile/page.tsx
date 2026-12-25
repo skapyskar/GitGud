@@ -3,6 +3,8 @@ import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import CompleteProfileForm from "./CompleteProfileForm";
+import ActiveDeviceGate from "../components/ActiveDeviceGate";
+import { activeDeviceEnforced } from "@/lib/activeDeviceRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +26,10 @@ export default async function CompleteProfilePage() {
   }
 
   return (
+    <ActiveDeviceGate userId={user.id} enabled={activeDeviceEnforced()}>
     <main className="field-auth-page">
       <CompleteProfileForm userId={user.id} />
     </main>
+    </ActiveDeviceGate>
   );
 }

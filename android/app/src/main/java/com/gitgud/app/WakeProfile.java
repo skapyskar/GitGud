@@ -4,6 +4,7 @@ package com.gitgud.app;
 final class WakeProfile {
     static final String DEFAULT_PHRASE = "kivo";
     static final String DEFAULT_SENSITIVITY = "balanced";
+    private static final java.util.List<String> PHRASES = java.util.Arrays.asList("kivo", "zuno", "nova", "taviko", "mavelo", "taviro", "paviko", "zavelo", "kavuno", "raviko", "temaro", "naviko", "maviko", "tavuno", "kevano");
     final String phrase;
     final String sensitivity;
 
@@ -13,7 +14,7 @@ final class WakeProfile {
     }
 
     static WakeProfile create(String phrase, String sensitivity) {
-        if (!("kivo".equals(phrase) || "zuno".equals(phrase) || "nova".equals(phrase))) return null;
+        if (!PHRASES.contains(phrase)) return null;
         if (!("balanced".equals(sensitivity) || "high".equals(sensitivity) || "conservative".equals(sensitivity))) return null;
         return new WakeProfile(phrase, sensitivity);
     }
@@ -21,11 +22,7 @@ final class WakeProfile {
     static WakeProfile defaults() { return create(DEFAULT_PHRASE, DEFAULT_SENSITIVITY); }
 
     String spokenPhrase() {
-        switch (phrase) {
-            case "zuno": return "Hey Zuno";
-            case "nova": return "Hey Nova";
-            default: return "Hey Kivo";
-        }
+        return "Hey " + Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1);
     }
 
     String keywordAsset() { return "nova-kws/keywords-" + phrase + "-" + sensitivity + ".txt"; }

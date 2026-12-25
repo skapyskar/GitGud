@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { withFamMembershipTransaction } from "@/lib/famMembershipTransaction";
 import { requireUser } from "@/lib/api";
 import { requireRole } from "@/lib/fam";
@@ -9,7 +10,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ f
     if (error) return error;
     const { famId } = await params;
 
-    return await withFamMembershipTransaction(famId, async tx => {
+    return await withFamMembershipTransaction(user.id, famId, async tx => {
       const roleCheck = await requireRole(user.id, famId, ["OWNER"], tx);
       if (roleCheck.error) return roleCheck.error;
 
@@ -20,6 +21,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ f
       return NextResponse.json({ success: true });
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Delete fam error:", err);
     return NextResponse.json({ error: "Failed to delete Fam" }, { status: 500 });
   }

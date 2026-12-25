@@ -31,8 +31,8 @@ test("reconciliation distinguishes local edits, remote edits, divergent edits an
   assert.equal(reconcileRevision("a","b","a"),"remote");
   assert.equal(reconcileRevision("a","b","c"),"conflict");
   assert.equal(reconcileRevision("a","b",undefined),"conflict");
-  assert.equal(reconcileRevision("a",undefined,"a"),"remove");
-  assert.equal(reconcileRevision("a",undefined,"b"),"conflict");
+  assert.equal(reconcileRevision("a",undefined,"a"),"local");
+  assert.equal(reconcileRevision("a",undefined,"b"),"local");
   assert.equal(reconcileRevision("a",undefined,undefined),"local");
   assert.equal(reconcileRevision(undefined,"a",undefined),"remote");
 });
@@ -40,4 +40,14 @@ test("revision maps reject invalid input and inherited properties", () => {
   assert.equal(parseSessionRevisions({ "session-0001": "bad" }),null);
   assert.equal(parseSessionRevisions([]),null);
   assert.deepEqual(parseSessionRevisions({ "session-0001": "a".repeat(64) }),{ "session-0001": "a".repeat(64) });
+});
+
+test('chat reconciliation content key ignores timestamp and list order but detects edits', async () => {
+  const {chatSyncContentKey,equalSessionRevisions}=await import('../src/lib/assistant/sessionRevisions.ts');
+  const a=session('hello'), b={...session('other'),id:'session-0002'};
+  assert.equal(chatSyncContentKey([a,b]),chatSyncContentKey([b,{...a,updatedAt:'2026-12-21T00:00:00Z'}]));
+  assert.notEqual(chatSyncContentKey([a,b]),chatSyncContentKey([session('changed'),b]));
+  const revs=await browserSessionRevisions([a,b]);
+  assert.equal(equalSessionRevisions(revs,await browserSessionRevisions([b,a])),true);
+  assert.equal(equalSessionRevisions(revs,await browserSessionRevisions([a])),false);
 });

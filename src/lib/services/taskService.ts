@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { activeDeviceEnforced, lockActiveDeviceProof, readActiveDeviceProof } from "@/lib/activeDeviceRequest";
 import { calendarDateKeyInTimeZone, calendarDaysBetween, dayKey, dayLogKey, dayStart, daysBetween, todayAt, todayDayIndex } from "@/lib/dates";
 import {
   coinsForXP,
@@ -133,10 +134,17 @@ export function withTaskTransaction<T>(
   timeout?: number
 ): Promise<T> {
   if (transaction) return run(transaction);
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
-    return run(tx);
-  }, { isolationLevel: "ReadCommitted", timeout });
+  const enforce = activeDeviceEnforced();
+  return (async () => {
+    const proof = enforce ? await readActiveDeviceProof() : null;
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      if (enforce && !await lockActiveDeviceProof(tx, userId, proof)) {
+        throw new TaskDomainError("Active device ownership expired or changed.", 409, "LEASE_LOST");
+      }
+      return run(tx);
+    }, { isolationLevel: "ReadCommitted", timeout });
+  })();
 }
 
 export function seedTodayLog(userId: string, transaction?: TaskTransaction, targetDate: Date = dayStart()) {

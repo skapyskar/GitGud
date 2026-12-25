@@ -1425,7 +1425,7 @@ export type AssistantWorkflowStepFindManyArgs<ExtArgs extends runtime.Types.Exte
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AssistantWorkflowSteps.
    */
   distinct?: Prisma.AssistantWorkflowStepScalarFieldEnum | Prisma.AssistantWorkflowStepScalarFieldEnum[]

@@ -1,6 +1,6 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
-import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -35,7 +35,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ remin
   }
   const deviceId = (input as Record<string, string>).deviceId;
   try {
-    const result = await prisma.$transaction(async tx => {
+    const result = await withActiveDeviceWrite(userId, async tx => {
       const reminder = await tx.reminder.findFirst({ where: { id: reminderId, userId },
         select: { id: true, deliveries: { select: { id: true, deviceId: true, notificationId: true, notificationIds: true, status: true } } } });
       if (!reminder) return { error: "That reminder is no longer available.", status: 404 } as const;
@@ -48,5 +48,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ remin
     });
     if ("error" in result) return json({ error: result.error }, result.status);
     return json(result);
-  } catch { return json({ error: "Could not cancel this reminder." }, 503); }
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not cancel this reminder." }, 503);
+  }
 }

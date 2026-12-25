@@ -1,6 +1,6 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
-import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -29,12 +29,18 @@ export async function POST(req: Request) {
   }
   const outcome = typeof body.outcome === "string" ? body.outcome.slice(0, 240) : null;
   try {
-    const event = await prisma.assistantRuleEvent.findFirst({ where: { eventKey: body.eventKey, ruleId: body.ruleId, rule: { userId, deletedAt: null } } });
-    if (!event || event.state !== "CLAIMED") return json({ error: "That rule event is not awaiting a device receipt." }, 409);
-    const updated = await prisma.assistantRuleEvent.updateMany({ where: { id: event.id, state: "CLAIMED" }, data: {
-      state: body.state as string, outcome, completedAt: new Date(),
-    } });
-    if (!updated.count) return json({ error: "That rule event already has a receipt." }, 409);
-    return json({ accepted: true, scheduled: body.state === "SCHEDULED", deliveryConfirmed: false });
-  } catch { return json({ error: "Could not save the device rule receipt." }, 503); }
+    return await withActiveDeviceWrite(userId, async tx => {
+      const event = await tx.assistantRuleEvent.findFirst({ where: { eventKey: body.eventKey as string, ruleId: body.ruleId as string, rule: { userId, deletedAt: null } } });
+      if (!event || event.state !== "CLAIMED") return json({ error: "That rule event is not awaiting a device receipt." }, 409);
+      const updated = await tx.assistantRuleEvent.updateMany({ where: { id: event.id, state: "CLAIMED" }, data: {
+        state: body.state as string, outcome, completedAt: new Date(),
+      } });
+      if (!updated.count) return json({ error: "That rule event already has a receipt." }, 409);
+      return json({ accepted: true, scheduled: body.state === "SCHEDULED", deliveryConfirmed: false });
+    });
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not save the device rule receipt." }, 503);
+  }
 }

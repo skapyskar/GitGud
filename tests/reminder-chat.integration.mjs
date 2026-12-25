@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 
@@ -37,13 +37,49 @@ try {
   const createdTitle = `Skar provider reminder ${randomUUID().slice(0, 8)}`;
   const createdAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
   const scheduledAt = new Date(Date.now() + 60 * 60 * 1000);
-  await db.reminder.create({ data: { userId: user.id, clientRequestId: randomUUID(), title: ownTitle,
+  const ownRequestId = randomUUID(), otherRequestId = randomUUID();
+  await db.reminder.create({ data: { userId: user.id, clientRequestId: ownRequestId, title: ownTitle,
     scheduledAt, timeZone: "Asia/Kolkata", status: "SCHEDULED", repeatDays: "1,2,3,4,5",
     deliveries: { create: { deviceId: `synthetic-${randomUUID().slice(0, 12)}`, notificationId: 170001,
       notificationIds: [170001, 170002], status: "scheduled", scheduledAt, lastAction: "snoozed", lastActionAt: new Date(),
       snoozedUntil: new Date(Date.now() + 10 * 60 * 1000) } } } });
-  await db.reminder.create({ data: { userId: otherUser.id, clientRequestId: randomUUID(), title: privateTitle,
+  await db.reminder.create({ data: { userId: otherUser.id, clientRequestId: otherRequestId, title: privateTitle,
     scheduledAt, timeZone: "Asia/Kolkata", status: "SCHEDULED" } });
+
+  // Exact recovery GET is independent of the bounded active inventory and never creates records.
+  const { GET: lookupReminder } = await jiti.import("../src/app/api/assistant/reminders/route.ts");
+  const lookup = (query, account = user.id) => lookupReminder(new Request(`http://localhost/api/assistant/reminders?${query}`, { headers: { "X-GitGud-Account": account } }));
+  const ownLookup = await lookup(`clientRequestId=${ownRequestId}`);
+  assert.equal(ownLookup.status, 200);
+  const exact = (await ownLookup.json()).reminder;
+  assert.equal(exact.clientRequestId, ownRequestId);
+  assert.equal(exact.deliveries[0].status, "scheduled");
+  assert.deepEqual(exact.deliveries[0].notificationIds, [170001,170002]);
+  assert.equal((await lookup(`clientRequestId=${otherRequestId}`)).status, 404);
+  assert.equal((await lookup(`clientRequestId=${ownRequestId}`, otherUser.id)).status, 403);
+  assert.equal((await lookup(`clientRequestId=${ownRequestId}&clientRequestId=${otherRequestId}`)).status, 400);
+  assert.equal((await lookup("clientRequestId=invalid")).status, 400);
+  assert.equal(await db.reminder.count({ where: { userId: user.id } }), 1);
+
+  // Reviewed scheduling receipts never replace an existing schedule and can only
+  // acknowledge the exact original request. No Android calls in this DB test.
+  const { POST: recordSchedule } = await jiti.import("../src/app/api/assistant/reminders/[reminderId]/delivery/route.ts");
+  const reviewedRequestId = randomUUID(), deviceId = randomUUID();
+  const reviewed = await db.reminder.create({ data: {userId:user.id,clientRequestId:reviewedRequestId,title:"Reviewed schedule test",scheduledAt,timeZone:"UTC"} });
+  try {
+    const body = {deviceId,notificationId:2001000000,notificationIds:[2001000000,2001000001],status:"scheduled",clientRequestId:reviewedRequestId};
+    const record = (input, reminderId = reviewed.id) => recordSchedule(new Request(`http://localhost/api/assistant/reminders/${reminderId}/delivery`,{method:"POST",headers:{"Content-Type":"application/json","X-GitGud-Account":user.id},body:JSON.stringify(input)}),{params:Promise.resolve({reminderId})});
+    assert.equal((await record({...body,clientRequestId:randomUUID()})).status,409);
+    assert.equal((await record(body,exact.id)).status,409);
+    assert.equal((await record(body)).status,200);
+    assert.equal((await record(body)).status,200);
+    assert.equal((await record({...body,notificationId:2001000002,notificationIds:[2001000002,2001000003]})).status,409);
+    assert.equal((await record({...body,deviceId:randomUUID()})).status,409);
+    const evidence=(await (await lookup(`clientRequestId=${reviewedRequestId}`)).json()).reminder;
+    assert.equal(evidence.status,"SCHEDULED");
+    assert.equal(evidence.deliveries.length,1);
+    assert.deepEqual(evidence.deliveries[0].notificationIds,body.notificationIds);
+  } finally { await db.reminder.delete({where:{id:reviewed.id}}); }
 
   const { POST } = await jiti.import("../src/app/api/assistant/chat/route.ts");
   const { executeAssistantTool } = await jiti.import("../src/lib/assistant/tools.ts");

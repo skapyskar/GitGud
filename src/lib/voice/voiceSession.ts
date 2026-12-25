@@ -24,6 +24,12 @@ export class VoiceSessionController {
     return true;
   }
 
+  /** A finalized transcript has been admitted exactly once for the active voice turn.
+   * Local playback controls need this lifecycle guard, not a mutation confidence gate. */
+  hasAcceptedTranscript(): boolean {
+    return this.activeId !== null && this.state === "processing" && this.accepted;
+  }
+
   isConfidentForTranscript(confidence?: number): boolean {
     return confidence === undefined || (Number.isFinite(confidence) && confidence >= this.minimumTranscriptConfidence);
   }

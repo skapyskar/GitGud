@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { requireUser } from "@/lib/api";
 import { checkAndUnlockAchievements, logActivity } from "@/lib/fam";
 import { validFamContributionOperationId, withFamContributionReceipt } from "@/lib/famContributionReceipt";
@@ -43,6 +44,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ goa
       return { status: 200, body: { success: true, currentValue: newValue, completed: isComplete } };
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Contribute to goal error:", err);
     return NextResponse.json({ error: "Failed to contribute. If the result is uncertain, retry the same confirmation." }, { status: 500 });
   }

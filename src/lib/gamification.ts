@@ -1,4 +1,4 @@
-import { TaskTier } from "../../prisma/generated/client";
+import type { TaskTier } from "../../prisma/generated/client";
 
 /**
  * ──────────────────────────────────────────────────────────────

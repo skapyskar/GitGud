@@ -1095,7 +1095,7 @@ export type FamAchievementFindManyArgs<ExtArgs extends runtime.Types.Extensions.
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of FamAchievements.
    */
   distinct?: Prisma.FamAchievementScalarFieldEnum | Prisma.FamAchievementScalarFieldEnum[]

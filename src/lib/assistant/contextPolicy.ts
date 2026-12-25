@@ -46,10 +46,16 @@ export function isContextualTaskTitleQuery(message: string) {
 /** Resolve short corrections and clarification answers against the most recent explicit domain. */
 export function conversationContextDomains(history: Array<{ content: string }>, currentMessage: string): AssistantContextDomain[] {
   const current = assistantContextDomains([currentMessage]);
+  // A possessive attached to an explicitly named inventory in the same turn
+  // refers to that inventory, not to a domain in an earlier conversation.
+  // Leave other references intact, including standalone "their titles?".
+  const referenceText = currentMessage.replace(
+    /\b((?:tasks?|quests?|to-?dos?|fams?|teams?)\s+(?:(?:do i have|i have|are there)\s+)?(?:and|,)\s*(?:give|show|list|tell)\s+(?:me\s+)?)their(?=\s+(?:titles?|names?)\b)/gi,
+    "$1",
+  );
+  if (!CONTEXT_REFERENCE.test(referenceText)) return current;
   const previous = [...history].reverse().map(turn => assistantContextDomains([turn.content])).find(domains => domains.length) ?? [];
-  if (current.length) return CONTEXT_REFERENCE.test(currentMessage)
-    ? [...new Set([...previous, ...current])] as AssistantContextDomain[] : current;
-  return CONTEXT_REFERENCE.test(currentMessage) ? previous : [];
+  return current.length ? [...new Set([...previous, ...current])] as AssistantContextDomain[] : previous;
 }
 
 export function hasAssistantContext(domains: AssistantContextDomain[] | undefined): boolean {

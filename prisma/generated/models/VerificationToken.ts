@@ -906,7 +906,7 @@ export type VerificationTokenFindManyArgs<ExtArgs extends runtime.Types.Extensio
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of VerificationTokens.
    */
   distinct?: Prisma.VerificationTokenScalarFieldEnum | Prisma.VerificationTokenScalarFieldEnum[]

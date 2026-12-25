@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
@@ -60,18 +61,24 @@ export async function POST(req: Request) {
   const validated = validateAssistantRule(body.definition);
   if (!validated.valid) return json({ error: validated.error }, 400);
   try {
-    const count = await prisma.assistantRule.count({ where: { userId, deletedAt: null } });
-    if (count >= 20) return json({ error: "You can keep up to 20 active or disabled rules. Remove one before adding another." }, 409);
-    const d = validated.definition;
-    const rule = await prisma.assistantRule.create({ data: {
-      userId, name: d.name, triggerType: d.triggerType, actionType: "NOTIFY",
-      notificationTitle: d.notificationTitle, notificationBody: d.notificationBody,
-      timeZone: d.timeZone, triggerTime: d.triggerTime, weekdays: d.weekdays.length ? d.weekdays.join(",") : null,
-      quietHoursStart: d.quietHoursStart, quietHoursEnd: d.quietHoursEnd, maxPerDay: d.maxPerDay,
-      expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
-    } });
-    return json({ rule: present({ ...rule, events: [] }) }, 201);
-  } catch { return json({ error: "Could not save this rule." }, 503); }
+    return await withActiveDeviceWrite(userId, async tx => {
+      const count = await tx.assistantRule.count({ where: { userId, deletedAt: null } });
+      if (count >= 20) return json({ error: "You can keep up to 20 active or disabled rules. Remove one before adding another." }, 409);
+      const d = validated.definition;
+      const rule = await tx.assistantRule.create({ data: {
+        userId, name: d.name, triggerType: d.triggerType, actionType: "NOTIFY",
+        notificationTitle: d.notificationTitle, notificationBody: d.notificationBody,
+        timeZone: d.timeZone, triggerTime: d.triggerTime, weekdays: d.weekdays.length ? d.weekdays.join(",") : null,
+        quietHoursStart: d.quietHoursStart, quietHoursEnd: d.quietHoursEnd, maxPerDay: d.maxPerDay,
+        expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
+      } });
+      return json({ rule: present({ ...rule, events: [] }) }, 201);
+    });
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not save this rule." }, 503);
+  }
 }
 
 export async function PATCH(req: Request) {
@@ -83,13 +90,19 @@ export async function PATCH(req: Request) {
     return json({ error: "Choose a rule, its current version, and enabled state." }, 400);
   }
   try {
-    const changed = await prisma.assistantRule.updateMany({ where: { id: body.id, userId, version: Number(body.expectedVersion), deletedAt: null },
-      data: { enabled: body.enabled, version: { increment: 1 } } });
-    if (!changed.count) return json({ error: "This rule changed or no longer exists. Refresh the list." }, 409);
-    const rule = await prisma.assistantRule.findFirstOrThrow({ where: { id: body.id, userId, deletedAt: null },
-      include: { events: { orderBy: { occurredAt: "desc" }, take: 10 } } });
-    return json({ rule: present(rule) });
-  } catch { return json({ error: "Could not update this rule." }, 503); }
+    return await withActiveDeviceWrite(userId, async tx => {
+      const changed = await tx.assistantRule.updateMany({ where: { id: body.id as string, userId, version: Number(body.expectedVersion), deletedAt: null },
+        data: { enabled: body.enabled as boolean, version: { increment: 1 } } });
+      if (!changed.count) return json({ error: "This rule changed or no longer exists. Refresh the list." }, 409);
+      const rule = await tx.assistantRule.findFirstOrThrow({ where: { id: body.id as string, userId, deletedAt: null },
+        include: { events: { orderBy: { occurredAt: "desc" }, take: 10 } } });
+      return json({ rule: present(rule) });
+    });
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not update this rule." }, 503);
+  }
 }
 
 export async function PUT(req: Request) {
@@ -103,18 +116,24 @@ export async function PUT(req: Request) {
   const validated = validateAssistantRule(body.definition);
   if (!validated.valid) return json({ error: validated.error }, 400);
   try {
-    const d = validated.definition;
-    const changed = await prisma.assistantRule.updateMany({ where: { id: body.id, userId, version: Number(body.expectedVersion), deletedAt: null }, data: {
-      name: d.name, triggerType: d.triggerType, actionType: "NOTIFY", notificationTitle: d.notificationTitle,
-      notificationBody: d.notificationBody, timeZone: d.timeZone, triggerTime: d.triggerTime,
-      weekdays: d.weekdays.length ? d.weekdays.join(",") : null, quietHoursStart: d.quietHoursStart, quietHoursEnd: d.quietHoursEnd,
-      maxPerDay: d.maxPerDay, expiresAt: d.expiresAt ? new Date(d.expiresAt) : null, version: { increment: 1 },
-    } });
-    if (!changed.count) return json({ error: "This rule changed or no longer exists. Refresh the list." }, 409);
-    const rule = await prisma.assistantRule.findFirstOrThrow({ where: { id: body.id, userId, deletedAt: null },
-      include: { events: { orderBy: { occurredAt: "desc" }, take: 10 } } });
-    return json({ rule: present(rule) });
-  } catch { return json({ error: "Could not update this rule." }, 503); }
+    return await withActiveDeviceWrite(userId, async tx => {
+      const d = validated.definition;
+      const changed = await tx.assistantRule.updateMany({ where: { id: body.id as string, userId, version: Number(body.expectedVersion), deletedAt: null }, data: {
+        name: d.name, triggerType: d.triggerType, actionType: "NOTIFY", notificationTitle: d.notificationTitle,
+        notificationBody: d.notificationBody, timeZone: d.timeZone, triggerTime: d.triggerTime,
+        weekdays: d.weekdays.length ? d.weekdays.join(",") : null, quietHoursStart: d.quietHoursStart, quietHoursEnd: d.quietHoursEnd,
+        maxPerDay: d.maxPerDay, expiresAt: d.expiresAt ? new Date(d.expiresAt) : null, version: { increment: 1 },
+      } });
+      if (!changed.count) return json({ error: "This rule changed or no longer exists. Refresh the list." }, 409);
+      const rule = await tx.assistantRule.findFirstOrThrow({ where: { id: body.id as string, userId, deletedAt: null },
+        include: { events: { orderBy: { occurredAt: "desc" }, take: 10 } } });
+      return json({ rule: present(rule) });
+    });
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not update this rule." }, 503);
+  }
 }
 
 export async function DELETE(req: Request) {
@@ -126,8 +145,14 @@ export async function DELETE(req: Request) {
     return json({ error: "Confirm removal with the rule's current version." }, 409);
   }
   try {
-    const result = await prisma.assistantRule.updateMany({ where: { id: body.id, userId, version: Number(body.expectedVersion), deletedAt: null },
-      data: { enabled: false, deletedAt: new Date(), version: { increment: 1 } } });
-    return result.count ? json({ deleted: true, historyRetained: true }) : json({ error: "This rule changed or no longer exists." }, 409);
-  } catch { return json({ error: "Could not remove this rule." }, 503); }
+    return await withActiveDeviceWrite(userId, async tx => {
+      const result = await tx.assistantRule.updateMany({ where: { id: body.id as string, userId, version: Number(body.expectedVersion), deletedAt: null },
+        data: { enabled: false, deletedAt: new Date(), version: { increment: 1 } } });
+      return result.count ? json({ deleted: true, historyRetained: true }) : json({ error: "This rule changed or no longer exists." }, 409);
+    });
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not remove this rule." }, 503);
+  }
 }

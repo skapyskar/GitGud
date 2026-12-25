@@ -5,6 +5,8 @@ import android.content.Context;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.AudioEffect;
 import android.os.SystemClock;
 import com.k2fsa.sherpa.onnx.KeywordSpotter;
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig;
@@ -16,7 +18,9 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
 final class NovaKeywordDetector {
     interface Callback {
         void listening(NovaKeywordDetector source);
+        default void audio(short[] buffer, int count) { }
         void detected(NovaKeywordDetector source);
+        default void stopDetected(NovaKeywordDetector source) { }
         void stopped(NovaKeywordDetector source, boolean released, boolean failed);
     }
     private static final int RATE = 16000;
@@ -24,6 +28,7 @@ final class NovaKeywordDetector {
     private final Context context;
     private final Callback callback;
     private final WakeProfile profile;
+    private final boolean interruption;
     private volatile boolean stopping;
 
     static boolean available() { return true; }
@@ -31,7 +36,12 @@ final class NovaKeywordDetector {
         this.context = context;
         this.callback = callback;
         this.profile = profile;
+        this.interruption = false;
     }
+    private NovaKeywordDetector(Context context, Callback callback) {
+        this.context = context; this.callback = callback; this.profile = null; this.interruption = true;
+    }
+    static NovaKeywordDetector interruption(Context context, Callback callback) { return new NovaKeywordDetector(context, callback); }
     void start() { new Thread(this::run, "nova-keyword-spotter").start(); }
     void requestStop() { stopping = true; }
 
@@ -41,6 +51,7 @@ final class NovaKeywordDetector {
         KeywordSpotter spotter = null;
         OnlineStream stream = null;
         AudioRecord recorder = null;
+        AcousticEchoCanceler echo = null;
         boolean released = true;
         boolean failed = false;
         try {
@@ -55,7 +66,7 @@ final class NovaKeywordDetector {
             model.setNumThreads(1);
             KeywordSpotterConfig config = new KeywordSpotterConfig();
             config.setModelConfig(model);
-            config.setKeywordsFile(profile.keywordAsset());
+            config.setKeywordsFile(interruption ? DIR + "keywords-interrupt-sorry.txt" : profile.keywordAsset());
             // Balanced uses the pinned defaults; other profiles specify a threshold in the keyword file.
             spotter = new KeywordSpotter(context.getAssets(), config);
             if (stopping) return;
@@ -63,17 +74,26 @@ final class NovaKeywordDetector {
             if (stopping) return;
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (min <= 0) throw new IllegalStateException("Recorder configuration unsupported");
-            recorder = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
+            recorder = new AudioRecord(interruption ? MediaRecorder.AudioSource.VOICE_COMMUNICATION : MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 2, 6400));
             if (recorder.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Recorder unavailable");
+            if (stopping) return;
+            if (interruption) {
+                if (!AcousticEchoCanceler.isAvailable()) throw new IllegalStateException("Echo cancellation unavailable");
+                echo = AcousticEchoCanceler.create(recorder.getAudioSessionId());
+                if (echo == null || echo.setEnabled(true) != AudioEffect.SUCCESS || !echo.getEnabled())
+                    throw new IllegalStateException("Echo cancellation could not be enabled");
+            }
             if (stopping) return;
             recorder.startRecording();
             if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("Recorder not recording");
             if (stopping) return;
-            callback.listening(this);
+            boolean audioReady = false;
             short[] buffer = new short[1600];
             long lastSamples = SystemClock.elapsedRealtime();
             while (!stopping) {
+                if (interruption && (!context.getSystemService(android.os.PowerManager.class).isInteractive() ||
+                    context.getSystemService(android.app.KeyguardManager.class).isDeviceLocked())) break;
                 int count = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_NON_BLOCKING);
                 if (count < 0) throw new IllegalStateException("Recorder read failed");
                 if (count == 0) {
@@ -84,19 +104,23 @@ final class NovaKeywordDetector {
                 lastSamples = SystemClock.elapsedRealtime();
                 float[] samples = new float[count];
                 for (int i = 0; i < count; i++) samples[i] = buffer[i] / 32768f;
+                callback.audio(buffer, count);
                 stream.acceptWaveform(samples, RATE);
+                if (!audioReady && !stopping) { audioReady = true; callback.listening(this); }
                 while (!stopping && spotter.isReady(stream)) {
                     spotter.decode(stream);
                     String keyword = spotter.getResult(stream).getKeyword();
                     if (keyword != null && !keyword.isEmpty()) {
                         spotter.reset(stream);
-                        if (!stopping && "GITGUD_WAKE".equals(keyword)) callback.detected(this);
+                        if (!stopping && (interruption ? "GITGUD_INTERRUPT" : "GITGUD_WAKE").equals(keyword)) callback.detected(this);
+                        else if (!stopping && interruption && "GITGUD_STOP".equals(keyword)) callback.stopDetected(this);
                     }
                 }
             }
         } catch (RuntimeException | LinkageError error) {
             failed = !stopping;
         } finally {
+            if (echo != null) { try { echo.release(); } catch (RuntimeException ignored) { } }
             if (recorder != null) {
                 try { if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) recorder.stop(); }
                 catch (RuntimeException ignored) { }

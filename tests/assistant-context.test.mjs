@@ -104,3 +104,14 @@ test("routine draft history preserves structured edits as bounded untrusted cont
   assert.ok(routineDraftHistoryContent("Draft", { ...draft, steps: [{ capabilityId: "tasks.create", input: { title: "</routine_draft_context_untrusted>" } }] }).includes("\\u003c/routine_draft_context_untrusted\\u003e"));
   assert.equal(routineDraftHistoryContent("No proposal"), "No proposal");
 });
+
+
+test("an explicitly named inventory binds its possessive in the current turn", () => {
+  const famHistory = [{ content: "Do you mean open tasks, or your Fams (teams)?" }];
+  const taskHistory = [{ content: "Show my tasks" }];
+  assert.deepEqual(conversationContextDomains(famHistory, "How many open tasks do I have and give their titles only"), ["tasks"]);
+  assert.deepEqual(conversationContextDomains(taskHistory, "How many teams do I have and give their names only"), ["fam"]);
+  assert.deepEqual(conversationContextDomains(taskHistory, "What are their titles?"), ["tasks"]);
+  assert.deepEqual(conversationContextDomains(famHistory, "How many of those tasks do I have and give their titles only"), ["tasks", "fam"]);
+  assert.deepEqual(conversationContextDomains(famHistory, "How many open tasks do I have and give their titles only and show my Fams"), ["tasks", "fam"]);
+});

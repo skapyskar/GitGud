@@ -1,19 +1,31 @@
+import { setMeta } from "../src/lib/offline/db";
+import { clearWakeSessionNonce } from "../src/lib/voice/wakeSessionNonce";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { registerPlugin } from "@capacitor/core";
+import { recordSkarDiagnostic, createSkarDiagnostics, nativeApiTiming, classifyNativeApiDiagnostic, type DiagnosticRoute, type SkarDiagnosticCode } from "../src/lib/voice/diagnostics";
 
 interface NativeRequest {
-  request(options: { path: string; method?: string; account?: string; body?: string; approval?: boolean }):
-    Promise<{ status: number; body: string }>;
+  request(options: { path: string; method?: string; account?: string; body?: string; approval?: boolean; requestId?: string; deviceKey?: string; leaseId?: string; traceTiming?: boolean }):
+    Promise<{ status: number; body: string; queueMs?: number; transportMs?: number }>;
   openGoogleSignIn(options: { challenge: string }): Promise<void>;
+  nativeGoogleSignIn(options: { serverClientId: string; nonce: string }): Promise<{ idToken: string }>;
   clearSession(): Promise<void>;
+  cancelQueuedRequest(options: { requestId: string }): Promise<void>;
 }
 const api = registerPlugin<NativeRequest>("GitGudApi");
 export const activeKey = "gitgud.mobile.account";
 const browserFetch = globalThis.fetch.bind(globalThis);
 
-function waitForNativeRequest<T>(request: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+function waitForNativeRequest<T>(request: Promise<T>, signal?: AbortSignal | null, cancelQueued?: () => void): Promise<T> {
   if (!signal) return request;
   return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason);
+    let aborted = false;
+    const abort = () => {
+      if (aborted) return;
+      aborted = true;
+      cancelQueued?.();
+      reject(signal.reason);
+    };
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     void request.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
@@ -25,11 +37,44 @@ export function installMobileTransport() {
     if (typeof input !== "string" || !input.startsWith("/api/")) return browserFetch(input, init);
     init?.signal?.throwIfAborted();
     const headers = new Headers(init?.headers);
-    const reply = await waitForNativeRequest(api.request({ path: input, method: init?.method ?? "GET",
-      body: typeof init?.body === "string" ? init.body : undefined,
-      account: headers.get("X-GitGud-Account") ?? localStorage.getItem(activeKey) ?? undefined,
-      approval: headers.get("X-GitGud-Approval") === "user" }), init?.signal);
-    if (reply.status === 401 && !["/api/auth/credentials-login", "/api/auth/mobile-exchange"].includes(input)) {
+    const started = performance.now();
+    const path = input.split("?", 1)[0];
+    const measuredRoute: DiagnosticRoute | null = path === "/api/auth/complete-profile" ? "account" : path === "/api/fam/mine" ? "fam-list" : /^\/api\/fam\/[^/]+$/.test(path) ? "fam-detail" : path === "/api/sync/pull" ? "sync-pull" : path === "/api/sync/push" ? "sync-push" : path === "/api/assistant/rules" ? "rules" : path === "/api/sync/realtime-token" ? "realtime-token" : path === "/api/assistant/connection" ? "assistant-connection" : path === "/api/assistant/workflow" ? "assistant-workflow" : path === "/api/assistant/workflow/cancel" ? "assistant-cancel" : path === "/api/assistant/receipt" ? "assistant-receipt" : path === "/api/assistant/chat" ? "assistant-chat" : path === "/api/assistant/sessions" ? "assistant-sessions" : path === "/api/assistant/memory" ? "assistant-memory" : path === "/api/assistant/availability" ? "assistant-availability" : path === "/api/assistant/routines" ? "assistant-routines" : null;
+    const method = (init?.method ?? "GET").toUpperCase();
+    let turnId: string | undefined;
+    if (path === "/api/assistant/chat" && typeof init?.body === "string") {
+      try { const id = JSON.parse(init.body)?.requestId; if (typeof id === "string") turnId = id; } catch { /* No content is logged. */ }
+    }
+    const account = headers.get("X-GitGud-Account") ?? localStorage.getItem(activeKey) ?? undefined;
+    const requestId = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+    let traceTiming = false;
+    try {
+      traceTiming = Boolean(measuredRoute && account && account === localStorage.getItem(activeKey) && createSkarDiagnostics(localStorage, account).enabled());
+    } catch { /* Diagnostics must not affect transport. */ }
+    let sentWall = Date.now();
+    const measure = (status?: number, code?: SkarDiagnosticCode, timing?: unknown) => {
+      if (!measuredRoute || !account || account !== localStorage.getItem(activeKey)) return;
+      recordSkarDiagnostic(account, { kind: "api", route: measuredRoute, durationMs: Math.min(600_000, Math.max(0, Math.round(performance.now() - started))),
+        method, ...(turnId ? { requestId: turnId } : {}), transportId: requestId, ...nativeApiTiming(timing, sentWall, Date.now()),
+        outcome: status === undefined ? (init?.signal?.aborted ? "cancelled" : "failed") : status >= 200 && status < 300 ? "succeeded" : "failed", ...(status === undefined ? {} : { httpStatus: status }), ...(code ? { code } : {}) });
+    };
+    let reply: Awaited<ReturnType<NativeRequest["request"]>>;
+    try {
+      sentWall = Date.now();
+      reply = await waitForNativeRequest(api.request({ path: input, method: init?.method ?? "GET", traceTiming,
+        body: typeof init?.body === "string" ? init.body : undefined, account, requestId,
+        deviceKey: headers.get("X-GitGud-Device-Key") ?? undefined,
+        leaseId: headers.get("X-GitGud-Lease") ?? undefined,
+        approval: headers.get("X-GitGud-Approval") === "user" }), init?.signal, () => {
+        void Promise.resolve().then(() => api.cancelQueuedRequest({ requestId })).catch(() => {});
+      });
+    } catch (error) {
+      const timing = typeof error === "object" && error !== null && "data" in error ? error.data : undefined;
+      measure(undefined, init?.signal?.aborted ? undefined : classifyNativeApiDiagnostic(error), timing);
+      throw error;
+    }
+    measure(reply.status, undefined, reply);
+    if (reply.status === 401 && account === (localStorage.getItem(activeKey) ?? undefined) && !["/api/auth/credentials-login", "/api/auth/signup", "/api/auth/mobile-exchange"].includes(input)) {
       window.dispatchEvent(new Event("gitgud:reauthenticate"));
     }
     return new Response(reply.status === 204 ? null : reply.body, { status: reply.status });
@@ -48,6 +93,21 @@ export async function checkMobileBackend() {
   const body = await response.json().catch(() => null);
   if (body?.status === "schema_pending") throw new Error("GitGud's database update is still pending. Try again after the migration.");
   if (!response.ok || body?.status !== "ready") throw new Error("GitGud's server is temporarily unavailable. Try again shortly.");
+}
+
+export async function nativeGoogleSignIn() {
+  cancelGoogleSignIn();
+  if (!navigator.onLine) throw new Error("Connect to the internet to sign in with Google.");
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  const response = await fetch("/api/auth/mobile-exchange", { method: "POST", body: JSON.stringify({ mode: "native-google-challenge", challenge }) });
+  const config = await response.json().catch(() => null);
+  if (!response.ok || typeof config?.serverClientId !== "string" || typeof config?.nonce !== "string") {
+    throw new Error("Native Google sign-in is not available on this server yet. Use credentials or the browser fallback.");
+  }
+  const { idToken } = await api.nativeGoogleSignIn({ serverClientId: config.serverClientId, nonce: config.nonce });
+  if (!idToken) throw new Error("Google did not return a sign-in token.");
+  return fetch("/api/auth/mobile-exchange", { method: "POST", body: JSON.stringify({ mode: "native-google-exchange", idToken, verifier }) });
 }
 
 export async function openGoogleSignIn() {
@@ -79,11 +139,16 @@ export async function finishGoogleSignIn(link: string) {
 }
 
 export async function signOut() {
+  const account = localStorage.getItem(activeKey);
   try {
     if (navigator.onLine) await fetch("/api/auth/mobile-logout", { method: "POST" });
   } finally {
-    await api.clearSession();
     localStorage.removeItem(activeKey);
+    clearWakeSessionNonce();
+    // The generic end cue belongs to the departing session. Keep its timer data.
+    await LocalNotifications.cancel({notifications:[{id:2_000_000_001}]}).catch(() => {});
+    await api.clearSession();
+    if (account) await setMeta(account, "famPreviewV1", null).catch(() => {});
     localStorage.removeItem(googlePendingKey);
     location.reload();
   }

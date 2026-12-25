@@ -1,4 +1,4 @@
-import { dispatchFocusCommand, parseFocusCommand, type FocusCommand, type FocusCommandResult } from "./focusCommands";
+import { dispatchFocusCommandAsync, parseFocusCommand, type FocusCommand, type FocusCommandResult } from "./focusCommands";
 import { dispatchAudioCommand, parseAudioCommand, type AudioCommand } from "./audioCommands";
 import { parseFocusAudioCommand } from "./compoundCommands";
 
@@ -32,7 +32,8 @@ export function collectOpenFocusTasks(tasks: readonly CandidateTask[]): FocusTas
 
 interface DevicePorts {
   openTasks: readonly FocusTask[];
-  focus?: (command: FocusCommand, task?: FocusTask, clearTask?: boolean) => FocusCommandResult;
+  accountId?: string;
+  focus?: (command: FocusCommand, task?: FocusTask, clearTask?: boolean) => FocusCommandResult | Promise<FocusCommandResult>;
   audio?: (command: AudioCommand) => Promise<string>;
   onFocusStarted?: () => void;
 }
@@ -41,11 +42,11 @@ interface DevicePorts {
  * No React state or navigation is required. The default adapters still use mounted
  * timer/player handlers; missing handlers return failure, never invented success. */
 export async function executeDeviceControl(control: DeviceControl, ports: DevicePorts): Promise<string> {
-  const focusAction = ports.focus ?? dispatchFocusCommand;
+  const focusAction = ports.focus ?? ((command,task,clear) => dispatchFocusCommandAsync(command,task,clear,ports.accountId));
   const audioAction = ports.audio ?? dispatchAudioCommand;
   if (control.kind === "audio") return audioAction(control.audio);
   const focus = control.focus;
-  if (focus.kind !== "start") return focusAction(focus).message;
+  if (focus.kind !== "start") return (await focusAction(focus)).message;
   let task: FocusTask | undefined;
   if (focus.taskQuery) {
     const normalize = (title: string) => title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -55,7 +56,7 @@ export async function executeDeviceControl(control: DeviceControl, ports: Device
       : `I couldn’t find an open task named “${focus.taskQuery}”, so I didn’t start a timer.`;
     task = matches[0];
   }
-  const result = focusAction(focus, task, !task);
+  const result = await focusAction(focus, task, !task);
   if (!result.success) return result.message;
   ports.onFocusStarted?.();
   if (control.kind === "focus-audio") return `${result.message} ${await audioAction(control.audio)}`;

@@ -11,6 +11,8 @@ export interface OutboxMutation {
   retries: number;
   nextRetryAt?: number;
   lastError?: string;
+  /** Local-only link to the durable reviewed workflow. Not part of the server mutation. */
+  workflowProposalId?: string;
   rejected?: boolean;
   conflictServerTask?: Record<string, unknown>;
 }

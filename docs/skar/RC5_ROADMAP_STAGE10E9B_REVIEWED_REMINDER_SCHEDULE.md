@@ -1,0 +1,13 @@
+# Stage 10E9B: explicitly reviewed Android reminder scheduling
+
+A server-save review does not authorize Android scheduling. After the exact saved reminder is acknowledged, the active Android app accepts the typed `schedule reviewed reminder` command within the original session and ten-minute review window. Check `workflow status` for the pinned reminder first. Voice, background Nova and compound handoff commands are not admitted. Existing approvals do not acquire automatic scheduling authority.
+
+The exact authenticated request-ID GET must return the original immutable one-time reminder in `PENDING_DELIVERY` with no delivery records. Persist an exclusive claim with device ID and notification identifiers before dispatch. The foreground adapter uses a dedicated monotonic ID range (2,001,000,000–2,049,999,999) distinct from the existing notification ranges; it checks pending/delivered IDs and permission before scheduling. It uses the existing Android reminder action tags and snooze handling. No scheduling replay is permitted. Local receipt states:
+
+- `claimed`: Android outcome may be unknown; no new native action or delivery POST is allowed on a retry.
+- `accepted`: exact native schedule response persisted. Server receipt may be unknown; no native replay.
+- `recorded`: matching server receipt persisted. This is historical scheduling evidence, not evidence of OS delivery.
+
+The existing delivery POST gains a reviewed request-ID guard, rejects a changed identity/competing schedule and permits exact matching historical receipt acknowledgement. Explicit `reconcile reviewed reminder schedule` is read-only and requires `accepted` plus matching server delivery identity; missing evidence never proves failure. Recovery cannot manufacture evidence if Android's reply was lost or if the server receipt was never written. The server-save remains intact.
+
+This is a bounded foreground adapter, not a cross-system atomic transaction. Session revocation or cancellation after native admission cannot atomically undo an in-flight OS call; the existing account notification cleanup still applies. Monotonic allocation assumes the active foreground WebView and persistent app storage; it is not a device-global multi-process lock. Permission denial, process death and missed server writes may leave an uncertain receipt requiring manual inspection. The new backend contract, Android plugin behavior, cancellation/notification interactions and OS delivery must be verified during integrated release acceptance. No new permission, schema, network lane or polling; no deployment or APK installation in this patch.

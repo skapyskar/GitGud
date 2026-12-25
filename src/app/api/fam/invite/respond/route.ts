@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/api";
 import { withFamMembershipTransaction } from "@/lib/famMembershipTransaction";
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
     // Resolve the immutable Fam ID, then re-read invite status under its lock.
     const pointer = await prisma.famInvite.findUnique({ where: { id: inviteId }, select: { famId: true } });
     if (!pointer) return NextResponse.json({ error: "Invite not found or already resolved" }, { status: 404 });
-    return await withFamMembershipTransaction(pointer.famId, async tx => {
+    return await withFamMembershipTransaction(user.id, pointer.famId, async tx => {
       const invite = await tx.famInvite.findUnique({ where: { id: inviteId } });
       if (!invite || invite.status !== "PENDING") {
         return NextResponse.json({ error: "Invite not found or already resolved" }, { status: 404 });
@@ -69,6 +70,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Respond to invite error:", err);
     return NextResponse.json({ error: "Failed to respond to invite" }, { status: 500 });
   }

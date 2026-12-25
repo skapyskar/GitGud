@@ -135,3 +135,25 @@ export function readGeminiCompletion(json: unknown) {
     parts,
   };
 }
+
+
+/** Recognize short Focus success claims, including JSON-wrapped
+ * model replies. Classification is never proof of execution. */
+export function isBareFocusSuccessClaim(text: string): boolean {
+  let value = text.trim();
+
+  if (value.startsWith("{")) {
+    try {
+      const wrapper = jsonObject(JSON.parse(value));
+      if (wrapper &&
+          Object.keys(wrapper).length === 1 &&
+          typeof wrapper.content === "string") {
+        value = wrapper.content.trim();
+      }
+    } catch {
+      // Preserve malformed or ordinary text for normal handling.
+    }
+  }
+
+  return /^(?:paused|resumed|stopped|started|cancelled|canceled)\s+(?:(?:the|your|a|my)\s+)?(?:\d{1,3}[- ]minutes?\s+)?focus(?:\s+(?:timer|session))?\b/i.test(value);
+}

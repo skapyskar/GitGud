@@ -1168,7 +1168,7 @@ export type InventoryItemFindManyArgs<ExtArgs extends runtime.Types.Extensions.I
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of InventoryItems.
    */
   distinct?: Prisma.InventoryItemScalarFieldEnum | Prisma.InventoryItemScalarFieldEnum[]

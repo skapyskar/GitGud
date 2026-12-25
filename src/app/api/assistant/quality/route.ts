@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
@@ -62,13 +63,13 @@ export async function POST(req: Request) {
   try {
     const now = new Date(); const expiresAt = new Date(now.getTime() + QUALITY_RETENTION_MS);
     await purge(now);
-    const report = await prisma.assistantQualityReport.upsert({ where: { userId }, create: { userId, counts, submittedAt: now, expiresAt }, update: { counts, submittedAt: now, expiresAt }, select: { submittedAt: true, expiresAt: true } });
+    const report = await withActiveDeviceWrite(userId, tx => tx.assistantQualityReport.upsert({ where: { userId }, create: { userId, counts, submittedAt: now, expiresAt }, update: { counts, submittedAt: now, expiresAt }, select: { submittedAt: true, expiresAt: true } }));
     return json({ report }, 201);
-  } catch { return json({ error: "Report not saved." }, 503); }
+  } catch (error) { return activeDeviceLostResponse(error) ?? json({ error: "Report not saved." }, 503); }
 }
 
 export async function DELETE(req: Request) {
   const userId = await account(req); if (typeof userId !== "string") return userId;
-  try { await prisma.assistantQualityReport.deleteMany({ where: { userId } }); return json({ deleted: true }); }
-  catch { return json({ error: "Report could not be deleted." }, 503); }
+  try { await withActiveDeviceWrite(userId, tx => tx.assistantQualityReport.deleteMany({ where: { userId } })); return json({ deleted: true }); }
+  catch (error) { return activeDeviceLostResponse(error) ?? json({ error: "Report could not be deleted." }, 503); }
 }

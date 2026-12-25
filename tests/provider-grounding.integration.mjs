@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 

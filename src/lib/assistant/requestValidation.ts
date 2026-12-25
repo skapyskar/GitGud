@@ -9,6 +9,9 @@ export interface ValidatedAssistantRequest {
   requestId: string;
   history: Array<{ role: "user" | "assistant"; content: string }>;
   scene?: unknown;
+  startBefore?: number;
+  backgroundPurpose?: "completion-plan-v1" | "action-plan-v1";
+  recoverAnswer?: true;
   attachment?: { name: string; text: string };
 }
 
@@ -51,6 +54,15 @@ export function validateAssistantRequest(rawBody: string): AssistantRequestValid
   if (typeof record.requestId !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(record.requestId)) {
     return { valid: false, status: 400, error: "Assistant request ID is invalid." };
   }
+  if (record.startBefore !== undefined && (typeof record.startBefore !== "number" || !Number.isSafeInteger(record.startBefore) || record.startBefore <= 0)) {
+    return { valid: false, status: 400, error: "Assistant request deadline is invalid." };
+  }
+  if (record.backgroundPurpose !== undefined && record.backgroundPurpose !== "completion-plan-v1" && record.backgroundPurpose !== "action-plan-v1") {
+    return { valid: false, status: 400, error: "Unknown background purpose." };
+  }
+  if (record.recoverAnswer !== undefined && record.recoverAnswer !== true) {
+    return { valid: false, status: 400, error: "Invalid answer recovery option." };
+  }
   const rawHistory = record.history;
   if (rawHistory !== undefined && !Array.isArray(rawHistory)) {
     return { valid: false, status: 400, error: "Chat history is invalid." };
@@ -63,5 +75,8 @@ export function validateAssistantRequest(rawBody: string): AssistantRequestValid
     return { valid: false, status: 400, error: "Chat history contains an invalid message." };
   }
   return { valid: true, value: { message: record.message, requestId: record.requestId,
-    history: history as ValidatedAssistantRequest["history"], scene: record.scene, attachment } };
+    history: history as ValidatedAssistantRequest["history"], scene: record.scene, attachment,
+    ...((record.backgroundPurpose === "completion-plan-v1" || record.backgroundPurpose === "action-plan-v1") ? { backgroundPurpose: record.backgroundPurpose } : {}),
+    ...(record.recoverAnswer === true ? { recoverAnswer: true as const } : {}),
+    ...(typeof record.startBefore === "number" ? { startBefore: record.startBefore } : {}) } };
 }

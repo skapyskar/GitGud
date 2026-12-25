@@ -1,0 +1,19 @@
+# RC5 — Opt-in background text answer recovery
+
+Baseline: graph receipt lifecycle, 754 exported files. The earlier capability roadmap identifies interrupted-answer recovery; numbered later milestones were not recovered. This is a bounded implementation, not full answer recovery for arbitrary interactive workflows.
+
+## User contract
+
+While Nova is active on an unlocked Android device, say **Ask AI with recovery: Explain Redis**. This explicit phrase requests server persistence of a successful tool-free answer in addition to the normal local chat save. Ordinary questions and action/completion proposals retain their previous storage behavior. If the reply is lost, say **Recover AI answer**. Nova checks only the latest unresolved background attempt in the same wake scope, up to 24 hours old, and recites the exact original reply if the authenticated server has a matching completed answer. This is not a new chat insertion; it never marks the original answer as saved. If the attempt was already saved locally, use the saved conversation instead. Check AI status remains a metadata-only command. The compatible backend and signed Android build are both required.
+
+## Boundaries
+
+- The optional `recoverAnswer: true` request field is accepted only by the existing background-text route, not the interactive route or action/completion plan modes. A distinct internal fingerprint scene prevents reusing a request ID for a different retention choice. The existing duplicate request ID gate is unchanged.
+- Only a successful `COMPLETED` tool-free reply, within the existing 5,000-character cap and with the deterministic text-only disclosure, is stored in the workflow outcome in the same transaction as the terminal transition. Diagnostic workflow events omit the answer field. No additional prompt, transcript, credentials or model plan is stored by this feature.
+- `GET /api/assistant/workflow?view=background-answer&requestId=...` uses the existing authenticated account/header check and unique account/request lookup, returns only the bounded, exact text evidence, and never runs the provider or workflow reconciliation. Existing `view=delivery` and workflow projections do not expose the answer. Responses carrying the answer use private/no-store cache headers.
+- Native recovery checks the latest pending attempt, scope, session epoch, unlocked state, response shape, exact original request ID, terminal status and disclosure. It uses the existing control network lane and recitation port, not a second assistant or TTS engine. A stale or absent record is not proof that a provider did not execute. No blind replay.
+- The 24-hour limit controls access through this projection; it is NOT automatic physical deletion. The opt-in answer remains in the workflow outcome until the underlying record is removed. A true retention/deletion policy, general interactive answer recovery, local chat restoration and cross-device recovery are separate work. Do not claim indefinite, universal, or lock-screen recovery.
+
+## Acceptance
+
+Synthetic route fixtures check exact persistence and retrieval without provider replay, account isolation, legacy status projection, opt-in and action/plan rejection, malformed/expired evidence, and diagnostic metadata stripping. Native pure-Java parsing and reply validation are covered by a JVM test. Run TypeScript, lint, the full Node suite and Android JVM/release Java compilation. Integrated acceptance requires a disposable backend/test account with a real database, completed provider reply followed by simulated lost response, recovery within 24 hours, session/lock change, and absence of duplicate provider calls and local chat writes. Do not test with personal questions or production data. The signed Preview 5.1 APK and live backend remain unchanged by the source patch.

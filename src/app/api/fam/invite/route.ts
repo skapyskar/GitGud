@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { formatFamInviteLink, parseFamInviteLink } from "@/lib/famInviteLink";
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "famId required" }, { status: 400 });
     }
 
-    return await withFamMembershipTransaction(famId, async tx => {
+    return await withFamMembershipTransaction(user.id, famId, async tx => {
       const roleCheck = await requireRole(user.id, famId, ["OWNER", "ADMIN"], tx);
       if (roleCheck.error) return roleCheck.error;
 
@@ -62,6 +63,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, invite });
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Invite fam error:", err);
     return NextResponse.json({ error: "Failed to create invite" }, { status: 500 });
   }
@@ -79,12 +82,12 @@ export async function DELETE(request: Request) {
     if (!id) return NextResponse.json({ error: "Invalid invitation" }, { status: 400 });
     const pointer = await prisma.famInvite.findUnique({ where: { id }, select: { famId: true } });
     if (!pointer) return NextResponse.json({ error: "Invitation not available" }, { status: 404 });
-    return await withFamMembershipTransaction(pointer.famId, async tx => {
+    return await withFamMembershipTransaction(user.id, pointer.famId, async tx => {
       const role = await requireRole(user.id, pointer.famId, ["OWNER", "ADMIN"], tx);
       if (role.error) return role.error;
       const removed = await tx.famInvite.deleteMany({ where: { id, famId: pointer.famId, status: "PENDING", invitedUserId: null } });
       if (!removed.count) return NextResponse.json({ error: "Invitation not available" }, { status: 404 });
       return NextResponse.json({ success: true });
     });
-  } catch { return NextResponse.json({ error: "Could not revoke invitation" }, { status: 500 }); }
+  } catch (err) { return activeDeviceLostResponse(err) ?? NextResponse.json({ error: "Could not revoke invitation" }, { status: 500 }); }
 }

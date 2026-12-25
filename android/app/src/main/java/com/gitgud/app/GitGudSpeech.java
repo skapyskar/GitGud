@@ -1,19 +1,11 @@
 package com.gitgud.app;
 
 import android.Manifest;
-import android.media.AudioManager;
-import android.content.Intent;
 import android.app.NotificationManager;
 import android.app.role.RoleManager;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.annotation.ActivityCallback;
 import android.os.Build;
-import android.os.Bundle;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -22,28 +14,30 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.util.ArrayList;
-import java.util.Locale;
 
 @CapacitorPlugin(name = "GitGudSpeech", permissions = {
     @Permission(alias = "mic", strings = {Manifest.permission.RECORD_AUDIO}),
     @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS})
 })
 public class GitGudSpeech extends Plugin {
-    private SpeechRecognizer recognizer;
-    private PluginCall pending;
-    private TextToSpeech voice;
-    private boolean voiceReady;
-    private String queuedSpeech;
-    private PluginCall speechReply;
-    private int utteranceSequence;
-    private AudioManager audioManager;
-    private final AudioManager.OnAudioFocusChangeListener speechFocusListener = change -> {
-        if (change < AudioManager.AUDIOFOCUS_GAIN && voice != null) {
-            voice.stop();
-            finishSpeech(false);
-        }
-    };
+    private final Object speechOwner = new Object();
+    private boolean destroyed;
+    private PluginCall permissionCall;
+    private Runnable permissionContinuation;
+
+    private void withSpeech(PluginCall call, java.util.function.Consumer<NovaSpeechEngine> action) {
+        if (destroyed) { call.reject("Speech interface closed."); return; }
+        NovaSpeechEngine engine = NovaSpeechRuntime.acquireUi(getContext(), speechOwner);
+        if (engine == null) { call.reject("Another assistant voice session is active."); return; }
+        action.accept(engine);
+    }
+
+    private NovaSpeechEngine ownedSpeech() { return NovaSpeechRuntime.ownedBy(speechOwner); }
+
+    @PluginMethod
+    public void answerReadyCue(PluginCall call) {
+        getActivity().runOnUiThread(() -> withSpeech(call, engine -> engine.answerReadyCue(call::resolve)));
+    }
 
     @PluginMethod
     public void startWake(PluginCall call) {
@@ -74,6 +68,54 @@ public class GitGudSpeech extends Plugin {
         requestWakePermissions(call);
     }
 
+    private void resolveVoicePermissionStatus(PluginCall call) {
+        if (call == null) return;
+        JSObject state = new JSObject();
+        state.put("mic", getPermissionState("mic") == PermissionState.GRANTED);
+        var manager = getContext().getSystemService(NotificationManager.class);
+        state.put("notifications", manager != null && manager.areNotificationsEnabled());
+        state.put("notificationRuntime", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU);
+        call.resolve(state);
+    }
+
+    @PluginMethod
+    public void voicePermissionStatus(PluginCall call) { resolveVoicePermissionStatus(call); }
+
+    @PluginMethod
+    public void requestVoicePermission(PluginCall call) {
+        String alias = call.getString("permission");
+        if (!("mic".equals(alias) || "notifications".equals(alias))) {
+            call.reject("Unknown voice permission.");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            if (getActivity() instanceof MainActivity activity && activity.voiceSetupInProgress()) {
+                call.reject("Finish the initial permission setup first."); return;
+            }
+            if (("notifications".equals(alias) && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+                || getPermissionState(alias) == PermissionState.GRANTED) {
+                resolveVoicePermissionStatus(call);
+                return;
+            }
+            requestPermissionForAlias(alias, call, "afterIndependentVoicePermission");
+        });
+    }
+
+    @PermissionCallback
+    private void afterIndependentVoicePermission(PluginCall call) { resolveVoicePermissionStatus(call); }
+
+    @PluginMethod
+    public void openVoicePermissionSettings(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                var intent = new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", getContext().getPackageName(), null));
+                getActivity().startActivity(intent);
+                call.resolve();
+            } catch (RuntimeException error) { call.reject("Could not open Android app settings."); }
+        });
+    }
+
     private void requestWakePermissions(PluginCall call) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState("notifications") != PermissionState.GRANTED) {
             requestPermissionForAliases(new String[]{"mic", "notifications"}, call, "afterWakePermissions");
@@ -92,7 +134,8 @@ public class GitGudSpeech extends Plugin {
             }
             if (GitGudWakeService.calibrationActive()) { call.reject("Finish calibration first."); return; }
             try {
-                finish(null, "Starting background listening");
+                if (NovaSpeechRuntime.busy() && ownedSpeech() == null) { call.reject("Another assistant voice session is active."); return; }
+                if (ownedSpeech() != null) ownedSpeech().stopRecognition();
                 GitGudWakeService.setEnabled(getContext(), true);
                 GitGudWakeService.resumeIfEnabled(getContext());
                 call.resolve();
@@ -111,7 +154,7 @@ public class GitGudSpeech extends Plugin {
     @PluginMethod
     public void resumeWake(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            if (pending == null && speechReply == null) GitGudWakeService.resumeIfEnabled(getContext());
+            if (!NovaSpeechRuntime.busy()) GitGudWakeService.resumeIfEnabled(getContext());
             call.resolve();
         });
     }
@@ -124,9 +167,9 @@ public class GitGudSpeech extends Plugin {
                 call.reject("A wake event is still pending.");
                 return;
             }
-            finish(null, "Listening stopped");
-            finishSpeech(false);
-            if (voiceReady) voice.stop();
+            if (NovaSpeechRuntime.busy() && ownedSpeech() == null) { call.reject("Another assistant voice session is active."); return; }
+            NovaSpeechEngine engine = ownedSpeech();
+            if (engine != null) { engine.stopRecognition(); engine.stopSpeaking(); }
             // Rearm while the activity is still foreground, not after minimization.
             GitGudWakeService.resumeIfEnabled(getContext());
             if (!getActivity().moveTaskToBack(true)) {
@@ -137,21 +180,40 @@ public class GitGudSpeech extends Plugin {
         });
     }
 
+    private static JSObject calibrationAudio(CalibrationAudioStats.Snapshot audio) {
+        JSObject value = new JSObject();
+        value.put("audioMs", audio.audioMs);
+        value.put("rmsDbfs", audio.rmsDbfs);
+        value.put("peakDbfs", audio.peakDbfs);
+        value.put("clippedPercent", audio.clippedPercent);
+        value.put("frameDbfs", audio.frameDbfs);
+        return value;
+    }
+
     @PluginMethod
     public void runWakeCalibration(PluginCall call) {
+        String trialId = call.getString("trialId");
+        if (trialId == null || !trialId.matches("[a-f0-9-]{36}")) { call.reject("Invalid calibration trial."); return; }
         WakeProfile profile = WakeProfile.create(call.getString("phrase"), call.getString("sensitivity"));
         getActivity().runOnUiThread(() -> {
             if (getPermissionState("mic") != PermissionState.GRANTED) {
                 call.reject("Grant GitGud microphone permission before calibrating."); return;
             }
-            if (pending != null || speechReply != null || !getActivity().hasWindowFocus()) {
+            if (NovaSpeechRuntime.busy() || !getActivity().hasWindowFocus()) {
                 call.reject("Keep GitGud open and finish the current voice turn."); return;
             }
-            boolean started = GitGudWakeService.startCalibration(getContext(), profile, (detected, error) -> {
+            boolean started = GitGudWakeService.startCalibration(getContext(), profile, (detected, error, audio, setupMs, detectionMs) -> {
                 if (error != null || detected == null) { call.reject(error == null ? "Calibration failed." : error); return; }
                 JSObject result = new JSObject();
                 result.put("detected", detected.booleanValue());
+                result.put("audio", calibrationAudio(audio));
+                result.put("setupMs", setupMs);
+                if (detectionMs >= 0) result.put("detectionMs", detectionMs);
                 call.resolve(result);
+            }, audio -> {
+                JSObject event = calibrationAudio(audio);
+                event.put("trialId", trialId);
+                notifyListeners("calibrationAudio", event);
             });
             if (!started) call.reject("Turn off hands-free listening, wait for microphone release, and use a Sherpa-enabled build.");
         });
@@ -167,7 +229,7 @@ public class GitGudSpeech extends Plugin {
         WakeProfile profile = WakeProfile.create(call.getString("phrase"), call.getString("sensitivity"));
         if (profile == null) { call.reject("Unknown wake profile."); return; }
         getActivity().runOnUiThread(() -> {
-            if (pending != null || speechReply != null || !GitGudWakeService.saveProfile(getContext(), profile)) {
+            if (NovaSpeechRuntime.busy() || !GitGudWakeService.saveProfile(getContext(), profile)) {
                 call.reject("Turn off hands-free listening and finish the current voice turn before changing its settings.");
                 return;
             }
@@ -221,6 +283,7 @@ public class GitGudSpeech extends Plugin {
     @PluginMethod
     public void clearWakeSession(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            GitGudAssistantNotification.invalidateSession();
             GitGudWakeService.clearWakeSession(getContext());
             call.resolve();
         });
@@ -228,248 +291,70 @@ public class GitGudSpeech extends Plugin {
 
     @PluginMethod
     public void speak(PluginCall call) {
-        String text = call.getString("text", "").trim();
-        if (text.isEmpty() || text.length() > TextToSpeech.getMaxSpeechInputLength()) {
-            call.reject("Invalid speech output");
-            return;
-        }
-        getActivity().runOnUiThread(() -> {
-            if (GitGudWakeService.calibrationActive()) { call.reject("Finish calibration first."); return; }
-            finishSpeech(false);
-            if (!requestSpeechFocus()) {
-                call.reject("Audio focus is unavailable. Stop or pause other audio and try again.");
-                return;
-            }
-            speechReply = call;
-            utteranceSequence++;
-            queuedSpeech = text;
-            if (voice == null) {
-                voice = new TextToSpeech(getContext(), status -> getActivity().runOnUiThread(() -> {
-                    if (voice == null) return;
-                    voiceReady = status == TextToSpeech.SUCCESS && useOfflineVoice();
-                    if (voiceReady) {
-                        voice.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                            @Override public void onStart(String id) {}
-                            @Override public void onDone(String id) { finishUtterance(id, true); }
-                            @Override public void onError(String id) { finishUtterance(id, false); }
-                            @Override public void onStop(String id, boolean interrupted) { finishUtterance(id, false); }
-                        });
-                        speakQueued();
-                    } else {
-                        voice.shutdown();
-                        voice = null;
-                        finishSpeech(false);
-                    }
-                }));
-            } else {
-                speakQueued();
-            }
-        });
+        String text = call.getString("text", "");
+        boolean unlocked = Boolean.TRUE.equals(call.getBoolean("requireUnlocked", false));
+        getActivity().runOnUiThread(() -> withSpeech(call, engine -> engine.speak(text, unlocked, error -> complete(call, error))));
     }
 
-    private void finishUtterance(String id, boolean done) {
-        getActivity().runOnUiThread(() -> {
-            if (String.valueOf(utteranceSequence).equals(id)) finishSpeech(done);
-        });
-    }
-
-    private void finishSpeech(boolean done) {
-        queuedSpeech = null;
-        PluginCall reply = speechReply;
-        speechReply = null;
-        abandonSpeechFocus();
-        if (reply == null) return;
-        if (done) reply.resolve(); else reply.reject("Speech output stopped or unavailable");
-    }
-
-    private boolean requestSpeechFocus() {
-        if (audioManager == null) audioManager = (AudioManager) getContext().getSystemService(android.content.Context.AUDIO_SERVICE);
-        return audioManager != null && audioManager.requestAudioFocus(speechFocusListener, AudioManager.STREAM_MUSIC,
-            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-    }
-
-    private void abandonSpeechFocus() {
-        if (audioManager != null) audioManager.abandonAudioFocus(speechFocusListener);
-    }
-
-    private static Locale commandLanguage() {
-        Locale locale = Locale.getDefault();
-        return "en".equals(locale.getLanguage()) ? locale : Locale.US;
-    }
-
-    private boolean useOfflineVoice() {
-        var voices = voice.getVoices();
-        if (voices == null) return false;
-        var selected = voices.stream()
-            .filter(candidate -> !candidate.isNetworkConnectionRequired() &&
-                "en".equals(candidate.getLocale().getLanguage()) &&
-                !candidate.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
-            .min(java.util.Comparator.comparing(candidate -> !commandLanguage().equals(candidate.getLocale())));
-        return selected.isPresent() && voice.setVoice(selected.get()) == TextToSpeech.SUCCESS;
-    }
-
-    private void speakQueued() {
-        if (!voiceReady || queuedSpeech == null) return;
-        String text = queuedSpeech;
-        queuedSpeech = null;
-        if (voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, String.valueOf(utteranceSequence)) == TextToSpeech.ERROR) {
-            finishSpeech(false);
-        }
+    private static void complete(PluginCall call, String error) {
+        if (error == null) call.resolve(); else call.reject(error);
     }
 
     @PluginMethod
     public void stopSpeaking(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
-            finishSpeech(false);
-            if (voiceReady) voice.stop();
-            call.resolve();
-        });
+        getActivity().runOnUiThread(() -> { if (ownedSpeech() != null) ownedSpeech().stopSpeaking(); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void voicePrompt(PluginCall call) {
+        getActivity().runOnUiThread(() -> withSpeech(call, engine -> engine.controlPrompt(call.getString("kind", "listen"), error -> complete(call, error))));
     }
 
     @PluginMethod
     public void listen(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
-            if (pending != null) {
-                call.reject("Already listening");
-                return;
+        getActivity().runOnUiThread(() -> withSpeech(call, engine -> engine.listenWithPrompt(call.getString("prompt"), new NovaSpeechEngine.RecognitionClient() {
+            @Override public void requestMicrophone(Runnable resume) {
+                permissionCall = call;
+                permissionContinuation = resume;
+                requestPermissionForAlias("mic", call, "afterPermission");
             }
-            pending = call;
-            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-            Runnable handoffTimeout = () -> {
-                if (pending == call) finish(null, "The wake microphone did not release. Try the microphone again in a moment.");
-            };
-            handler.postDelayed(handoffTimeout, 3_000L);
-            boolean handoffStarted = GitGudWakeService.pauseForCommand(getContext(), () -> {
-                handler.removeCallbacks(handoffTimeout);
-                requestCommandMic(call);
-            });
-            if (!handoffStarted) {
-                handler.removeCallbacks(handoffTimeout);
-                finish(null, "The wake microphone is still releasing. Wait a moment, then try again.");
+            @Override public void activity() { notifyListeners("speechActivity", new JSObject()); }
+            @Override public void partial(String text) {
+                JSObject event = new JSObject(); event.put("transcript", text);
+                notifyListeners("speechPartial", event);
             }
-        });
+            @Override public void result(String text, Float confidence) {
+                clearPermission(call);
+                JSObject data = new JSObject(); data.put("transcript", text);
+                if (confidence != null) data.put("confidence", confidence);
+                call.resolve(data);
+            }
+            @Override public void failed(String error) { clearPermission(call); call.reject(error); }
+        })));
     }
 
-    @PluginMethod
-    public void finishListening(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
-            if (pending == null || recognizer == null) {
-                call.reject("Not listening");
-                return;
-            }
-            try {
-                recognizer.stopListening();
-                call.resolve();
-            } catch (RuntimeException error) {
-                call.reject("Could not finish speech recognition");
-            }
-        });
-    }
-
-    private void requestCommandMic(PluginCall call) {
-        if (pending != call) return;
-        if (getPermissionState("mic") != PermissionState.GRANTED) {
-            requestPermissionForAlias("mic", call, "afterPermission");
-        } else afterPermission(call);
+    private void clearPermission(PluginCall call) {
+        if (permissionCall == call) { permissionCall = null; permissionContinuation = null; }
     }
 
     @PermissionCallback
     private void afterPermission(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            if (pending != call) return;
-            if (getPermissionState("mic") != PermissionState.GRANTED) {
-                finish(null, "Microphone permission denied");
-                return;
-            }
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                !SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) {
-                finish(null, "On-device speech recognition unavailable. You can still type commands.");
-                return;
-            }
-            try {
-                recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
-                recognizer.setRecognitionListener(new RecognitionListener() {
-                    public void onReadyForSpeech(Bundle params) {}
-                    public void onBeginningOfSpeech() { if (pending == call) notifyListeners("speechActivity", new JSObject()); }
-                    public void onRmsChanged(float rms) {}
-                    public void onBufferReceived(byte[] buffer) {}
-                    public void onEndOfSpeech() {}
-                    public void onPartialResults(Bundle results) {
-                        if (pending != call) return;
-                        notifyListeners("speechActivity", new JSObject());
-                        ArrayList<String> partial = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        if (partial != null && !partial.isEmpty()) {
-                            JSObject event = new JSObject();
-                            event.put("transcript", partial.get(0));
-                            notifyListeners("speechPartial", event);
-                        }
-                    }
-                    public void onEvent(int type, Bundle params) {}
-                    public void onError(int code) {
-                        if (pending != call) return;
-                        switch (code) {
-                            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
-                            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
-                                finish(null, "Install or enable offline English speech in Android settings, then try again.");
-                                break;
-                            case SpeechRecognizer.ERROR_NO_MATCH:
-                                finish(null, "no-match");
-                                break;
-                            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
-                                finish(null, "no-speech");
-                                break;
-                            default:
-                                finish(null, "On-device speech recognition failed (" + code + "). You can still type commands.");
-                        }
-                    }
-                    public void onResults(Bundle results) {
-                        if (pending != call) return;
-                        ArrayList<String> words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        float[] scores = results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
-                        finish(words == null || words.isEmpty() ? null : words.get(0), "No speech recognized",
-                            scores != null && scores.length > 0 ? scores[0] : null);
-                    }
-                });
-                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, commandLanguage().toLanguageTag());
-                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
-                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
-                recognizer.startListening(intent);
-            } catch (RuntimeException error) {
-                finish(null, "On-device speech recognition unavailable. You can still type commands.");
-            }
+            if (permissionCall != call || permissionContinuation == null) return;
+            Runnable resume = permissionContinuation;
+            clearPermission(call);
+            resume.run();
         });
     }
 
-    private void finish(String transcript, String error) {
-        finish(transcript, error, null);
-    }
-
-    private void finish(String transcript, String error, Float confidence) {
-        PluginCall call = pending;
-        pending = null;
-        if (recognizer != null) {
-            recognizer.destroy();
-            recognizer = null;
-        }
-        if (call == null) return;
-        if (transcript == null) call.reject(error);
-        else {
-            JSObject data = new JSObject();
-            data.put("transcript", transcript);
-            if (confidence != null && Float.isFinite(confidence)) data.put("confidence", confidence);
-            call.resolve(data);
-        }
+    @PluginMethod
+    public void finishListening(PluginCall call) {
+        getActivity().runOnUiThread(() -> complete(call, ownedSpeech() == null ? "Not listening" : ownedSpeech().finishListening()));
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
-            finish(null, "Listening stopped");
-            call.resolve();
-        });
+        getActivity().runOnUiThread(() -> { if (ownedSpeech() != null) ownedSpeech().stopRecognition(); call.resolve(); });
     }
 
     @Override
@@ -480,15 +365,13 @@ public class GitGudSpeech extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        getActivity().runOnUiThread(() -> {
+        Runnable release = () -> {
             GitGudWakeService.cancelCalibration();
-            finish(null, "Listening stopped");
-            finishSpeech(false);
-            if (voice != null) {
-                voice.shutdown();
-                voice = null;
-            }
-            voiceReady = false;
-        });
+            destroyed = true;
+            NovaSpeechRuntime.release(speechOwner);
+            permissionCall = null; permissionContinuation = null;
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) release.run();
+        else new android.os.Handler(android.os.Looper.getMainLooper()).post(release);
     }
 }

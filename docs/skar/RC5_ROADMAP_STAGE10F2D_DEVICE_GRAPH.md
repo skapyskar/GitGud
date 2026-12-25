@@ -1,0 +1,11 @@
+# Stage 10F2D: reviewed foreground device graph effects
+
+The existing task graph accepts one to four distinct priority edits (ordered or independent), optionally followed by one inventory read, one unlinked Focus start (1–180 minutes), one music pause, or a Focus start followed by a music pause. Device suffixes require `then`, cannot be combined with inventory in this increment, and are explicitly reviewed. Example:
+
+`review task graph set DSA to tier A and set OS to tier S then start focus for 25 minutes then pause music`
+
+Use `run task graph <UUID>` to authorize, and `continue task graph <UUID>` for each subsequent eligible step within the original ten-minute window. No automatic or background device dispatch is introduced. `status` and `cancel` preserve their existing semantics. The background worker continues to reserve these commands rather than passing them to a provider.
+
+The graph admission transaction validates authoritative task receipts and the outbox, claims at most one eligible terminal node, and persists the claim before calling the device. The foreground caller supplies only the existing alarm-fenced Focus and verified audio dispatch adapters. Focus's timer transaction rejects replacement of a running or paused timer. The exact duration, unlinked timer, committed deadline and returned state are checked; the alarm outcome is recorded separately from the historical timer start. Audio requires an affirmative paused-state acknowledgement. The graph claim and Focus transaction are separate commits in this increment; failure between them leaves the graph claimed/uncertain, never eligible for replay. No dependent node executes without a recorded successful parent. An in-flight external effect is not revocable by cancellation or session changes; eligibility is checked by the existing adapter before effect dispatch. A later contradictory task receipt or outbox blocks further graph admission.
+
+The real Focus authority is exercised with a simulated native alarm port, and the other tests inject storage and device responses. The active Android app, Capacitor delivery, playback and actual server synchronization are not physically verified. No native source, API, schema, permissions, or network lanes change. This remains a bounded typed foreground graph, not a general AI graph planner.

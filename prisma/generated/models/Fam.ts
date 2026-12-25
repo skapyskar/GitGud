@@ -2223,7 +2223,7 @@ export type FamFindManyArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of Fams.
    */
   distinct?: Prisma.FamScalarFieldEnum | Prisma.FamScalarFieldEnum[]

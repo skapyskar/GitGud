@@ -1,15 +1,43 @@
 "use client";
 
+import { commitReviewedWorkflow } from "@/lib/assistant/localWorkflowCommit";
+import type { CompletionProof } from "@/lib/assistant/durableCompletion";
 import { calendarDateInput, dayKey, dayStart } from "@/lib/dates";
 import type { RewardEvent } from "../../components/RewardLayer";
-import { enqueueOfflineMutation, enqueueOfflineTaskBatch, enqueueOfflineTaskCreations, enqueueOfflineTaskMutations, generateMutationId, getOfflineSnapshot, synchronizeNow } from "@/lib/offline/syncEngine";
+import { enqueueReviewedTaskUpdate, enqueueOfflineMutation, enqueueOfflineTaskBatch, enqueueOfflineTaskCreations, enqueueOfflineTaskMutations, generateMutationId, getOfflineSnapshot, getSyncStatus, synchronizeNow } from "@/lib/offline/syncEngine";
+import { createMutationSyncScheduler } from "@/lib/offline/mutationSyncScheduler";
 
 let activeOfflineUserId: string | null = null;
+let offlineAccountEpoch = 0;
+const mutationSync = createMutationSyncScheduler(() => Date.now(), (delay, run) => {
+  const timer = window.setTimeout(run, delay);
+  return () => window.clearTimeout(timer);
+});
+
+function scheduleTaskSync(userId: string) {
+  if (activeOfflineUserId !== userId || !navigator.onLine) return;
+  mutationSync.request(userId, () => {
+    if (activeOfflineUserId !== userId || !navigator.onLine) return;
+    void getSyncStatus(userId).then(status => {
+      // Another event may already have drained the durable outbox.
+      if (activeOfflineUserId === userId && navigator.onLine && status.pendingCount > status.conflicts.length) {
+        return synchronizeNow(userId, true);
+      }
+    }).catch(() => {});
+  });
+}
+
 export function setActiveOfflineUserId(userId: string | null) {
+  if (activeOfflineUserId && activeOfflineUserId !== userId) mutationSync.cancel(activeOfflineUserId);
+  if (activeOfflineUserId !== userId) offlineAccountEpoch++;
   activeOfflineUserId = userId;
 }
 export function getActiveOfflineUserId(): string | null {
   return activeOfflineUserId;
+}
+
+export function getOfflineAccountEpoch(): number {
+  return offlineAccountEpoch;
 }
 
 export interface CompleteResponse extends RewardEvent {
@@ -49,7 +77,7 @@ async function call<T>(
   const payload = task && operation !== "CREATE_TASK"
     ? { expectedVersion: task.version, ...body } : body;
   await enqueueOfflineMutation(userId, operation, "TASK", entityId, payload);
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  scheduleTaskSync(userId);
   if (operation === "COMPLETE_TASK" && task) {
     const frequency = Number(task.frequency ?? 1);
     const progress = Math.min(frequency, Number(task.completedFrequency ?? 0) + Number(payload.count ?? 1));
@@ -81,7 +109,7 @@ export async function createTasks(payloads: Record<string, unknown>[]) {
   });
   const mutations = await enqueueOfflineTaskCreations(userId, tasks);
   if (activeOfflineUserId !== userId) return null;
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  scheduleTaskSync(userId);
   return { success: true, syncState: "queued" as const, tasks: tasks.map(task => ({ id: task.id })), mutationIds: mutations.map(item => item.clientMutationId) };
 }
 
@@ -112,6 +140,31 @@ export function updateTask(payload: Record<string, unknown> & { taskId: string }
   return call("UPDATE_TASK", payload, payload.taskId, { success: true });
 }
 
+export function notifyReviewedGraphQueued(account: string) {
+  if (activeOfflineUserId !== account) return;
+  window.dispatchEvent(new CustomEvent("gitgud:sync-updated",{detail:{userId:account,domains:["tasks"]}}));
+  scheduleTaskSync(account);
+}
+
+export async function queueReviewedWorkflow(account: string, nonce: string, proof: CompletionProof, turnId: string, current: () => boolean) {
+  const epoch=offlineAccountEpoch;
+  const bound=()=>activeOfflineUserId===account && offlineAccountEpoch===epoch && current();
+  const result=await commitReviewedWorkflow(account,nonce,proof,turnId,bound);
+  if (result==="saved" && bound()) {
+    window.dispatchEvent(new CustomEvent("gitgud:sync-updated",{detail:{userId:account,domains:["tasks"]}}));
+    scheduleTaskSync(account);
+  }
+  return result;
+}
+
+export async function updateReviewedTask(account: string, guard: Parameters<typeof enqueueReviewedTaskUpdate>[1], current: () => boolean) {
+  const epoch = offlineAccountEpoch;
+  const bound = () => activeOfflineUserId === account && offlineAccountEpoch === epoch && current();
+  if (!bound() || !await enqueueReviewedTaskUpdate(account, guard, bound)) return null;
+  scheduleTaskSync(account);
+  return {success:true,syncState:"queued" as const};
+}
+
 export async function updateTasks(changes: Array<Record<string, unknown> & { taskId: string }>) {
   if (!changes.length || changes.length > 4 || new Set(changes.map(change => change.taskId)).size !== changes.length ||
     changes.some(change => Object.keys(change).some(key => !["taskId", "expectedVersion", "title", "tier"].includes(key)) ||
@@ -139,7 +192,7 @@ export async function updateTasks(changes: Array<Record<string, unknown> & { tas
   if (updates.some(update => update === null)) return null;
   const mutations = await enqueueOfflineTaskMutations(userId, updates.filter((update): update is NonNullable<typeof update> => update !== null));
   if (activeOfflineUserId !== userId) return null;
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  scheduleTaskSync(userId);
   return { success: true, syncState: "queued" as const, taskIds: updates.map(update => update!.entityId),
     mutationIds: mutations.map(mutation => mutation.clientMutationId) };
 }
@@ -181,7 +234,7 @@ export async function createAndUpdateTasks(payloads: Record<string, unknown>[], 
   });
   const mutations = await enqueueOfflineTaskBatch(userId, [...tasks, ...updates.filter((update): update is NonNullable<typeof update> => update !== null)]);
   if (activeOfflineUserId !== userId) return null;
-  if (navigator.onLine) void synchronizeNow(userId).catch(() => {});
+  scheduleTaskSync(userId);
   return { success: true, syncState: "queued" as const, taskIds: [...tasks.map(task => task.entityId), ...updates.map(update => update!.entityId)],
     mutationIds: mutations.map(mutation => mutation.clientMutationId) };
 }

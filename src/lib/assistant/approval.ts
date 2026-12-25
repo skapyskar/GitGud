@@ -5,7 +5,8 @@ import { MAX_TIMETABLE_PERIODS, timetableTasks } from "./timetable";
 import { findTimetableConflict } from "./timetableConflicts";
 import { deadlineFor, expandWeeklyOccupancy, validateScheduleSlots, type TimeWindow } from "./schedule";
 import { assistantOperationFingerprint } from "./operationReceipt";
-import { transitionAssistantWorkflowTx } from "./workflow";
+import { isUnboundWorkflowRead, transitionAssistantWorkflowTx } from "./workflow";
+import { reconstructWorkflowProgress } from "./workflowProgress";
 
 type Change =
   | { kind: "delete"; taskId: string; importVersion?: number; timeZone?: string }
@@ -56,14 +57,22 @@ async function completeApprovalStep(tx: Prisma.TransactionClient, workflowId: st
     data: { state: "COMPLETED", completedAt: new Date(), errorCode: null } });
   if (!changed.count) return { resumable: false };
   await tx.assistantWorkflowEvent.create({ data: { workflowId, state: "COMPLETED",
-    code: "workflow_approval_step_committed", detailsJson: { receiptId, result: { appliedCount }, ...(planStepId && { planStepId }) } } });
+    code: "workflow_approval_step_committed", detailsJson: { stepId: pending.id, receiptId, result: { appliedCount }, ...(planStepId && { planStepId }) } } });
   if (!planStepId) return { resumable: false };
   const saved = await tx.assistantWorkflowEvent.findFirst({ where: { workflowId, code: "workflow_plan_validated" }, orderBy: { createdAt: "desc" }, select: { detailsJson: true } });
   const details = saved?.detailsJson as Record<string, unknown> | null;
   const plan = details?.plan as { steps?: Array<{ id?: string }> } | undefined;
-  const doneEvents = await tx.assistantWorkflowEvent.findMany({ where: { workflowId, code: { in: ["workflow_step_finished", "workflow_approval_step_committed"] } }, select: { detailsJson: true } });
-  const done = new Set(doneEvents.flatMap(event => { const d = event.detailsJson as Record<string, unknown> | null; return typeof d?.planStepId === "string" ? [d.planStepId] : []; }));
-  return { resumable: Array.isArray(plan?.steps) && plan.steps.some(step => typeof step.id === "string" && !done.has(step.id)) };
+  if (!Array.isArray(plan?.steps) || typeof details?.fingerprint !== "string") return { resumable: true };
+  const [steps, events] = await Promise.all([
+    tx.assistantWorkflowStep.findMany({ where: { workflowId }, select: { id: true, capabilityId: true, state: true, receiptId: true } }),
+    tx.assistantWorkflowEvent.findMany({ where: { workflowId, code: { in: ["workflow_step_started", "workflow_step_finished", "workflow_approval_step_committed"] } },
+      select: { code: true, state: true, detailsJson: true } }),
+  ]);
+  const progress = reconstructWorkflowProgress(plan, details.fingerprint, steps, events, isUnboundWorkflowRead);
+  const done = new Set(progress.completedStepIds);
+  // Never report the whole plan committed on incomplete or conflicting evidence.
+  // The continuation gate will stop safely and preserve the approved receipt.
+  return { resumable: !!progress.recoveryBlocker || plan.steps.some(step => typeof step.id !== "string" || !done.has(step.id)) };
 }
 
 async function validateChanges(tx: Prisma.TransactionClient, userId: string, changes: Change[], schedule?: Proposal["schedule"]) {

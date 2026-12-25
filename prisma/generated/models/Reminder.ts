@@ -1641,7 +1641,7 @@ export type ReminderFindManyArgs<ExtArgs extends runtime.Types.Extensions.Intern
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of Reminders.
    */
   distinct?: Prisma.ReminderScalarFieldEnum | Prisma.ReminderScalarFieldEnum[]

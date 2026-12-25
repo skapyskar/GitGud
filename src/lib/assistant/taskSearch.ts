@@ -47,12 +47,23 @@ export function localCalendarDateStart(instant: Date, timeZone = "UTC", offsetDa
   return new Date(Date.UTC(year, month - 1, day + offsetDays));
 }
 
-/** Construct a user-scoped, bounded Prisma query for assistant task search. */
+/** Calendar window follows the existing canonical date-only task search convention. */
+export function taskSearchCalendarWindow(list: TaskSearchList | undefined, referenceDate: Date, timeZone: string) {
+  if (list !== "today" && list !== "tomorrow") return null;
+  const start = localCalendarDateStart(referenceDate, timeZone, list === "tomorrow" ? 1 : 0);
+  return { start, end: new Date(start.getTime() + 86_400_000), weekday: String(start.getUTCDay()) };
+}
+
+/** Construct a user-scoped, bounded Prisma query for assistant task search.
+ * For calendar lists, instantiatedTemplateIds must include all materialized occurrences,
+ * even skipped/completed ones or those excluded by text and status filters.
+ */
 export function buildTaskSearchQuery(
   userId: string,
   filters: TaskSearchFilters,
   referenceDate = new Date(),
   timeZone = "UTC",
+  instantiatedTemplateIds: readonly string[] = [],
 ): TaskSearchQuery {
   const where: Record<string, unknown> = { userId };
   const clauses: Record<string, unknown>[] = [];
@@ -77,10 +88,23 @@ export function buildTaskSearchQuery(
   if (list === "habits") where.type = "WEEKLY";
   else if (list === "backlog") where.type = "BACKLOG";
   else if (list === "today" || list === "tomorrow") {
-    where.type = "DAILY";
-    const start = localCalendarDateStart(referenceDate, timeZone, list === "tomorrow" ? 1 : 0);
-    const end = localCalendarDateStart(referenceDate, timeZone, list === "tomorrow" ? 2 : 1);
-    where.scheduledDate = { gte: start, lt: end };
+    const { start, end, weekday } = taskSearchCalendarWindow(list, referenceDate, timeZone)!;
+    const daily = { type: "DAILY", scheduledDate: { gte: start, lt: end } };
+    if (filters.status === "completed") {
+      // A template does not prove completion of any particular occurrence.
+      Object.assign(where, daily);
+    } else {
+      clauses.push({ OR: [daily, {
+        type: "WEEKLY", isCompleted: false,
+        ...(instantiatedTemplateIds.length && { id: { notIn: [...new Set(instantiatedTemplateIds)] } }),
+        OR: [
+          { repeatDays: { equals: weekday } },
+          { repeatDays: { startsWith: `${weekday},` } },
+          { repeatDays: { endsWith: `,${weekday}` } },
+          { repeatDays: { contains: `,${weekday},` } },
+        ],
+      }] });
+    }
   } else if (list === "overdue") {
     where.deadline = { lt: referenceDate };
     clauses.push({ deadline: { not: null } });

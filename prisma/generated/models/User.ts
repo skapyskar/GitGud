@@ -324,6 +324,7 @@ export type UserWhereInput = {
   lastTaskDate?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
+  activeDeviceLease?: Prisma.XOR<Prisma.ActiveDeviceLeaseNullableScalarRelationFilter, Prisma.ActiveDeviceLeaseWhereInput> | null
   taskChangeClock?: Prisma.XOR<Prisma.TaskChangeClockNullableScalarRelationFilter, Prisma.TaskChangeClockWhereInput> | null
   taskChanges?: Prisma.TaskChangeListRelationFilter
   syncChangeClock?: Prisma.XOR<Prisma.SyncChangeClockNullableScalarRelationFilter, Prisma.SyncChangeClockWhereInput> | null
@@ -374,6 +375,7 @@ export type UserOrderByWithRelationInput = {
   lastTaskDate?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseOrderByWithRelationInput
   taskChangeClock?: Prisma.TaskChangeClockOrderByWithRelationInput
   taskChanges?: Prisma.TaskChangeOrderByRelationAggregateInput
   syncChangeClock?: Prisma.SyncChangeClockOrderByWithRelationInput
@@ -427,6 +429,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   lastTaskDate?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
+  activeDeviceLease?: Prisma.XOR<Prisma.ActiveDeviceLeaseNullableScalarRelationFilter, Prisma.ActiveDeviceLeaseWhereInput> | null
   taskChangeClock?: Prisma.XOR<Prisma.TaskChangeClockNullableScalarRelationFilter, Prisma.TaskChangeClockWhereInput> | null
   taskChanges?: Prisma.TaskChangeListRelationFilter
   syncChangeClock?: Prisma.XOR<Prisma.SyncChangeClockNullableScalarRelationFilter, Prisma.SyncChangeClockWhereInput> | null
@@ -523,6 +526,7 @@ export type UserCreateInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -573,6 +577,7 @@ export type UserUncheckedCreateInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -623,6 +628,7 @@ export type UserUpdateInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -673,6 +679,7 @@ export type UserUncheckedUpdateInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -1310,6 +1317,20 @@ export type UserUpdateOneRequiredWithoutAssistantQualityReportNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutAssistantQualityReportInput, Prisma.UserUpdateWithoutAssistantQualityReportInput>, Prisma.UserUncheckedUpdateWithoutAssistantQualityReportInput>
 }
 
+export type UserCreateNestedOneWithoutActiveDeviceLeaseInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutActiveDeviceLeaseInput, Prisma.UserUncheckedCreateWithoutActiveDeviceLeaseInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutActiveDeviceLeaseInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutActiveDeviceLeaseNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutActiveDeviceLeaseInput, Prisma.UserUncheckedCreateWithoutActiveDeviceLeaseInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutActiveDeviceLeaseInput
+  upsert?: Prisma.UserUpsertWithoutActiveDeviceLeaseInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutActiveDeviceLeaseInput, Prisma.UserUpdateWithoutActiveDeviceLeaseInput>, Prisma.UserUncheckedUpdateWithoutActiveDeviceLeaseInput>
+}
+
 export type UserCreateWithoutTaskChangeClockInput = {
   id?: string
   name?: string | null
@@ -1327,6 +1348,7 @@ export type UserCreateWithoutTaskChangeClockInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
   syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
@@ -1376,6 +1398,7 @@ export type UserUncheckedCreateWithoutTaskChangeClockInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
   syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
@@ -1441,6 +1464,7 @@ export type UserUpdateWithoutTaskChangeClockInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
   syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
@@ -1490,6 +1514,7 @@ export type UserUncheckedUpdateWithoutTaskChangeClockInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
   syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -1539,6 +1564,7 @@ export type UserCreateWithoutTaskChangesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
   syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
@@ -1588,6 +1614,7 @@ export type UserUncheckedCreateWithoutTaskChangesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
   syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
@@ -1653,6 +1680,7 @@ export type UserUpdateWithoutTaskChangesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
   syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
@@ -1702,6 +1730,7 @@ export type UserUncheckedUpdateWithoutTaskChangesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
   syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -1751,6 +1780,7 @@ export type UserCreateWithoutSyncChangeClockInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
@@ -1800,6 +1830,7 @@ export type UserUncheckedCreateWithoutSyncChangeClockInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
@@ -1865,6 +1896,7 @@ export type UserUpdateWithoutSyncChangeClockInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
@@ -1914,6 +1946,7 @@ export type UserUncheckedUpdateWithoutSyncChangeClockInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -1963,6 +1996,7 @@ export type UserCreateWithoutSyncChangesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -2012,6 +2046,7 @@ export type UserUncheckedCreateWithoutSyncChangesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -2077,6 +2112,7 @@ export type UserUpdateWithoutSyncChangesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -2126,6 +2162,7 @@ export type UserUncheckedUpdateWithoutSyncChangesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -2175,6 +2212,7 @@ export type UserCreateWithoutTasksInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -2224,6 +2262,7 @@ export type UserUncheckedCreateWithoutTasksInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -2289,6 +2328,7 @@ export type UserUpdateWithoutTasksInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -2338,6 +2378,7 @@ export type UserUncheckedUpdateWithoutTasksInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -2387,6 +2428,7 @@ export type UserCreateWithoutDayLogsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -2436,6 +2478,7 @@ export type UserUncheckedCreateWithoutDayLogsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -2501,6 +2544,7 @@ export type UserUpdateWithoutDayLogsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -2550,6 +2594,7 @@ export type UserUncheckedUpdateWithoutDayLogsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -2599,6 +2644,7 @@ export type UserCreateWithoutInventoryInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -2648,6 +2694,7 @@ export type UserUncheckedCreateWithoutInventoryInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -2713,6 +2760,7 @@ export type UserUpdateWithoutInventoryInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -2762,6 +2810,7 @@ export type UserUncheckedUpdateWithoutInventoryInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -2811,6 +2860,7 @@ export type UserCreateWithoutOwnedFamsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -2860,6 +2910,7 @@ export type UserUncheckedCreateWithoutOwnedFamsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -2925,6 +2976,7 @@ export type UserUpdateWithoutOwnedFamsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -2974,6 +3026,7 @@ export type UserUncheckedUpdateWithoutOwnedFamsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -3023,6 +3076,7 @@ export type UserCreateWithoutFamMembershipsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -3072,6 +3126,7 @@ export type UserUncheckedCreateWithoutFamMembershipsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -3137,6 +3192,7 @@ export type UserUpdateWithoutFamMembershipsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -3186,6 +3242,7 @@ export type UserUncheckedUpdateWithoutFamMembershipsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -3235,6 +3292,7 @@ export type UserCreateWithoutSentInvitesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -3284,6 +3342,7 @@ export type UserUncheckedCreateWithoutSentInvitesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -3349,6 +3408,7 @@ export type UserUpdateWithoutSentInvitesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -3398,6 +3458,7 @@ export type UserUncheckedUpdateWithoutSentInvitesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -3447,6 +3508,7 @@ export type UserCreateWithoutProposedGoalsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -3496,6 +3558,7 @@ export type UserUncheckedCreateWithoutProposedGoalsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -3561,6 +3624,7 @@ export type UserUpdateWithoutProposedGoalsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -3610,6 +3674,7 @@ export type UserUncheckedUpdateWithoutProposedGoalsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -3659,6 +3724,7 @@ export type UserCreateWithoutGoalVotesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -3708,6 +3774,7 @@ export type UserUncheckedCreateWithoutGoalVotesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -3773,6 +3840,7 @@ export type UserUpdateWithoutGoalVotesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -3822,6 +3890,7 @@ export type UserUncheckedUpdateWithoutGoalVotesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -3871,6 +3940,7 @@ export type UserCreateWithoutFamActivitiesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -3920,6 +3990,7 @@ export type UserUncheckedCreateWithoutFamActivitiesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -3985,6 +4056,7 @@ export type UserUpdateWithoutFamActivitiesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -4034,6 +4106,7 @@ export type UserUncheckedUpdateWithoutFamActivitiesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -4083,6 +4156,7 @@ export type UserCreateWithoutChallengesSentInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -4132,6 +4206,7 @@ export type UserUncheckedCreateWithoutChallengesSentInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -4186,6 +4261,7 @@ export type UserCreateWithoutChallengesReceivedInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -4235,6 +4311,7 @@ export type UserUncheckedCreateWithoutChallengesReceivedInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -4289,6 +4366,7 @@ export type UserCreateWithoutWonChallengesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -4338,6 +4416,7 @@ export type UserUncheckedCreateWithoutWonChallengesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -4403,6 +4482,7 @@ export type UserUpdateWithoutChallengesSentInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -4452,6 +4532,7 @@ export type UserUncheckedUpdateWithoutChallengesSentInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -4512,6 +4593,7 @@ export type UserUpdateWithoutChallengesReceivedInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -4561,6 +4643,7 @@ export type UserUncheckedUpdateWithoutChallengesReceivedInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -4621,6 +4704,7 @@ export type UserUpdateWithoutWonChallengesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -4670,6 +4754,7 @@ export type UserUncheckedUpdateWithoutWonChallengesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -4719,6 +4804,7 @@ export type UserCreateWithoutAccountsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -4768,6 +4854,7 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -4833,6 +4920,7 @@ export type UserUpdateWithoutAccountsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -4882,6 +4970,7 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -4931,6 +5020,7 @@ export type UserCreateWithoutSessionsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -4980,6 +5070,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -5045,6 +5136,7 @@ export type UserUpdateWithoutSessionsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -5094,6 +5186,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -5143,6 +5236,7 @@ export type UserCreateWithoutSyncMutationsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -5192,6 +5286,7 @@ export type UserUncheckedCreateWithoutSyncMutationsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -5257,6 +5352,7 @@ export type UserUpdateWithoutSyncMutationsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -5306,6 +5402,7 @@ export type UserUncheckedUpdateWithoutSyncMutationsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -5355,6 +5452,7 @@ export type UserCreateWithoutAssistantLogsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -5404,6 +5502,7 @@ export type UserUncheckedCreateWithoutAssistantLogsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -5469,6 +5568,7 @@ export type UserUpdateWithoutAssistantLogsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -5518,6 +5618,7 @@ export type UserUncheckedUpdateWithoutAssistantLogsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -5567,6 +5668,7 @@ export type UserCreateWithoutAssistantWorkflowsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -5616,6 +5718,7 @@ export type UserUncheckedCreateWithoutAssistantWorkflowsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -5681,6 +5784,7 @@ export type UserUpdateWithoutAssistantWorkflowsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -5730,6 +5834,7 @@ export type UserUncheckedUpdateWithoutAssistantWorkflowsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -5779,6 +5884,7 @@ export type UserCreateWithoutAssistantRoutinesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -5828,6 +5934,7 @@ export type UserUncheckedCreateWithoutAssistantRoutinesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -5893,6 +6000,7 @@ export type UserUpdateWithoutAssistantRoutinesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -5942,6 +6050,7 @@ export type UserUncheckedUpdateWithoutAssistantRoutinesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -5991,6 +6100,7 @@ export type UserCreateWithoutAssistantRoutineRunsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -6040,6 +6150,7 @@ export type UserUncheckedCreateWithoutAssistantRoutineRunsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -6105,6 +6216,7 @@ export type UserUpdateWithoutAssistantRoutineRunsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -6154,6 +6266,7 @@ export type UserUncheckedUpdateWithoutAssistantRoutineRunsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -6203,6 +6316,7 @@ export type UserCreateWithoutAssistantRulesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -6252,6 +6366,7 @@ export type UserUncheckedCreateWithoutAssistantRulesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -6317,6 +6432,7 @@ export type UserUpdateWithoutAssistantRulesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -6366,6 +6482,7 @@ export type UserUncheckedUpdateWithoutAssistantRulesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -6415,6 +6532,7 @@ export type UserCreateWithoutAssistantConnectionInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -6464,6 +6582,7 @@ export type UserUncheckedCreateWithoutAssistantConnectionInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -6529,6 +6648,7 @@ export type UserUpdateWithoutAssistantConnectionInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -6578,6 +6698,7 @@ export type UserUncheckedUpdateWithoutAssistantConnectionInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -6627,6 +6748,7 @@ export type UserCreateWithoutAssistantSettingsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -6676,6 +6798,7 @@ export type UserUncheckedCreateWithoutAssistantSettingsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -6741,6 +6864,7 @@ export type UserUpdateWithoutAssistantSettingsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -6790,6 +6914,7 @@ export type UserUncheckedUpdateWithoutAssistantSettingsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -6839,6 +6964,7 @@ export type UserCreateWithoutAssistantSessionsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -6888,6 +7014,7 @@ export type UserUncheckedCreateWithoutAssistantSessionsInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -6953,6 +7080,7 @@ export type UserUpdateWithoutAssistantSessionsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -7002,6 +7130,7 @@ export type UserUncheckedUpdateWithoutAssistantSessionsInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -7051,6 +7180,7 @@ export type UserCreateWithoutAssistantMemoriesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -7100,6 +7230,7 @@ export type UserUncheckedCreateWithoutAssistantMemoriesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -7165,6 +7296,7 @@ export type UserUpdateWithoutAssistantMemoriesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -7214,6 +7346,7 @@ export type UserUncheckedUpdateWithoutAssistantMemoriesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -7263,6 +7396,7 @@ export type UserCreateWithoutRemindersInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -7312,6 +7446,7 @@ export type UserUncheckedCreateWithoutRemindersInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -7377,6 +7512,7 @@ export type UserUpdateWithoutRemindersInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -7426,6 +7562,7 @@ export type UserUncheckedUpdateWithoutRemindersInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -7475,6 +7612,7 @@ export type UserCreateWithoutTaskTombstonesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -7524,6 +7662,7 @@ export type UserUncheckedCreateWithoutTaskTombstonesInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -7589,6 +7728,7 @@ export type UserUpdateWithoutTaskTombstonesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -7638,6 +7778,7 @@ export type UserUncheckedUpdateWithoutTaskTombstonesInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -7687,6 +7828,7 @@ export type UserCreateWithoutAssistantQualityReportInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
@@ -7736,6 +7878,7 @@ export type UserUncheckedCreateWithoutAssistantQualityReportInput = {
   lastTaskDate?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedCreateNestedOneWithoutUserInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
   taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
@@ -7801,6 +7944,7 @@ export type UserUpdateWithoutAssistantQualityReportInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
@@ -7850,6 +7994,7 @@ export type UserUncheckedUpdateWithoutAssistantQualityReportInput = {
   lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseUncheckedUpdateOneWithoutUserNestedInput
   taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
   taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
   syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
@@ -7873,6 +8018,222 @@ export type UserUncheckedUpdateWithoutAssistantQualityReportInput = {
   assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
   assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
   assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUncheckedUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUncheckedUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutActiveDeviceLeaseInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeCreateNestedManyWithoutUserInput
+  tasks?: Prisma.TaskCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutActiveDeviceLeaseInput = {
+  id?: string
+  name?: string | null
+  email: string
+  emailVerified?: Date | string | null
+  image?: string | null
+  username?: string | null
+  password?: string | null
+  xp?: number
+  level?: number
+  coins?: number
+  honestyScore?: number
+  streakDays?: number
+  multiplier?: number
+  lastTaskDate?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedCreateNestedOneWithoutUserInput
+  taskChanges?: Prisma.TaskChangeUncheckedCreateNestedManyWithoutUserInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedCreateNestedOneWithoutUserInput
+  syncChanges?: Prisma.SyncChangeUncheckedCreateNestedManyWithoutUserInput
+  tasks?: Prisma.TaskUncheckedCreateNestedManyWithoutUserInput
+  dayLogs?: Prisma.DayLogUncheckedCreateNestedManyWithoutUserInput
+  inventory?: Prisma.InventoryItemUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  famMemberships?: Prisma.FamMembershipUncheckedCreateNestedManyWithoutUserInput
+  ownedFams?: Prisma.FamUncheckedCreateNestedManyWithoutOwnerInput
+  sentInvites?: Prisma.FamInviteUncheckedCreateNestedManyWithoutInvitedByInput
+  proposedGoals?: Prisma.FamGoalUncheckedCreateNestedManyWithoutProposedByInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedCreateNestedManyWithoutUserInput
+  famActivities?: Prisma.FamActivityUncheckedCreateNestedManyWithoutActorInput
+  challengesSent?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutChallengerInput
+  challengesReceived?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutOpponentInput
+  wonChallenges?: Prisma.FamChallengeUncheckedCreateNestedManyWithoutWinnerInput
+  syncMutations?: Prisma.SyncMutationUncheckedCreateNestedManyWithoutUserInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedCreateNestedManyWithoutUserInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedCreateNestedManyWithoutUserInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedCreateNestedOneWithoutUserInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedCreateNestedOneWithoutUserInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedCreateNestedOneWithoutUserInput
+  assistantSessions?: Prisma.AssistantSessionUncheckedCreateNestedManyWithoutUserInput
+  assistantMemories?: Prisma.AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutines?: Prisma.AssistantRoutineUncheckedCreateNestedManyWithoutUserInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUncheckedCreateNestedManyWithoutUserInput
+  assistantRules?: Prisma.AssistantRuleUncheckedCreateNestedManyWithoutUserInput
+  reminders?: Prisma.ReminderUncheckedCreateNestedManyWithoutUserInput
+  taskTombstones?: Prisma.TaskTombstoneUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutActiveDeviceLeaseInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutActiveDeviceLeaseInput, Prisma.UserUncheckedCreateWithoutActiveDeviceLeaseInput>
+}
+
+export type UserUpsertWithoutActiveDeviceLeaseInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutActiveDeviceLeaseInput, Prisma.UserUncheckedUpdateWithoutActiveDeviceLeaseInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutActiveDeviceLeaseInput, Prisma.UserUncheckedCreateWithoutActiveDeviceLeaseInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutActiveDeviceLeaseInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutActiveDeviceLeaseInput, Prisma.UserUncheckedUpdateWithoutActiveDeviceLeaseInput>
+}
+
+export type UserUpdateWithoutActiveDeviceLeaseInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUpdateManyWithoutUserNestedInput
+  tasks?: Prisma.TaskUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUpdateOneWithoutUserNestedInput
+  assistantSessions?: Prisma.AssistantSessionUpdateManyWithoutUserNestedInput
+  assistantMemories?: Prisma.AssistantMemoryUpdateManyWithoutUserNestedInput
+  assistantRoutines?: Prisma.AssistantRoutineUpdateManyWithoutUserNestedInput
+  assistantRoutineRuns?: Prisma.AssistantRoutineRunUpdateManyWithoutUserNestedInput
+  assistantRules?: Prisma.AssistantRuleUpdateManyWithoutUserNestedInput
+  reminders?: Prisma.ReminderUpdateManyWithoutUserNestedInput
+  taskTombstones?: Prisma.TaskTombstoneUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutActiveDeviceLeaseInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  password?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  xp?: Prisma.IntFieldUpdateOperationsInput | number
+  level?: Prisma.IntFieldUpdateOperationsInput | number
+  coins?: Prisma.IntFieldUpdateOperationsInput | number
+  honestyScore?: Prisma.IntFieldUpdateOperationsInput | number
+  streakDays?: Prisma.IntFieldUpdateOperationsInput | number
+  multiplier?: Prisma.FloatFieldUpdateOperationsInput | number
+  lastTaskDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  taskChangeClock?: Prisma.TaskChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  taskChanges?: Prisma.TaskChangeUncheckedUpdateManyWithoutUserNestedInput
+  syncChangeClock?: Prisma.SyncChangeClockUncheckedUpdateOneWithoutUserNestedInput
+  syncChanges?: Prisma.SyncChangeUncheckedUpdateManyWithoutUserNestedInput
+  tasks?: Prisma.TaskUncheckedUpdateManyWithoutUserNestedInput
+  dayLogs?: Prisma.DayLogUncheckedUpdateManyWithoutUserNestedInput
+  inventory?: Prisma.InventoryItemUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  famMemberships?: Prisma.FamMembershipUncheckedUpdateManyWithoutUserNestedInput
+  ownedFams?: Prisma.FamUncheckedUpdateManyWithoutOwnerNestedInput
+  sentInvites?: Prisma.FamInviteUncheckedUpdateManyWithoutInvitedByNestedInput
+  proposedGoals?: Prisma.FamGoalUncheckedUpdateManyWithoutProposedByNestedInput
+  goalVotes?: Prisma.FamGoalVoteUncheckedUpdateManyWithoutUserNestedInput
+  famActivities?: Prisma.FamActivityUncheckedUpdateManyWithoutActorNestedInput
+  challengesSent?: Prisma.FamChallengeUncheckedUpdateManyWithoutChallengerNestedInput
+  challengesReceived?: Prisma.FamChallengeUncheckedUpdateManyWithoutOpponentNestedInput
+  wonChallenges?: Prisma.FamChallengeUncheckedUpdateManyWithoutWinnerNestedInput
+  syncMutations?: Prisma.SyncMutationUncheckedUpdateManyWithoutUserNestedInput
+  assistantLogs?: Prisma.AssistantActionLogUncheckedUpdateManyWithoutUserNestedInput
+  assistantWorkflows?: Prisma.AssistantWorkflowUncheckedUpdateManyWithoutUserNestedInput
+  assistantConnection?: Prisma.AssistantConnectionUncheckedUpdateOneWithoutUserNestedInput
+  assistantSettings?: Prisma.AssistantSettingsUncheckedUpdateOneWithoutUserNestedInput
+  assistantQualityReport?: Prisma.AssistantQualityReportUncheckedUpdateOneWithoutUserNestedInput
   assistantSessions?: Prisma.AssistantSessionUncheckedUpdateManyWithoutUserNestedInput
   assistantMemories?: Prisma.AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   assistantRoutines?: Prisma.AssistantRoutineUncheckedUpdateManyWithoutUserNestedInput
@@ -8155,6 +8516,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   lastTaskDate?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  activeDeviceLease?: boolean | Prisma.User$activeDeviceLeaseArgs<ExtArgs>
   taskChangeClock?: boolean | Prisma.User$taskChangeClockArgs<ExtArgs>
   taskChanges?: boolean | Prisma.User$taskChangesArgs<ExtArgs>
   syncChangeClock?: boolean | Prisma.User$syncChangeClockArgs<ExtArgs>
@@ -8248,6 +8610,7 @@ export type UserSelectScalar = {
 
 export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "email" | "emailVerified" | "image" | "username" | "password" | "xp" | "level" | "coins" | "honestyScore" | "streakDays" | "multiplier" | "lastTaskDate" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  activeDeviceLease?: boolean | Prisma.User$activeDeviceLeaseArgs<ExtArgs>
   taskChangeClock?: boolean | Prisma.User$taskChangeClockArgs<ExtArgs>
   taskChanges?: boolean | Prisma.User$taskChangesArgs<ExtArgs>
   syncChangeClock?: boolean | Prisma.User$syncChangeClockArgs<ExtArgs>
@@ -8287,6 +8650,7 @@ export type UserIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
 export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "User"
   objects: {
+    activeDeviceLease: Prisma.$ActiveDeviceLeasePayload<ExtArgs> | null
     taskChangeClock: Prisma.$TaskChangeClockPayload<ExtArgs> | null
     taskChanges: Prisma.$TaskChangePayload<ExtArgs>[]
     syncChangeClock: Prisma.$SyncChangeClockPayload<ExtArgs> | null
@@ -8730,6 +9094,7 @@ readonly fields: UserFieldRefs;
  */
 export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  activeDeviceLease<T extends Prisma.User$activeDeviceLeaseArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$activeDeviceLeaseArgs<ExtArgs>>): Prisma.Prisma__ActiveDeviceLeaseClient<runtime.Types.Result.GetResult<Prisma.$ActiveDeviceLeasePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   taskChangeClock<T extends Prisma.User$taskChangeClockArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$taskChangeClockArgs<ExtArgs>>): Prisma.Prisma__TaskChangeClockClient<runtime.Types.Result.GetResult<Prisma.$TaskChangeClockPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   taskChanges<T extends Prisma.User$taskChangesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$taskChangesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TaskChangePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   syncChangeClock<T extends Prisma.User$syncChangeClockArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$syncChangeClockArgs<ExtArgs>>): Prisma.Prisma__SyncChangeClockClient<runtime.Types.Result.GetResult<Prisma.$SyncChangeClockPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
@@ -9004,7 +9369,7 @@ export type UserFindManyArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of Users.
    */
   distinct?: Prisma.UserScalarFieldEnum | Prisma.UserScalarFieldEnum[]
@@ -9196,6 +9561,25 @@ export type UserDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Internal
    * Limit how many Users to delete.
    */
   limit?: number
+}
+
+/**
+ * User.activeDeviceLease
+ */
+export type User$activeDeviceLeaseArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ActiveDeviceLease
+   */
+  select?: Prisma.ActiveDeviceLeaseSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ActiveDeviceLease
+   */
+  omit?: Prisma.ActiveDeviceLeaseOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ActiveDeviceLeaseInclude<ExtArgs> | null
+  where?: Prisma.ActiveDeviceLeaseWhereInput
 }
 
 /**

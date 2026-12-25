@@ -1,5 +1,5 @@
 import { dispatchAudioCommandVerified, resolveMusicTrack, searchMusicTracks, type AudioCommand } from "./audioCommands";
-import { dispatchFocusCommand } from "./focusCommands";
+import { dispatchFocusCommandAsync } from "./focusCommands";
 import { parseRoutineDeviceAction, validRoutineDeviceReceipt, type RoutineDeviceReceipt } from "./routineDeviceAction";
 
 /** Resume a confirmed run without replaying an action whose outcome is uncertain. */
@@ -94,12 +94,12 @@ async function executeDeviceAction(userId: string, action: NonNullable<ReturnTyp
   let previousDurationSeconds: number | undefined;
   try {
     if (action.capabilityId === "focus.start") {
-      const result = dispatchFocusCommand({ kind: "start", minutes: Number(action.input.minutes) },
+      const result = await dispatchFocusCommandAsync({ kind: "start", minutes: Number(action.input.minutes) },
         typeof action.input.taskId === "string" && typeof action.input.taskTitle === "string" ? { id: action.input.taskId, title: action.input.taskTitle } : undefined,
-        action.input.taskSelection === "none");
+        action.input.taskSelection === "none", userId);
       success = result.success; message = result.message; state = result.state as unknown as Record<string, unknown> | undefined;
     } else if (action.capabilityId === "focus.break-reminder") {
-      const detail: { handled: boolean; execute?: () => Promise<{ ok: boolean; message: string }> } = { handled: false };
+      const detail: { handled: boolean; expectedAccount: string; execute?: () => Promise<{ ok: boolean; message: string }> } = { handled: false, expectedAccount: userId };
       window.dispatchEvent(new CustomEvent("gitgud:schedule-focus-break-cue", { detail }));
       const result = detail.handled && detail.execute ? await detail.execute() : { ok: false, message: "An active Focus session is not available on this device." };
       success = result.ok;
@@ -111,7 +111,7 @@ async function executeDeviceAction(userId: string, action: NonNullable<ReturnTyp
         const command = operation === "status" ? { kind: "status" as const } : operation === "adjust"
           ? { kind: "adjust" as const, seconds: Number(action.input.seconds) }
           : { kind: operation as "pause" | "resume" | "stop" };
-        const result = dispatchFocusCommand(command);
+        const result = await dispatchFocusCommandAsync(command,undefined,false,userId);
         success = result.success; message = result.message; state = result.state as unknown as Record<string, unknown> | undefined;
         appliedSeconds = result.appliedSeconds; previousDurationSeconds = result.previousDurationSeconds;
       } else {

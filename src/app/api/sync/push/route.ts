@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { processTaskMutation, type PushMutation } from "@/lib/services/taskMutation";
+import { TaskDomainError } from "@/lib/services/taskService";
 
 export async function POST(req: NextRequest) {
   const auth = await requireUser();
@@ -18,9 +19,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid mutation batch" }, { status: 400 });
   }
   const results = [];
-  for (const mutation of body.mutations) {
-    const outcome = await processTaskMutation(auth.user.id, mutation);
-    results.push({ clientMutationId: mutation.clientMutationId, ...outcome });
+  try {
+    for (const mutation of body.mutations) {
+      const outcome = await processTaskMutation(auth.user.id, mutation);
+      results.push({ clientMutationId: mutation.clientMutationId, ...outcome });
+    }
+  } catch (error) {
+    // Previously committed entries retain their idempotent receipts. The client
+    // keeps the batch queued on 409 and can safely retry after reacquisition.
+    if (error instanceof TaskDomainError && error.code === "LEASE_LOST") {
+      return NextResponse.json({ code: "LEASE_LOST", error: error.message }, { status: 409 });
+    }
+    throw error;
   }
   return NextResponse.json({ success: true, results });
 }

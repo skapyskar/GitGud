@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { assertActiveDeviceTransaction, activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { normalizeUsername, validateUsername } from "@/lib/username";
 import { validatePassword } from "@/lib/password";
 import { SESSION_COOKIE_NAME } from "@/lib/auth-session";
@@ -55,6 +56,7 @@ export async function POST(req: NextRequest) {
   try {
     const outcome = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+      await assertActiveDeviceTransaction(tx, user.id);
       const live = await tx.user.findUnique({ where: { id: user.id }, select: { password: true, username: true } });
       const session = await tx.session.findUnique({ where: { sessionToken }, select: { userId: true, expires: true } });
       if (!live || !session || session.userId !== user.id || session.expires <= new Date()) return "reauth";
@@ -74,6 +76,8 @@ export async function POST(req: NextRequest) {
     if (outcome === "reauth") return errorReply("Sign in again to change credentials.", 403);
     if (outcome === "conflict") return errorReply("Credentials changed in another session. Reload settings.", 409);
   } catch (e: unknown) {
+    const lost = activeDeviceLostResponse(e);
+    if (lost) return lost;
     if (typeof e === "object" && e !== null && "code" in e && e.code === "P2002") return errorReply("That username is already taken.", 409);
     throw e;
   }

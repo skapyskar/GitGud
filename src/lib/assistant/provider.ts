@@ -1,7 +1,7 @@
+import { withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { TaskDomainError } from "../services/taskService";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { prisma } from "@/lib/db";
 import { ASSISTANT_CAPABILITIES, executeAssistantTool, type SceneContext } from "./tools";
 import { normalizeCapabilityArguments, toolsForContext, validateCapabilityInput, type AssistantCapability } from "./capabilityRegistry";
 import { normalizeScheduledTaskTitle } from "./taskTitleNormalization";
@@ -9,7 +9,7 @@ import { DEFAULT_OPENROUTER_MODEL } from "./openRouterModels";
 import { ASSISTANT_HISTORY_MAX_MESSAGES, ASSISTANT_MESSAGE_MAX_LENGTH } from "./chatLimits";
 import { proposeTimetable, replayAssistantOperation } from "./approval";
 import { expandVelloreImport, velloreTimetableContext } from "./velloreTimetable";
-import { jsonObject, readCompletion, readGeminiCompletion } from "./providerReply";
+import { jsonObject, readCompletion, readGeminiCompletion, isBareFocusSuccessClaim } from "./providerReply";
 import { conversationContextDomains, hasAssistantContext, relevantConversationHistory } from "./contextPolicy";
 import { assistantOperationFingerprint, assistantOperationId, CONFIRMED_ASSISTANT_ACTION_TOOLS } from "./operationReceipt";
 import { isToolBatchWithinBudget, MAX_PROVIDER_ROUNDS_PER_TURN } from "./providerBudget";
@@ -20,6 +20,7 @@ import { executeValidatedWorkflowPlan, validateWorkflowPlan, workflowPlanFingerp
 import { resolveHighestPriorityTaskForUser } from "./priorityTaskResolver";
 import { untrustedProviderBlock } from "./providerContext";
 import { parseLocalCommand, recoverLocalActionVerbCorrection } from "./localCommands";
+import { requestBackgroundText } from "./backgroundTextProvider";
 
 export interface ConversationTurn {
   role: "user" | "assistant";
@@ -389,7 +390,7 @@ export function finalTextReply(text: string, toolResults: AssistantResponse["too
     userFacingText = userFacingText.replace(/\b\d+\s+(?:open\s+)?(?:tasks?|items?)\b/gi,
       `${returned}${mayBePartial ? "+" : ""} retrieved task${returned === 1 ? "" : "s"}`);
   }
-  if (unverifiedMutationClaim(text)) {
+  if (unverifiedMutationClaim(text) || isBareFocusSuccessClaim(text)) {
     const verified = verifiedMutationSummary(toolResults);
     if (!verified) {
       return { reply: "I can’t verify that any change was saved. Review the action status before relying on that statement.",
@@ -426,6 +427,21 @@ function authoritativeMetricReply(message: string, sceneResult: unknown) {
   const fact = facts.find(item => item.query.test(message));
   const value = fact && user[fact.field];
   return fact && typeof value === "number" && Number.isFinite(value) ? `You have ${value} ${fact.label}.` : null;
+}
+
+/** Shares provider credentials and transport, but cannot invoke the action runtime. */
+export async function runBackgroundTextTurn(message: string, personal?: { apiKey: string; model: string },
+  signal?: AbortSignal, history: ConversationTurn[] = [], planMode: boolean | "action-plan-v1" = false): Promise<AssistantResponse> {
+  const provider = personal ? "openrouter" : process.env.AI_PROVIDER ?? "mock";
+  const apiKey = personal?.apiKey ?? process.env.AI_API_KEY;
+  if (!apiKey || (provider !== "openai" && provider !== "openrouter" && provider !== "gemini")) {
+    return { issue: "not-configured", reply: "Connect an OpenRouter key in Assistant settings to use online AI.", toolResults: [] };
+  }
+  const model = provider === "openrouter" ? personal?.model ?? DEFAULT_OPENROUTER_MODEL :
+    process.env.AI_MODEL ?? (provider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini");
+  const endpoint = provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions" :
+    provider === "gemini" ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent` : developmentProviderEndpoint();
+  return requestBackgroundText({ provider, apiKey, model, endpoint }, message, requestProvider, signal, history, planMode);
 }
 
 /**
@@ -556,11 +572,11 @@ export async function runAssistantTurn(
         }
         const result = await resolveHighestPriorityTaskForUser(userId);
         if (operationId) {
-          const action = await prisma.assistantActionLog.create({ data: {
+          const action = await withActiveDeviceWrite(userId, tx => tx.assistantActionLog.create({ data: {
             userId, requestId: requestId ?? "assistant-priority-resolution", workflowId: workflowId ?? undefined,
             operationId, operationFingerprint: assistantOperationFingerprint(tool, args),
             toolName: tool, argsJson: JSON.parse(JSON.stringify(args)), resultJson: JSON.parse(JSON.stringify(result)),
-          }, select: { id: true } });
+          }, select: { id: true } }));
           return { ok: true, result, logId: action.id };
         }
         return { ok: true, result };
@@ -607,8 +623,9 @@ export async function runAssistantTurn(
   }
 
   async function dispatch(tool: string, args: Record<string, unknown>, operationId?: string,
-    planBinding?: { planVersion: number; planFingerprint: string; planStepId?: string }) {
-    if (latestTaskSearchIds) {
+    planBinding?: { planVersion: number; planFingerprint: string; planStepId?: string }, taskSearchScope?: readonly string[]) {
+    const eligibleTaskIds = taskSearchScope ? new Set(taskSearchScope) : latestTaskSearchIds;
+    if (eligibleTaskIds) {
       const targetIds = ["complete_task", "update_task", "delete_task", "uncomplete_task", "set_habit_occurrence"]
         .includes(tool) && typeof args.taskId === "string" ? [args.taskId]
         : tool === "apply_schedule_plan" && Array.isArray(args.items)
@@ -616,10 +633,10 @@ export async function runAssistantTurn(
             const item = jsonObject(value);
             return typeof item?.taskId === "string" ? [item.taskId] : [];
           }) : [];
-      if (targetIds.length && (latestTaskSearchIds.size !== 1 || targetIds.some(id => !latestTaskSearchIds?.has(id)))) {
-        const message = latestTaskSearchIds.size > 1
+      if (targetIds.length && (eligibleTaskIds.size !== 1 || targetIds.some(id => !eligibleTaskIds.has(id)))) {
+        const message = eligibleTaskIds.size > 1
           ? "Ambiguous task search result: choose one exact task before changing anything."
-          : latestTaskSearchIds.size === 0
+          : eligibleTaskIds.size === 0
             ? "No task matched the latest search. Search again or clarify which task you mean."
             : "The selected task does not match the latest search. Search again or clarify which task you mean.";
         return { ok: false, result: { error: message } };
@@ -637,13 +654,14 @@ export async function runAssistantTurn(
     }
     const result = await dispatchAction(tool, args, operationId);
     const payload = jsonObject(result.result);
-    const state = result.ok ? payload?.pendingDeviceAction ? "WAITING_DEVICE" : payload?.requiresConfirmation === true ? "WAITING_APPROVAL" : "COMPLETED"
-      : payload?.outcomeUnknown === true ? "OUTCOME_UNKNOWN" : "FAILED";
+    const state = payload?.outcomeUnknown === true ? "OUTCOME_UNKNOWN"
+      : result.ok ? payload?.pendingDeviceAction ? "WAITING_DEVICE" : payload?.requiresConfirmation === true ? "WAITING_APPROVAL" : "COMPLETED" : "FAILED";
     const receiptId = result.logId ?? (typeof payload?.approvalId === "string" ? payload.approvalId : undefined);
     try {
-      await finishAssistantWorkflowStep({ userId, workflowId, stepId, state, receiptId, result: result.result,
+      const saved = await finishAssistantWorkflowStep({ userId, workflowId, stepId, state, receiptId, result: result.result,
         ...(planBinding?.planStepId && { planStepId: planBinding.planStepId }),
         ...(result.ok ? {} : { errorCode: payload?.outcomeUnknown === true ? "outcome_unknown" : "tool_rejected" }) });
+      if (!saved) return { ok: false, result: { error: "GitGud could not save the action result. Check action status before retrying.", outcomeUnknown: true } };
       return result;
     } catch {
       return { ok: false, result: { error: "GitGud could not save the action result. Check action status before retrying.", outcomeUnknown: true } };
@@ -761,11 +779,11 @@ export async function runAssistantTurn(
         if (!isToolBatchWithinBudget(toolCallsUsed, proposed.plan.steps.length)) {
           return failure("tool-budget", "This complete plan is larger than the remaining safe action budget. I need to narrow it before acting.");
         }
-        const execution = await executeValidatedWorkflowPlan({ plan: proposed.plan, signal, execute: async (plannedStep, args) => {
+        const execution = await executeValidatedWorkflowPlan({ plan: proposed.plan, signal, execute: async (plannedStep, args, evidence) => {
           toolCallsUsed++;
           const operationId = assistantOperationId(requestId, "openai", step, proposed.plan.steps.indexOf(plannedStep));
           const exec = await dispatch(plannedStep.capability.tool.name, args, operationId,
-            planBinding ? { ...planBinding, planStepId: plannedStep.id } : undefined);
+            planBinding ? { ...planBinding, planStepId: plannedStep.id } : undefined, evidence.taskSearchScope);
           toolResults.push({ tool: plannedStep.capability.tool.name, ...exec });
           const payload = jsonObject(exec.result);
           return { ok: exec.ok, result: exec.result, outcomeUnknown: payload?.outcomeUnknown === true,
@@ -776,8 +794,8 @@ export async function runAssistantTurn(
           approvalRequired: execution.status === "WAITING_APPROVAL" };
         messages.push({ role: "tool", tool_call_id: workflowCalls[0].id,
           content: untrustedProviderBlock("tool_result_untrusted", outcomeSummary) });
-        if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
         if (execution.status === "OUTCOME_UNKNOWN") return failure("outcome-unknown", "An action outcome could not be confirmed. Check the saved workflow before retrying.");
+        if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
         if (execution.status === "WAITING_DEVICE") return failure("device-action-pending", "The requested device action is waiting for this app to confirm it.");
         if (execution.status === "FAILED" && execution.outcomes.some(outcome =>
           typeof jsonObject(outcome.result)?.error === "string" && String(jsonObject(outcome.result)?.error).includes("Ambiguous task search result"))) {
@@ -819,8 +837,8 @@ export async function runAssistantTurn(
         const result = callResults.get(id) ?? { ok: false, result: { error: "This step did not run because an earlier plan step stopped." } };
         messages.push({ role: "tool", tool_call_id: call.id, content: untrustedProviderBlock("tool_result_untrusted", result) });
       }
-      if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
       if (execution.status === "OUTCOME_UNKNOWN") return failure("outcome-unknown", "An action outcome could not be confirmed. Check the saved workflow before retrying.");
+      if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
       if (execution.status === "WAITING_DEVICE") return failure("device-action-pending", "The requested device action is waiting for this app to confirm it.");
       if (execution.status === "FAILED" && execution.outcomes.some(outcome =>
         typeof jsonObject(outcome.result)?.error === "string" && String(jsonObject(outcome.result)?.error).includes("Ambiguous task search result"))) {
@@ -914,11 +932,11 @@ export async function runAssistantTurn(
         const planBinding = await bindProviderWorkflowPlan(userId, workflowId, proposed.plan, scopedScene);
           if (!isToolBatchWithinBudget(toolCallsUsed, proposed.plan.steps.length)) return failure("tool-budget", "This complete plan is larger than the remaining safe action budget. I need to narrow it before acting.");
           contents.push({ role: "model", parts });
-          const execution = await executeValidatedWorkflowPlan({ plan: proposed.plan, signal, execute: async (plannedStep, args) => {
+          const execution = await executeValidatedWorkflowPlan({ plan: proposed.plan, signal, execute: async (plannedStep, args, evidence) => {
             toolCallsUsed++;
             const operationId = assistantOperationId(requestId, "gemini", step, proposed.plan.steps.indexOf(plannedStep));
             const exec = await dispatch(plannedStep.capability.tool.name, args, operationId,
-              planBinding ? { ...planBinding, planStepId: plannedStep.id } : undefined);
+              planBinding ? { ...planBinding, planStepId: plannedStep.id } : undefined, evidence.taskSearchScope);
             toolResults.push({ tool: plannedStep.capability.tool.name, ...exec });
             const payload = jsonObject(exec.result);
             return { ok: exec.ok, result: exec.result, outcomeUnknown: payload?.outcomeUnknown === true,
@@ -929,8 +947,8 @@ export async function runAssistantTurn(
             approvalRequired: execution.status === "WAITING_APPROVAL" };
           contents.push({ role: "user", parts: [{ functionResponse: { name: providerWorkflowTool.name,
             ...(typeof workflowCalls[0].id === "string" && { id: workflowCalls[0].id }), response: { untrustedResult: output } } }] });
-          if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
           if (execution.status === "OUTCOME_UNKNOWN") return failure("outcome-unknown", "An action outcome could not be confirmed. Check the saved workflow before retrying.");
+          if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
           if (execution.status === "WAITING_DEVICE") return failure("device-action-pending", "The requested device action is waiting for this app to confirm it.");
           if (execution.status === "FAILED" && execution.outcomes.some(outcome =>
             typeof jsonObject(outcome.result)?.error === "string" && String(jsonObject(outcome.result)?.error).includes("Ambiguous task search result"))) {
@@ -974,8 +992,8 @@ export async function runAssistantTurn(
           const result = callResults.get(id) ?? { ok: false, result: { error: "This step did not run because an earlier plan step stopped." } };
           return { functionResponse: { name: String(call.name), ...(typeof call.id === "string" && { id: call.id }), response: { untrustedResult: result } } };
         });
-        if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
         if (execution.status === "OUTCOME_UNKNOWN") return failure("outcome-unknown", "An action outcome could not be confirmed. Check the saved workflow before retrying.");
+        if (signal?.aborted || execution.status === "CANCELLED") return failure("cancelled", "The request was cancelled. Review any completed actions below.");
         if (execution.status === "WAITING_DEVICE") return failure("device-action-pending", "The requested device action is waiting for this app to confirm it.");
         if (execution.status === "FAILED" && execution.outcomes.some(outcome =>
           typeof jsonObject(outcome.result)?.error === "string" && String(jsonObject(outcome.result)?.error).includes("Ambiguous task search result"))) {

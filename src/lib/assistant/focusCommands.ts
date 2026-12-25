@@ -92,12 +92,23 @@ export function dispatchFocusCommand(command: FocusCommand, linkedTask?: { id: s
       message: `${appliedSeconds > 0 ? "Extended" : "Shortened"} the focus timer by ${actualMinutes} minute${actualMinutes === 1 ? "" : "s"}${actualMinutes < requestedMinutes ? `; the session limit allows only ${actualMinutes} minutes` : ""}.` };
   }
   const message = command.kind === "pause" ? "Paused the focus timer." : command.kind === "resume" ? "Resumed the focus timer." : "Stopped the focus timer.";
-  return { success: command.kind === "pause" ? state.state === "paused" : command.kind === "resume" ? state.state === "running" : state.state === "idle", message, state };
+  const expectedState = command.kind === "pause" ? "paused" : command.kind === "resume" ? "running" : "idle";
+  const success = state.state === expectedState;
+  return {
+    success,
+    message: success ? message :
+      `The device did not confirm the requested change. Focus is currently ${state.state}.`,
+    state,
+  };
 }
 
 export function parseFocusCommand(command: string): FocusCommand | null {
   const value = command.trim().toLowerCase().replace(/[.!?]+$/, "")
+    .replace(/(\d+)[ -]mins?\b/g, "$1 minutes")
     .replace(/^(?:i want you to|can you|could you|would you)\s+/, "")
+    .replace(/^please\s+/, "")
+    .replace(/,?\s+please$/, "")
+    .replace(/^paise (?=(?:(?:my|the) )?focus\b)/, "pause ")
     .replace(/^(start|begin)\s+(?:the|my)\s+/, "$1 ")
     .replace(/\s+(?:inside|in)\s+(?:the\s+)?(?:(?:gitgud|get good|git gud)\s+)?app$/, "");
   if (/^(?:how much time (?:is )?(?:left|remaining)|how long (?:is )?(?:left|remaining)|time (?:left|remaining))(?: on| in| for)? (?:my )?(?:focus|focus timer|focus session)$/.test(value)) {
@@ -132,4 +143,44 @@ export function parseFocusCommand(command: string): FocusCommand | null {
   if (/^(?:resume|continue) (?:(?:my|the) )?(?:focus|focus session|focus timer|timer)$/.test(value)) return { kind: "resume" };
   if (/^(?:stop|reset|cancel) (?:(?:my|the) )?(?:focus|focus session|focus timer|timer)$/.test(value)) return { kind: "stop" };
   return null;
+}
+
+export const FOCUS_ASYNC_COMMAND_EVENT = "gitgud:focus-authority-command";
+export type FocusAsyncCommandRequest = { command: FocusCommand; linkedTask?: {id: string; title: string}; clearTask: boolean; expectedAccount?: string; pending?: Promise<FocusCommandResult> };
+/** Android uses an asynchronous storage authority; desktop retains its legacy adapter. */
+export async function dispatchFocusCommandAsync(command: FocusCommand, linkedTask?: {id: string; title: string}, clearTask = false, expectedAccount?: string): Promise<FocusCommandResult> {
+  if (typeof window === "undefined") return {success:false,message:"Focus controls are unavailable here."};
+  const detail: FocusAsyncCommandRequest = {command,linkedTask,clearTask,expectedAccount};
+  window.dispatchEvent(new CustomEvent(FOCUS_ASYNC_COMMAND_EVENT,{detail}));
+  if (detail.pending) {
+    try { return await detail.pending; } catch { return {success:false,message:"Focus storage could not be verified; no change was confirmed."}; }
+  }
+  // Never fall back to an old, device-wide timer in the Android runtime.
+  try { if (window.localStorage?.getItem("gitgud.mobile.account")) return {success:false,message:"Focus authority is unavailable on this device."}; } catch { return {success:false,message:"Focus authority is unavailable."}; }
+  return dispatchFocusCommand(command,linkedTask,clearTask);
+}
+
+/** Convert committed state into the same user-facing command contract. */
+export function focusCommandResult(command: FocusCommand, result: import("./focusRuntime").FocusTransitionResult): FocusCommandResult {
+  if (!result.ok) {
+    const message = result.reason === "storage-unverified" ? "Focus storage could not be verified; no change was confirmed." :
+      result.reason === "running" ? "A focus timer is already running. Stop it before starting a new one." :
+      result.reason === "paused" ? "A focus timer is paused. Resume or stop it before starting a new one." :
+      result.reason === "invalid-duration" ? "Choose a focus duration from 1 to 180 minutes." :
+      "The current Focus state does not allow that action.";
+    return {success:false,message};
+  }
+  const state = result.state;
+  if (command.kind === "start") return {success:state.state === "running",state,message:state.state === "running" ? `Started a ${command.minutes}-minute focus session${state.taskTitle ? ` on ${state.taskTitle}` : ""}.` : "Focus did not enter the running state."};
+  if (command.kind === "status") {
+    const minutes = Math.floor(state.remainingSeconds / 60), seconds = state.remainingSeconds % 60;
+    const remaining = minutes ? `${minutes} minute${minutes === 1 ? "" : "s"}${seconds ? ` and ${seconds} second${seconds === 1 ? "" : "s"}` : ""}` : `${seconds} seconds`;
+    return {success:true,state,message:state.state === "idle" ? "There isn’t an active focus session right now." : state.state === "complete" ? "Your focus session is complete." : `Your focus session is ${state.state}. ${remaining} remaining.`};
+  }
+  if (command.kind === "adjust") {
+    const appliedSeconds = result.appliedSeconds ?? 0, actualMinutes = Math.abs(appliedSeconds)/60;
+    return {success:appliedSeconds !== 0,state,appliedSeconds,previousDurationSeconds:result.previousDurationSeconds,message:`${appliedSeconds > 0 ? "Extended" : "Shortened"} the focus timer by ${actualMinutes} minute${actualMinutes === 1 ? "" : "s"}${Math.abs(appliedSeconds)<Math.abs(command.seconds) ? "; limited by the supported duration" : ""}.`};
+  }
+  const expected = command.kind === "pause" ? "paused" : command.kind === "resume" ? "running" : "idle";
+  return {success:state.state === expected,state,message:state.state === expected ? (command.kind === "pause" ? "Paused the focus timer." : command.kind === "resume" ? "Resumed the focus timer." : "Stopped the focus timer.") : `The device did not confirm the requested change. Focus is currently ${state.state}.`};
 }

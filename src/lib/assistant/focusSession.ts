@@ -57,3 +57,18 @@ export function focusStartBlock(session: FocusSessionSnapshot, requestedDuration
   if (session.paused && session.remainingSeconds > 0) return "paused";
   return null;
 }
+
+/** Persist the exact reviewed unlinked timer before returning start evidence.
+ * The caller still owns its account/session checks and mounted UI updates. */
+export function persistReviewedFocusStart(storage:Pick<Storage,"getItem"|"setItem">, key:string, current:FocusSessionSnapshot, minutes:number, now=Date.now()):FocusSessionSnapshot|null {
+  const duration=minutes*60;
+  if(focusStartBlock(current,duration,now) || !Number.isSafeInteger(now) || now<=0) return null;
+  try {
+    const raw=storage.getItem(key), previous=raw ? normalizeFocusSession(JSON.parse(raw),now) : null;
+    if(raw && !previous || previous && focusStartBlock(previous,duration,now)) return null;
+    const next={durationSeconds:duration,remainingSeconds:duration,endsAt:now+duration*1000,paused:false,taskId:null,taskTitle:null};
+    const encoded=JSON.stringify(next);
+    storage.setItem(key,encoded);
+    return storage.getItem(key)===encoded ? next : null;
+  } catch {return null;}
+}

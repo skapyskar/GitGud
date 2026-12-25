@@ -246,3 +246,8 @@ export type AssistantQualityReport = Prisma.AssistantQualityReportModel
  * 
  */
 export type AuthAttemptLimit = Prisma.AuthAttemptLimitModel
+/**
+ * Model ActiveDeviceLease
+ * 
+ */
+export type ActiveDeviceLease = Prisma.ActiveDeviceLeaseModel

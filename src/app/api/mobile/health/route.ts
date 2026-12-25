@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { activeDeviceEnforced } from "@/lib/activeDeviceRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,7 @@ export async function GET() {
       SELECT
         to_regclass('"VerificationToken"') IS NOT NULL AND
         to_regclass('"AuthAttemptLimit"') IS NOT NULL AND
+        (${process.env.GITGUD_ENFORCE_ACTIVE_DEVICE !== "1"}::boolean OR to_regclass('"ActiveDeviceLease"') IS NOT NULL) AND
         to_regclass('"AssistantQualityReport"') IS NOT NULL AND
         EXISTS (SELECT 1 FROM pg_attribute
           WHERE attrelid = to_regclass('"AssistantSettings"') AND attname = 'memoryAutoVersion' AND NOT attisdropped) AND
@@ -34,7 +36,7 @@ export async function GET() {
   } catch {
     status = "unavailable";
   }
-  return NextResponse.json({ status }, {
+  return NextResponse.json({ status, assistantBackgroundTextProtocol: "background-text-v1", assistantChatRetention: "all-v1", assistantBackgroundCompletionProtocol: "completion-plan-v1", assistantBackgroundActionProtocol: "action-plan-v1", ...(activeDeviceEnforced() ? { activeDeviceEnforced: true } : {}) }, {
     status: status === "ready" ? 200 : 503,
     headers: { "Cache-Control": "no-store" },
   });

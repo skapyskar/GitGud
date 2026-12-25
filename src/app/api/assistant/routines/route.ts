@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { Prisma } from "../../../../../prisma/generated/client";
 import { requireUser } from "@/lib/api";
@@ -69,7 +70,7 @@ export async function GET(req: Request) {
         runs: { where: { userId }, orderBy: { createdAt: "desc" }, take: 5,
           select: { id: true, routineVersion: true, requestId: true, status: true, resultsJson: true, createdAt: true, completedAt: true } } },
     });
-    return json({ availableCapabilities: routineCapabilities(ASSISTANT_CAPABILITIES).map(({ id, version, risk, policy, reversible,
+    return json({ reviewedServerRoutineVersion: 1, availableCapabilities: routineCapabilities(ASSISTANT_CAPABILITIES).map(({ id, version, risk, policy, reversible,
       requiredPermissions, tool }) => ({ id, version, risk, policy, reversible, requiredPermissions,
       name: tool.name, description: tool.description, inputSchema: tool.parameters })),
     routines: routines.map(routine => ({ ...routine,
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
     return json({ error: "That name conflicts with a built-in Skar command. Choose a more specific routine name." }, 409);
   }
   try {
-    const routine = await prisma.$transaction(async tx => {
+    const routine = await withActiveDeviceWrite(userId, async tx => {
       const created = await tx.assistantRoutine.create({ data: {
         userId, name: validated.definition.name, normalizedName: validated.definition.normalizedName,
         version: 1, enabled: true, stepsJson: validated.definition.steps as unknown as Prisma.InputJsonValue,
@@ -114,6 +115,8 @@ export async function POST(req: Request) {
     return json({ routine: { ...routine, steps: validated.definition.steps,
       preview: routinePreview(validated.definition.steps, routineCapabilities(ASSISTANT_CAPABILITIES)) } }, 201);
   } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       return json({ error: "A routine with that name already exists. Rename it or duplicate it with a distinct name." }, 409);
     }
@@ -151,7 +154,7 @@ export async function PATCH(req: Request) {
       nextVersion++;
     }
     if (parsed.body.enabled !== undefined && typeof parsed.body.enabled !== "boolean") return json({ error: "Routine enabled state must be true or false." }, 400);
-    const routine = await prisma.$transaction(async tx => {
+    const routine = await withActiveDeviceWrite(userId, async tx => {
       const changed = await tx.assistantRoutine.updateMany({ where: { id, userId, version: current.version, deletedAt: null }, data: {
         name, normalizedName, stepsJson: steps as Prisma.InputJsonValue, version: nextVersion,
         ...(typeof parsed.body.enabled === "boolean" ? { enabled: parsed.body.enabled } : {}),
@@ -165,6 +168,8 @@ export async function PATCH(req: Request) {
     return json({ routine: { ...routine, steps: Array.isArray(steps) ? steps : [],
       preview: routinePreview(Array.isArray(steps) ? steps as never[] : [], routineCapabilities(ASSISTANT_CAPABILITIES)) } });
   } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     if (error instanceof Error && error.message === "ROUTINE_VERSION_CONFLICT") return json({ error: "This routine changed elsewhere. Refresh it before editing." }, 409);
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") return json({ error: "A routine with that name already exists." }, 409);
     return json({ error: "Could not update this routine." }, 503);
@@ -180,11 +185,13 @@ export async function DELETE(req: Request) {
   if (parsed.body.confirmed !== true) return json({ error: "Confirm removal of this routine. Its saved run history will remain." }, 409);
   if (typeof parsed.body.id !== "string" || !Number.isSafeInteger(parsed.body.expectedVersion)) return json({ error: "Choose the routine and its current version." }, 400);
   try {
-    const deleted = await prisma.assistantRoutine.updateMany({ where: {
-      id: parsed.body.id, userId, version: Number(parsed.body.expectedVersion), deletedAt: null,
-    }, data: { deletedAt: new Date(), enabled: false } });
+    const deleted = await withActiveDeviceWrite(userId, tx => tx.assistantRoutine.updateMany({ where: {
+      id: parsed.body.id as string, userId, version: Number(parsed.body.expectedVersion), deletedAt: null,
+    }, data: { deletedAt: new Date(), enabled: false } }));
     return deleted.count ? json({ deleted: true }) : json({ error: "That routine changed or no longer exists." }, 409);
-  } catch {
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     return json({ error: "Could not remove this routine." }, 503);
   }
 }

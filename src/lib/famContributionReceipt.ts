@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "../../prisma/generated/client";
-import { prisma } from "@/lib/db";
+import { withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { assistantOperationFingerprint } from "@/lib/assistant/operationReceipt";
 
 type ContributionResult = { status: number; body: Record<string, unknown> };
@@ -19,7 +19,7 @@ export async function withFamContributionReceipt(args: {
   amount: number;
 }, operation: (tx: Prisma.TransactionClient) => Promise<ContributionResult>) {
   const fingerprint = assistantOperationFingerprint(args.toolName, { targetId: args.targetId, amount: args.amount });
-  const result = await prisma.$transaction(async (tx): Promise<ContributionResult> => {
+  const result = await withActiveDeviceWrite(args.userId, async (tx): Promise<ContributionResult> => {
     if (args.operationId) {
       const existing = await tx.assistantActionLog.findUnique({
         where: { userId_operationId: { userId: args.userId, operationId: args.operationId } },

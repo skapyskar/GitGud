@@ -55,6 +55,19 @@ public final class WakeRecoveryPolicyTest {
         assertFalse(WakeRecoveryPolicy.requiresMicrophoneHandoff("unavailable"));
     }
 
+    @Test public void retainedServiceRearmerRequiresConfirmedReleaseAndCurrentSession() {
+        assertTrue(WakeRecoveryPolicy.shouldResumeRetainedService("handoff", true, true, false, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("handoff", true, true, false, false, false));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("handoff", true, true, false, true, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("handoff", true, true, true, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("handoff", false, true, false, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("handoff", true, false, false, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("preparing", true, true, false, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("listening", true, true, false, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("unavailable", true, true, false, false, true));
+        assertFalse(WakeRecoveryPolicy.shouldResumeRetainedService("off", true, true, false, false, true));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void rejectsInvalidRetryNumber() {
         WakeRecoveryPolicy.delayMillis(0);

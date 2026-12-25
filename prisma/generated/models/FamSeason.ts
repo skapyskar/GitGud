@@ -956,7 +956,7 @@ export type FamSeasonFindManyArgs<ExtArgs extends runtime.Types.Extensions.Inter
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of FamSeasons.
    */
   distinct?: Prisma.FamSeasonScalarFieldEnum | Prisma.FamSeasonScalarFieldEnum[]

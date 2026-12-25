@@ -944,7 +944,7 @@ export type AuthAttemptLimitFindManyArgs<ExtArgs extends runtime.Types.Extension
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AuthAttemptLimits.
    */
   distinct?: Prisma.AuthAttemptLimitScalarFieldEnum | Prisma.AuthAttemptLimitScalarFieldEnum[]

@@ -1289,7 +1289,7 @@ export type FamActivityFindManyArgs<ExtArgs extends runtime.Types.Extensions.Int
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of FamActivities.
    */
   distinct?: Prisma.FamActivityScalarFieldEnum | Prisma.FamActivityScalarFieldEnum[]

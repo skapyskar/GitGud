@@ -1,11 +1,13 @@
+import type { ReviewedBatch } from "./compoundEdit";
 type Day = "today" | "tomorrow";
 type List = Day | "overdue" | "backlog" | "habits" | "all";
 type SearchList = "all" | "backlog" | "habits";
 
 export type LocalCommand =
+  | ReviewedBatch
   | { kind: "compound"; actions: Array<Extract<LocalCommand, { kind: "create" | "rename" | "prioritize" }>> }
   | { kind: "clarifyInventory"; prompt: string }
-  | { kind: "help" | "progress" | "next" | "greet" | "thanks" | "syncStatus" | "retrySync" }
+  | { kind: "help" | "progress" | "next" | "greet" | "thanks" | "syncStatus" | "workflowStatus" | "retrySync" }
   | { kind: "list"; list: List }
   | { kind: "list"; list: "weekday"; weekday: number; nextWeek: boolean }
   | { kind: "search"; query: string; list: SearchList | "today" | "tomorrow" | "overdue";
@@ -154,7 +156,7 @@ export const COMMAND_HELP = [
   "Ask “show details for Software Engineering” to inspect a task, including its notes, venue, schedule and progress.",
   "Find tasks about networks, or search the backlog for project notes (works offline on this device).",
   "Filter or sort cached tasks: “show completed tasks,” “show S-tier tasks,” or “sort my tasks by deadline.”",
-  "Ask “what hasn't synced?” to review locally queued task changes.",
+  "Ask “what hasn't synced?” to review locally queued task changes, or “workflow status” for the latest reviewed multi-task edits.",
   "If the connection is back, ask “try syncing my changes again.” Conflicts still need review in the sync panel.",
   "Add a task called Finish assignment for tomorrow, create a daily habit called Read, or create a habit called Gym every Monday, Wednesday, Friday.",
   "Change habit Gym to Mondays and Wednesdays, weekdays, or weekends to update its repeat days.",
@@ -235,7 +237,7 @@ function parseWeekdaySelection(input: string): string | null {
 
 export function normalizeUtterance(input: string) {
   return input.trim().replace(/^(?:(?:hey git\s*(?:gud|good)|(?:hey\s+)?(?:skar|nova))[,!]?\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i, "")
-    .replace(/^(?:(?:actually|correction|what i meant was|i meant)\s*[:,]?\s*)/i, "")
+    .replace(/^(?:(?:actually|correction|what i meant was|i wanted to say|i meant)\s*[:,]?\s*)/i, "")
     .replace(/[.!?]+$/, "").replace(/,?\s+please$/i, "").trim();
 }
 
@@ -369,7 +371,7 @@ function oneEditAway(left: string, right: string): boolean {
 
 const LOCAL_ACTION_VERBS = ["add", "create", "make", "new", "put", "drop", "save", "move", "shift", "reschedule",
   "complete", "finish", "mark", "check", "tick", "delete", "remove", "rename", "change", "set", "skip", "restore"];
-const LOCAL_READ_COMMANDS = new Set(["list", "search", "next", "progress", "details", "syncStatus"]);
+const LOCAL_READ_COMMANDS = new Set(["list", "search", "next", "progress", "details", "syncStatus", "workflowStatus"]);
 const PREVIOUS_PROMPT_CORRECTION = /^(?:i meant|actually|correction|what i meant was)\s+(.+?)\s+(?:in|on|from)\s+(?:my|the)\s+(?:last|previous|earlier)\s+(?:prompt|message|request)[.!?]*$/i;
 
 function recoverLocalActionVerb(command: string): { parsed: LocalCommand; normalized: string } | null {
@@ -390,6 +392,9 @@ export function recoverLocalActionVerbCorrection(input: string) {
   return recoverLocalActionVerb(normalizeUtterance(input));
 }
 
+export function reservedOfflineTaskCommand(input: string): boolean {
+  return /^(?:prepare|create|cancel)\s+offline\s+task/i.test(input.trim());
+}
 export function parseLocalCommand(input: string): LocalCommand | null {
   const previousPromptCorrection = PREVIOUS_PROMPT_CORRECTION.exec(input.trim());
   if (previousPromptCorrection) {
@@ -400,6 +405,8 @@ export function parseLocalCommand(input: string): LocalCommand | null {
 }
 
 function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean): LocalCommand | null {
+  if (reservedOfflineTaskCommand(command)) return null;
+  if (/^(?:(?:show|check)(?: me)? |what(?:['’]s| is) )?(?:(?:my|the) )?(?:latest |last )?workflow status$/i.test(command)) return {kind:"workflowStatus"};
   const coordinated = parseCoordinatedTaskCreation(command);
   if (coordinated) return { kind: "compound", actions: coordinated };
   if (/^(?:add|create|make|new)\s+(?:two|three|four|\d+)\s+(?:new\s+)?(?:tasks?|quests?)\b/i.test(command)) return null;
@@ -437,18 +444,20 @@ function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean
   if (/^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: git\s*gud)?$/i.test(command)) return { kind: "greet" };
   if (/^(?:thanks|thank you|cheers|great thanks|nice)$/i.test(command)) return { kind: "thanks" };
   if (/^(?:help|commands|what can you do)$/i.test(command)) return { kind: "help" };
-  if (/^(?:what should i (?:do|work on|tackle) (?:next|first)|what['’]s next|where should i start|suggest (?:my next|a) task|give me something to work on)$/i.test(command)) return { kind: "next" };
+  if (/^(?:what should i (?:do|work on|tackle) (?:next|first)|what['’]s next|what(?:['’]s| is) my next task|where should i start|suggest (?:my next|a) task|give me something to work on)$/i.test(command)) return { kind: "next" };
   if (/^(?:show (?:me )?(?:my |the )?(?:progress|xp|level|streak)|how close am i to (?:my |the )?next level|how (?:am i doing|much xp do i have)|what['’]s my (?:level|streak))$/i.test(command)) {
     return { kind: "progress" };
   }
-  const agenda = command.match(/^(?:what(?:['’]s| is) (?:on (?:my|the) (?:list|agenda)|due|coming up)|what (?:are my tasks|do i (?:need|have) to do)|do i have anything (?:due|planned)) (today|tomorrow)$/i);
+  const agenda = command.match(/^(?:what(?:['’]s| is) (?:on (?:my|the) (?:list|agenda)|due|coming up)|what (?:are my tasks|do i (?:need|have) to do)|do i have anything (?:due|planned)) (?:for )?(today|tomorrow)$/i);
   if (agenda) return { kind: "list", list: agenda[1].toLowerCase() as Day };
+  if (/^(?:what|which) are my (?:open )?(?:tasks|quests|to-dos)$/i.test(command)) return { kind: "list", list: "all" };
   const weekdayNames: Record<string, number> = {
     sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6,
     sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6,
   };
   const weekdayToken = "(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)";
-  const weekdayAgenda = command.match(new RegExp(`^(?:what(?:['’]s| is) (?:on (?:my |the )?(?:schedule|timetable|agenda)|planned|scheduled)|what (?:(?:classes|tasks) )?do i have|what (?:classes|tasks)|show(?: me)?|list)(?: (?:my|the))?(?: (?:classes|tasks|schedule|timetable|agenda))?(?: for| on)? (next )?${weekdayToken}(?:['’]s)?(?: tasks| classes)?\\??$`, "i")) ??
+  const inventory = command.replace(/^(?:what|which) are (?:my|the) /i, "list my ").replace(/\?$/, "");
+  const weekdayAgenda = inventory.match(new RegExp(`^(?:what(?:['’]s| is) (?:on (?:my |the )?(?:schedule|timetable|agenda)|planned|scheduled)|what (?:(?:classes|tasks) )?do i have|what (?:classes|tasks)|show(?: me)?|list)(?: (?:my|the))?(?: (?:classes|tasks|schedule|timetable|agenda))?(?: for| on)? (next )?${weekdayToken}(?:['’]s)?(?: tasks| classes)?\\??$`, "i")) ??
     command.match(new RegExp(`^(?:what|how) about (?:on )?(next )?${weekdayToken}\\??$`, "i")) ??
     command.match(new RegExp(`^(?:and )?(?:for|on) (next )?${weekdayToken}\\??$`, "i"));
   if (weekdayAgenda) {
@@ -468,7 +477,7 @@ function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean
   }
   const inferredAgenda = inferAgendaRead(command);
   if (inferredAgenda) return inferredAgenda;
-  if (/^(?:(?:show|list|view) (?:me )?(?:my )?habits|what habits do i have|show (?:me )?my recurring habits)$/i.test(command)) {
+  if (/^(?:(?:show|list|view) (?:me )?(?:my )?habits|what habits do i have|show (?:me )?my recurring habits)$/i.test(inventory)) {
     return { kind: "list", list: "habits" };
   }
   if (/^(?:(?:what|which)(?: tasks| changes)? (?:hasn't|has not|haven't|have not) synced|what(?:'s| is) waiting to sync|show (?:my )?(?:pending sync|unsynced changes|unsynced tasks)|is everything synced)$/i.test(command)) {
@@ -580,7 +589,9 @@ function parseNormalizedLocalCommand(command: string, allowTypoRecovery: boolean
     const title = unquote(backlog[1]);
     return title && title.length <= 200 ? { kind: "create", title, list: "backlog" } : null;
   }
-  const create = command.match(/^(?:add|create|new)\s+(?:(?:a\s+)?(?:task|quest)(?:\s+(?:called|named))?\s+)?(.+?)(?:\s+(?:for\s+(today|tomorrow)|to\s+(?:my\s+|the\s+)?(backlog)))?$/i);
+
+  if (/^(?:add|create|new)\s+(?:a\s+)?(?:new\s+)?(?:task|quest)(?:\s+(?:called|named))?$/i.test(command)) return null;
+  const create = command.match(/^(?:add|create|new)\s+(?:(?:a\s+)?(?:new\s+)?(?:task|quest)(?:\s+(?:called|named))?\s+)?(.+?)(?:\s+(?:for\s+(today|tomorrow)|to\s+(?:my\s+|the\s+)?(backlog)))?$/i);
   if (create) {
     const title = unquote(create[1]);
     if (/^(?:a\s+)?(?:team|group|fam)(?:\s+(?:called|named)\b)/i.test(title)) return null;

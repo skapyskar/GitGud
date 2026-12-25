@@ -12,7 +12,7 @@ type Memory = { id: string; content: string; scope: string; sourceType?: string 
 type ProbeCheck = { supported: boolean | null; code?: string };
 type ProbeResult = { model: string; checks: { plainChat: ProbeCheck; strictToolCall: ProbeCheck; toolResultRoundTrip: ProbeCheck; streaming: ProbeCheck } };
 
-export default function OpenRouterSettings({ userId, onChange }: { userId: string; onChange: (connected: boolean) => void }) {
+export default function OpenRouterSettings({ userId, onChange, active = true }: { userId: string; onChange: (connected: boolean) => void; active?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [model, setModel] = useState(DEFAULT_OPENROUTER_MODEL);
   const [busy, setBusy] = useState(false);
@@ -30,6 +30,8 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
   const keyInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const inFlight = useRef(false);
+  const connectionRead = useRef<Promise<void> | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const modelHelp = useId();
 
   const loadMemories = useCallback(async () => {
@@ -45,15 +47,21 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
     }
   }, [userId]);
 
-  const loadConnection = useCallback(async () => {
-    const response = await fetch("/api/assistant/connection", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Could not load assistant settings.");
-    const selected = isOpenRouterModel(data.model) ? data.model : null;
-    const enabled = data.enabled === true;
-    setModel(selected ?? DEFAULT_OPENROUTER_MODEL);
-    setStatus({ connected: data.connected === true, model: selected, enabled });
-    onChange(enabled);
+  const loadConnection = useCallback(() => {
+    if (connectionRead.current) return connectionRead.current;
+    const pending = (async () => {
+      const response = await fetch("/api/assistant/connection", { headers: { "X-GitGud-Account": userId }, cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || typeof data?.enabled !== "boolean" || typeof data?.connected !== "boolean") throw new Error("Could not load assistant settings.");
+      const selected = isOpenRouterModel(data.model) ? data.model : null;
+      const enabled = data.enabled === true;
+      setModel(selected ?? DEFAULT_OPENROUTER_MODEL);
+      setStatus({ connected: data.connected === true, model: selected, enabled });
+      onChange(enabled);
+      setFeedback("");
+    })().finally(() => { if (connectionRead.current === pending) connectionRead.current = null; });
+    connectionRead.current = pending;
+    return pending;
   }, [onChange, userId]);
 
   async function updateMemorySetting(mode: MemoryMode) {
@@ -100,6 +108,8 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
     setBusy(true);
     setFeedback("");
     try {
+      if (method === "GET") { await loadConnection(); return; }
+      if (connectionRead.current) await connectionRead.current.catch(() => {});
       const response = await fetch("/api/assistant/connection", {
         method,
         headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
@@ -112,9 +122,7 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
       const enabled = data.enabled === true;
       setStatus({ connected: data.connected === true, model: selected, enabled });
       onChange(enabled);
-      if (method !== "GET") {
-        setFeedback(method === "PUT" ? "OpenRouter settings saved." : "OpenRouter key removed.");
-      }
+      setFeedback(method === "PUT" ? "OpenRouter settings saved." : "OpenRouter key removed.");
     } catch (error) {
       setFeedback(!navigator.onLine ? "Connect to the internet to manage your OpenRouter key." :
         error instanceof Error && !(error instanceof SyntaxError) ? error.message : "Could not reach GitGud’s OpenRouter settings.");
@@ -148,13 +156,17 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
       if (assistantKinds.some(kind => kind === "*" || kind === "AssistantConnection" || kind === "AssistantSettings")) refreshes.push(loadConnection());
       if (dialog.current?.open && assistantKinds.some(kind => kind === "*" || kind === "AssistantMemory" || kind === "AssistantSettings")) refreshes.push(loadMemories());
       void Promise.all(refreshes).catch(() => {
-        if (active) setFeedback("Could not refresh saved assistant settings. Online AI stays off until they can be checked.");
+        if (active) { setStatus(null); onChange(false); setFeedback("Could not refresh saved assistant settings. Online AI stays off until they can be checked."); }
       });
     };
     refresh();
     window.addEventListener("gitgud:shared-state-invalidated", refresh);
     return () => { active = false; window.removeEventListener("gitgud:shared-state-invalidated", refresh); };
-  }, [loadConnection, loadMemories]);
+  }, [loadConnection, loadMemories, onChange]);
+
+  useEffect(() => {
+    if (active && !status && navigator.onLine) void loadConnection().catch(() => {});
+  }, [active, status, loadConnection]);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -167,12 +179,13 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
   return <>
     <button type="button" className="px-3 py-2 text-left text-xs" onClick={() => {
       dialog.current?.showModal();
+      setDialogOpen(true);
       void request("GET");
       void loadMemories();
     }}>OpenRouter settings{status?.connected ? " · Connected" : ""}</button>
     <dialog ref={dialog} aria-label="OpenRouter settings"
       className="m-auto max-h-[90dvh] w-[min(26rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-line bg-[var(--base)] p-4 text-ink backdrop:bg-black/60"
-      onClose={() => { if (keyInput.current) keyInput.current.value = ""; }}>
+      onClose={() => { setDialogOpen(false); if (keyInput.current) keyInput.current.value = ""; }}>
     <div className="flex items-center justify-between gap-2">
       <h2 className="font-semibold">OpenRouter settings</h2>
       <button type="button" className="chip r-md min-h-10 px-3" onClick={() => dialog.current?.close()}>Done</button>
@@ -247,9 +260,11 @@ export default function OpenRouterSettings({ userId, onChange }: { userId: strin
       </ul>
       {memoryFeedback && <p role="status" className="mt-2 text-xs text-rosy">{memoryFeedback}</p>}
     </section>
-    <AssistantAvailabilitySettings userId={userId} />
-    <AssistantRuleSettings userId={userId} />
-    <AssistantRoutineSettings userId={userId} />
+    {dialogOpen && <>
+      <AssistantAvailabilitySettings userId={userId} />
+      <AssistantRuleSettings userId={userId} />
+      <AssistantRoutineSettings userId={userId} />
+    </>}
     </dialog>
   </>;
 }

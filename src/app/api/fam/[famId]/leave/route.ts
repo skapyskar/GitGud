@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { withFamMembershipTransaction } from "@/lib/famMembershipTransaction";
 import { requireUser } from "@/lib/api";
 import { getMembership, logActivity } from "@/lib/fam";
@@ -9,7 +10,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ fam
     if (error) return error;
     const { famId } = await params;
 
-    return await withFamMembershipTransaction(famId, async tx => {
+    return await withFamMembershipTransaction(user.id, famId, async tx => {
       const membership = await getMembership(user.id, famId, tx);
       if (!membership) {
         return NextResponse.json({ error: "You're not a member of this Fam" }, { status: 404 });
@@ -30,6 +31,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ fam
       return NextResponse.json({ success: true });
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Leave fam error:", err);
     return NextResponse.json({ error: "Failed to leave Fam" }, { status: 500 });
   }

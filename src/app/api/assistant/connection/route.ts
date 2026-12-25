@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { withActiveDeviceWrite, activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { sealOpenRouterKey } from "@/lib/assistant/openRouterConnection";
 import { isOpenRouterModel } from "@/lib/assistant/openRouterModels";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -27,8 +28,8 @@ export async function GET(req: Request) {
       prisma.assistantSettings.findUnique({ where: { userId }, select: { onlineEnabled: true } }),
     ]);
     return json({ connected: !!connection, model: connection?.model ?? null, enabled: settings?.onlineEnabled ?? false });
-  } catch {
-    return unavailable();
+  } catch (error) {
+    return activeDeviceLostResponse(error) ?? unavailable();
   }
 }
 
@@ -46,7 +47,7 @@ export async function PUT(req: Request) {
   }
   try {
     if (body.apiKey === undefined) {
-      const updated = await prisma.assistantConnection.updateMany({ where: { userId }, data: { model } });
+      const updated = await withActiveDeviceWrite(userId, async tx => tx.assistantConnection.updateMany({ where: { userId }, data: { model } }));
       if (!updated.count) return json({ error: "Enter your OpenRouter API key first." }, 400);
     } else {
       const encryptedKey = sealOpenRouterKey(userId, body.apiKey);
@@ -58,16 +59,16 @@ export async function PUT(req: Request) {
       });
       if (upstream.status === 401 || upstream.status === 403) return json({ error: "OpenRouter rejected that key." }, 400);
       if (!upstream.ok) return json({ error: "Could not verify the key with OpenRouter. Try again shortly." }, 502);
-      await prisma.assistantConnection.upsert({
+      await withActiveDeviceWrite(userId, async tx => tx.assistantConnection.upsert({
         where: { userId },
         create: { userId, encryptedKey, model },
         update: { encryptedKey, model },
-      });
+      }));
     }
     const settings = await prisma.assistantSettings.findUnique({ where: { userId }, select: { onlineEnabled: true } });
     return json({ connected: true, model, enabled: settings?.onlineEnabled ?? false });
-  } catch {
-    return unavailable();
+  } catch (error) {
+    return activeDeviceLostResponse(error) ?? unavailable();
   }
 }
 
@@ -80,19 +81,22 @@ export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
   if (typeof body?.enabled !== "boolean") return json({ error: "Choose whether online AI is enabled." }, 400);
   try {
-    if (body.enabled) {
-      const connection = await prisma.assistantConnection.findUnique({ where: { userId }, select: { userId: true } });
-      if (!connection) return json({ error: "Connect an OpenRouter API key before enabling online AI." }, 409);
-    }
-    const settings = await prisma.assistantSettings.upsert({
-      where: { userId },
-      create: { userId, onlineEnabled: body.enabled },
-      update: { onlineEnabled: body.enabled },
-      select: { onlineEnabled: true },
+    const settings = await withActiveDeviceWrite(userId, async tx => {
+      if (body.enabled) {
+        const connection = await tx.assistantConnection.findUnique({ where: { userId }, select: { userId: true } });
+        if (!connection) return null;
+      }
+      return tx.assistantSettings.upsert({
+        where: { userId },
+        create: { userId, onlineEnabled: body.enabled },
+        update: { onlineEnabled: body.enabled },
+        select: { onlineEnabled: true },
+      });
     });
+    if (!settings) return json({ error: "Connect an OpenRouter API key before enabling online AI." }, 409);
     return json({ enabled: settings.onlineEnabled });
-  } catch {
-    return unavailable();
+  } catch (error) {
+    return activeDeviceLostResponse(error) ?? unavailable();
   }
 }
 
@@ -100,12 +104,12 @@ export async function DELETE(req: Request) {
   const userId = await authorize(req);
   if (typeof userId !== "string") return userId;
   try {
-    await prisma.$transaction([
-      prisma.assistantConnection.deleteMany({ where: { userId } }),
-      prisma.assistantSettings.updateMany({ where: { userId }, data: { onlineEnabled: false } }),
-    ]);
+    await withActiveDeviceWrite(userId, async tx => {
+      await tx.assistantConnection.deleteMany({ where: { userId } });
+      await tx.assistantSettings.updateMany({ where: { userId }, data: { onlineEnabled: false } });
+    });
     return json({ connected: false, model: null, enabled: false });
-  } catch {
-    return unavailable();
+  } catch (error) {
+    return activeDeviceLostResponse(error) ?? unavailable();
   }
 }

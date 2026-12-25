@@ -1,6 +1,6 @@
 {
   "name": "gitgud",
-  "version": "0.1.0",
+  "version": "4.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -28,6 +28,7 @@
     "@types/pg": "^8.16.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.2.3",
+    "google-auth-library": "11.4.1",
     "lucide-react": "^0.562.0",
     "next": "16.5.3",
     "next-auth": "4.24.15",

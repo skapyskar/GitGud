@@ -1,3 +1,4 @@
+import { ASSISTANT_ADMISSION_MS } from "./requestDeadline";
 import { conversationContextDomains } from "./contextPolicy";
 import { assistantRequestNeedsTaskState, flushTaskStateBeforeOnlinePlanning, taskSyncBlocksOnlinePlanning } from "./effectiveState";
 import type { ValidatedAssistantRequest } from "./requestValidation";
@@ -87,7 +88,7 @@ export async function sendOnlineAssistantRequest<T extends SyncSnapshot>(input: 
   }
   const scene = buildOnlineScene(input, pendingSyncCount, adapters.now?.() ?? new Date(),
     adapters.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const body = JSON.stringify({ message: input.message, requestId: input.requestId,
+  const body = JSON.stringify({ message: input.message, requestId: input.requestId, startBefore: Date.now() + ASSISTANT_ADMISSION_MS,
     ...(input.attachment && { attachment: { name: input.attachment.name, text: input.attachment.text } }), scene, history: input.history });
   signal.throwIfAborted();
   if (accountChanged()) return accountBlocked();

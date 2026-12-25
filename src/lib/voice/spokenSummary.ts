@@ -21,7 +21,7 @@ export function spokenOutcomeSummary(outcome: SpokenOutcome): string {
   return cleanSpokenText(outcome.reply);
 }
 
-export function cleanSpokenText(value: string): string {
+export function cleanSpokenText(value: string, maxChars = 600): string {
   return value
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/https?:\/\/\S+/gi, " ")
@@ -31,5 +31,5 @@ export function cleanSpokenText(value: string): string {
     .replace(/[#*_`>|\[\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 600);
+    .slice(0, maxChars);
 }

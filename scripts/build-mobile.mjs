@@ -16,4 +16,5 @@ await build({ entryPoints: ["mobile/main.tsx"], outfile: "mobile-dist/app.js", b
 execFileSync("node_modules/.bin/tailwindcss", ["-i", "mobile/styles.css", "-o", "mobile-dist/app.css", "--minify"], { stdio: "inherit" });
 await cp("public", "mobile-dist", { recursive: true });
 await cp("mobile/index.html", "mobile-dist/index.html");
+execFileSync("node", ["scripts/build-nova-worker.mjs", "mobile-dist"], { stdio: "inherit" });
 execFileSync("node_modules/.bin/cap", ["sync", "android"], { stdio: "inherit" });

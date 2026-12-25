@@ -53,12 +53,12 @@ test("assistant session sync rejects duplicate IDs, oversized turns and oversize
   assert.match(normalizeAssistantSessions([{ ...session("session-0001", 1), messages: [{ role: "user", text: "My API key: sk-or-v1-abcdefghijklmnop" }] }]).error, /credential/);
 });
 
-test("session merge keeps newest edits, all starred sessions and only two recent working sessions", () => {
+test("session merge keeps newest edits and every working and starred session", () => {
   const result = mergeAssistantSessions(
     [session("starred-01", 1, true), session("work-00001", 3), session("work-00002", 5)],
     [session("starred-02", 2, true), session("work-00001", 7, false, "newer"), session("work-00003", 6), session("work-00004", 4)],
   );
-  assert.deepEqual(result.map(item => item.id), ["work-00001", "work-00003", "starred-02", "starred-01"]);
+  assert.deepEqual(result.map(item => item.id), ["work-00001", "work-00003", "work-00002", "work-00004", "starred-02", "starred-01"]);
   assert.equal(result[0].messages[0].text, "newer");
 });
 

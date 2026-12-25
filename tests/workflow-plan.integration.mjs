@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { createSkarDeviceProviderServer, SKAR_DEVICE_PLAN, SKAR_DEVICE_REQUEST } from "./fixtures/skar-device-provider.mjs";
@@ -81,6 +81,31 @@ try {
   const { resumeApprovedAssistantWorkflow } = await jiti.import("../src/lib/assistant/workflowResume.ts");
   const { workflowPlanFingerprint, validateWorkflowPlan: validateSavedPlan } = await jiti.import("../src/lib/assistant/workflowPlan.ts");
   const { POST: postDeviceReceipt } = await jiti.import("../src/app/api/assistant/workflow/device/route.ts");
+  // Stage 10C1: logical identity cannot be replayed by changing the transport operation ID.
+  const { beginAssistantWorkflowStep, finishAssistantWorkflowStep, saveAssistantWorkflowPlan, getSavedAssistantWorkflowPlan } =
+    await jiti.import("../src/lib/assistant/workflow.ts");
+  const identityRequestId = randomUUID();
+  const identityWorkflow = await beginAssistantWorkflow({ userId: user.id, requestId: identityRequestId,
+    message: "Search for the workflow fixture", history: [], scene: { screen: "assistant" } });
+  await transitionAssistantWorkflow(user.id, identityWorkflow.workflow.id, "EXECUTING", "integration_identity_started");
+  const identityPlan = { version: 1, constraints, steps: [{ id: "lookup", capabilityId: "tasks.search", input: { query: "fixture" }, dependsOn: [] }] };
+  const identityFingerprint = workflowPlanFingerprint(identityPlan);
+  await saveAssistantWorkflowPlan({ userId: user.id, workflowId: identityWorkflow.workflow.id, planVersion: 1,
+    fingerprint: identityFingerprint, plan: identityPlan, scene: { contextDomains: ["tasks"] } });
+  const identityBinding = { userId: user.id, workflowId: identityWorkflow.workflow.id, capabilityId: "tasks.search",
+    arguments: { query: "fixture" }, planVersion: 1, planFingerprint: identityFingerprint, planStepId: "lookup" };
+  await assert.rejects(beginAssistantWorkflowStep({ ...identityBinding, operationId: randomUUID(), planFingerprint: "b".repeat(64) }), /not bound/);
+  const competing = await Promise.allSettled([randomUUID(), randomUUID()].map(operationId => beginAssistantWorkflowStep({ ...identityBinding, operationId })));
+  assert.equal(competing.filter(item => item.status === "fulfilled").length, 1, "Only one logical step may start across competing operation IDs");
+  const claimedIdentityStep = competing.find(item => item.status === "fulfilled").value;
+  assert.equal(await finishAssistantWorkflowStep({ userId: user.id, workflowId: identityWorkflow.workflow.id,
+    stepId: claimedIdentityStep.id, state: "COMPLETED", planStepId: "lookup", result: { tasks: [] } }), true);
+  const restoredIdentity = await getSavedAssistantWorkflowPlan(user.id, identityWorkflow.workflow.id);
+  assert.equal(restoredIdentity.recoveryBlocker, null);
+  assert.deepEqual(restoredIdentity.completedStepIds, ["lookup"]);
+  assert.deepEqual(restoredIdentity.results.lookup, { tasks: [] });
+  await assert.rejects(beginAssistantWorkflowStep({ ...identityBinding, operationId: randomUUID() }), /already started/);
+  assert.equal(await db.assistantWorkflowStep.count({ where: { workflowId: identityWorkflow.workflow.id } }), 1);
   const validBatchTitle = `skar-provider-batch-${randomUUID().slice(0, 8)}`;
   const realFetch = globalThis.fetch;
   let fetchIndex = 0;
@@ -102,6 +127,52 @@ try {
     assert.deepEqual(response.toolResults.filter(item => item.tool !== "get_scene").map(item => item.tool), ["create_task", "search_tasks"]);
     assert.equal(await db.task.count({ where: { userId: user.id, title: validBatchTitle } }), 1,
       "Production provider dispatch persisted its direct task action through the shared plan executor.");
+  } finally { globalThis.fetch = realFetch; }
+
+  // Two entity lookups in one typed plan must keep their separate provenance,
+  // even when the second lookup was the most recent search before approval.
+  const firstTitle = `stage10c-first-${randomUUID().slice(0, 8)}`;
+  const secondTitle = `stage10c-second-${randomUUID().slice(0, 8)}`;
+  const renamedTitle = `stage10c-renamed-${randomUUID().slice(0, 8)}`;
+  const firstEntity = await createTaskForUser(user.id, { title: firstTitle, type: "BACKLOG", tier: "C" });
+  const secondEntity = await createTaskForUser(user.id, { title: secondTitle, type: "BACKLOG", tier: "C" });
+  const twoEntityMessage = `Rename the task called ${firstTitle} to ${renamedTitle} and change the priority of the task called ${secondTitle} to tier A.`;
+  const twoEntityPlan = { version: 1, objective: twoEntityMessage, userConstraints: ["Only change the two named tasks"], constraints, steps: [
+    { id: "find-first", capabilityId: "tasks.search", input: { query: firstTitle, list: "all", status: "open" }, dependsOn: [] },
+    { id: "find-second", capabilityId: "tasks.search", input: { query: secondTitle, list: "all", status: "open" }, dependsOn: [] },
+    { id: "rename-first", capabilityId: "tasks.update", input: { taskId: { $result: { stepId: "find-first", path: "tasks.0.id" } }, title: renamedTitle }, dependsOn: ["find-first", "find-second"] },
+    { id: "priority-second", capabilityId: "tasks.update", input: { taskId: { $result: { stepId: "find-second", path: "tasks.0.id" } }, tier: "A" }, dependsOn: ["find-second", "rename-first"] },
+  ] };
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: null, tool_calls: [
+    { id: "two-entity-plan", type: "function", function: { name: "execute_workflow_plan", arguments: JSON.stringify(twoEntityPlan) } },
+  ] } }] });
+  try {
+    const requestId = randomUUID();
+    const scene = { screen: "assistant", timeZone: "UTC", contextDomains: ["tasks"] };
+    const workflow = await beginAssistantWorkflow({ userId: user.id, requestId, message: twoEntityMessage, history: [], scene });
+    await transitionAssistantWorkflow(user.id, workflow.workflow.id, "EXECUTING", "integration_two_entity_started");
+    const response = await runAssistantTurn(user.id, twoEntityMessage, scene, [],
+      { apiKey: "synthetic-only", model: "synthetic-tool-model" }, undefined, requestId, [], workflow.workflow.id);
+    assert.equal(response.issue, undefined, JSON.stringify(response));
+    const firstApproval = response.toolResults.find(item => item.tool === "update_task" && item.result?.requiresConfirmation);
+    assert.ok(firstApproval, "The first lookup remains valid after the second lookup");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: firstEntity.id } })).title, firstTitle);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: secondEntity.id } })).tier, "C");
+    assert.equal(await transitionAssistantWorkflow(user.id, workflow.workflow.id, "AWAITING_APPROVAL", "integration_two_entity_review"), true);
+    await approveChanges(user.id, firstApproval.result.approvalId);
+    const continuation = await resumeApprovedAssistantWorkflow(user.id, workflow.workflow.id);
+    assert.equal(continuation.status, "AWAITING_APPROVAL", JSON.stringify(continuation));
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: firstEntity.id } })).title, renamedTitle);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: secondEntity.id } })).tier, "C");
+    const nextApproval = continuation.outcomes.find(outcome => outcome.stepId === "priority-second");
+    assert.equal(nextApproval.status, "WAITING_APPROVAL");
+    await approveChanges(user.id, nextApproval.result.approvalId);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: secondEntity.id } })).tier, "A");
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: firstEntity.id } })).tier, "C");
+    assert.equal((await db.assistantWorkflow.findUniqueOrThrow({ where: { id: workflow.workflow.id } })).status, "COMMITTED");
+    const completed = await getSavedAssistantWorkflowPlan(user.id, workflow.workflow.id);
+    assert.equal(completed.recoveryBlocker, null);
+    assert.equal(completed.completedStepIds.length, 4);
   } finally { globalThis.fetch = realFetch; }
 
   const duplicateHabitTitle = `skar-duplicate-habit-${randomUUID().slice(0, 8)}`;

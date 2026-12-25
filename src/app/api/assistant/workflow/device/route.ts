@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextRequest, NextResponse } from "next/server";
 import type { AssistantContextDomain } from "@/lib/assistant/contextPolicy";
 import { requireUser } from "@/lib/api";
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireUser().catch(() => null);
   if (!auth) return json({ error: "GitGud could not check your session." }, 503);
   if (auth.error) return auth.error;
+  try {
   if (req.headers.get("X-GitGud-Account") !== auth.user.id) return json({ error: "Session account changed. Sign in again." }, 403);
   if (!checkRateLimit(`assistant-workflow-device:${auth.user.id}`, 60, 60_000).allowed) return json({ error: "Too many device receipt requests. Try again shortly." }, 429);
   const length = Number(req.headers.get("content-length"));
@@ -127,7 +129,7 @@ export async function POST(req: NextRequest) {
   const state = receipt.success ? "COMPLETED" : "OUTCOME_UNKNOWN";
   let receiptId: string;
   try {
-    receiptId = await prisma.$transaction(async tx => {
+    receiptId = await withActiveDeviceWrite(auth.user.id, async tx => {
       const existing = await tx.assistantActionLog.findUnique({ where: { userId_operationId: {
         userId: auth.user.id, operationId: pending.action.operationId,
       } }, select: { id: true, operationFingerprint: true } });
@@ -153,7 +155,9 @@ export async function POST(req: NextRequest) {
       detailsJson: JSON.parse(JSON.stringify({ stepId: step.id, planStepId: String(planStepId), receiptId: actionLog.id, result })) } });
       return actionLog.id;
     });
-  } catch {
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     return json({ error: "Device receipt could not be committed. Check workflow status before retrying." }, 503);
   }
   if (!receipt.success) {
@@ -187,4 +191,9 @@ export async function POST(req: NextRequest) {
   const actualStatus = continuation.status ?? (await prisma.assistantWorkflow.findFirst({ where: { id: workflow.id,
     userId: auth.user.id }, select: { status: true } }))?.status ?? "OUTCOME_UNKNOWN";
   return json({ status: actualStatus, receiptId, continuation, ...(pendingNext && { pendingAction: pendingNext }) });
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    throw error;
+  }
 }

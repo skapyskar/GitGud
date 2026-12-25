@@ -1,7 +1,6 @@
 package com.gitgud.app;
 
 import android.app.Notification;
-import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.ComponentName;
 import android.service.voice.VoiceInteractionService;
@@ -11,11 +10,12 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
-import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import java.util.function.Consumer;
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
@@ -39,11 +39,11 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     static final String WAKE_HAS_CONFIDENCE = "gitgud.wakeHasConfidence";
     static final String WAKE_OWNER_SCOPE = "gitgud.wakeOwnerScope";
     static final String WAKE_EXPIRES_AT = "gitgud.wakeExpiresAt";
-    private static final String LISTEN_CHANNEL = "gitgud-wake-listening";
+    private static final String LISTEN_CHANNEL = NovaNotificationCoordinator.CHANNEL;
     private static final String ACKNOWLEDGED_WAKE_ID = "wakeAcknowledgedEventId";
     private static final String ACKNOWLEDGED_WAKE_SCOPE = "wakeAcknowledgedEventScope";
     private static final String ACKNOWLEDGED_WAKE_EXPIRES = "wakeAcknowledgedEventExpires";
-    private static final int LISTEN_NOTICE = 5101;
+    private static final int LISTEN_NOTICE = NovaNotificationCoordinator.ID;
     private static final String MODEL_NAME = "vosk-model-small-en-us-0.15";
     private static final int MODEL_BYTES = 41205931;
     private static final String MODEL_SHA256 = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498";
@@ -64,6 +64,17 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     private static boolean sherpaFailedThisProcess;
     private NovaKeywordDetector sherpa;
     private boolean destroyed;
+    private final NovaLockScreenControl stopControl = new NovaLockScreenControl();
+    // Main-thread-owned foreground service; recorder lifetime is independent.
+    private static GitGudWakeService running;
+    private static boolean backgroundRearmPending;
+    private boolean modelLoading;
+    private long detectorGeneration;
+
+    private static void trace(String event) {
+        android.util.Log.i("NovaWake", event + " state=" + status);
+        NovaDiagnosticJournal.record(event);
+    }
     private WakeProfile wakeProfile = WakeProfile.defaults();
     private int recoveryAttempts;
     private Runnable recoveryRunnable;
@@ -75,9 +86,15 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         var preferences = context.getSharedPreferences("skar", MODE_PRIVATE);
         String previous = preferences.getString("wakeSessionScope", "");
         if (!scope.equals(previous)) {
+            if (!previous.isEmpty()) {
+                SkarInteractionService.cancelBackgroundTurn();
+                NovaSpeechRuntime.invalidateSession();
+                NovaWorkerHost.invalidateSession();
+            }
+            NovaDiagnosticJournal.fenceScope(context, scope);
             cancelCalibration();
             clearWake();
-            preferences.edit().putString("wakeSessionScope", scope).apply();
+            if (!GitGudFocusAlarm.replaceWakeScope(context,scope)) return null;
         }
         return scope;
     }
@@ -115,7 +132,9 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     }
 
     static boolean acknowledgeWake(Context context, String correlationId, String accountId, String sessionNonce) {
-        String currentScope = setWakeSession(context, accountId, sessionNonce);
+        String currentScope = WakeSessionScope.create(accountId, sessionNonce);
+        String configured = context.getSharedPreferences("skar", MODE_PRIVATE).getString("wakeSessionScope", "");
+        if (!WakeSessionScope.matches(configured, currentScope)) return false;
         long now = System.currentTimeMillis();
         if (!WakeHandoff.acknowledge(correlationId, currentScope, now)) return false;
         context.getSharedPreferences("skar", MODE_PRIVATE).edit()
@@ -154,10 +173,15 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     static synchronized void setEnabled(Context context, boolean enabled) {
         context.getSharedPreferences("skar", MODE_PRIVATE).edit().putBoolean("wakeEnabled", enabled).apply();
         if (enabled) automaticOffRestartAttempts = 0;
+        else {
+            NovaMutationAuthorization.clearOfflineTask();
+            if (running != null) running.stopControl.clear();
+        }
     }
 
     static synchronized void resumeIfEnabled(Context context) {
-        if (activeSherpa != null) return;
+        if (NovaBargeIn.deferWakeIfBlocked() || SkarInteractionService.backgroundTurnActive() || activeSherpa != null) return;
+        if (running == null && !MIC_HANDOFF.isMicrophoneFree()) return;
         // Do not start a new detector while the previous wake service is tearing down.
         if ("handoff".equals(status) && !MIC_HANDOFF.isReleaseConfirmed()) return;
         if (!WakeRecoveryPolicy.shouldStart(status, isEnabled(context), isSelected(context),
@@ -170,6 +194,14 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             }
             automaticOffRestartAttempts++;
         }
+        // An ordinary command handoff keeps the existing foreground service.
+        // Rearm its recorder directly instead of asking Android to start a new FGS.
+        if (running != null) {
+            if ("handoff".equals(status) && MIC_HANDOFF.isReleaseConfirmed()) {
+                running.resumeRecorder();
+            }
+            return;
+        }
         // Claim the restart before queuing the foreground-service start. Both
         // the WebView and VoiceInteractionService can request recovery at once.
         status = "starting";
@@ -180,47 +212,70 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         } catch (RuntimeException error) {
             status = "unavailable";
             failureReason = "foreground_service_start_rejected";
+            // No recorder was created by this rejected start.
+            MIC_HANDOFF.confirmRelease();
+            trace("foreground_start_rejected");
         }
     }
 
     static boolean pauseForCommand(Context context, Runnable onMicrophoneReleased) {
-        if (calibration != null) return false;
-        if (activeSherpa != null) {
-            if (MIC_HANDOFF.isWaitingForRelease()) return false;
-            status = "handoff";
-            MIC_HANDOFF.awaitRelease(onMicrophoneReleased);
-            activeSherpa.requestStop();
-            // A false stopService result does not prove recorder release. The worker
-            // completion and service teardown are the only acknowledgement path.
-            context.stopService(new Intent(context, GitGudWakeService.class));
-            return true;
-        }
+        if (calibration != null || MIC_HANDOFF.isWaitingForRelease()) return false;
         if ("handoff".equals(status)) {
-            if (MIC_HANDOFF.isWaitingForRelease()) return false;
-            // A wake-triggered stop is already in flight or has completed.
-            // Do not call stopService a second time to infer microphone ownership.
             Runnable released = MIC_HANDOFF.awaitReleaseOrReturn(onMicrophoneReleased);
             if (released != null) released.run();
             return true;
         }
-        if (!WakeRecoveryPolicy.requiresMicrophoneHandoff(status)) {
-            onMicrophoneReleased.run();
+        if (running != null && WakeRecoveryPolicy.requiresMicrophoneHandoff(status)) {
+            MIC_HANDOFF.awaitRelease(onMicrophoneReleased);
+            running.pauseRecorder();
             return true;
         }
-        status = "handoff";
-        MIC_HANDOFF.awaitRelease(onMicrophoneReleased);
-        if (!context.stopService(new Intent(context, GitGudWakeService.class))) {
-            status = "unavailable";
-            failureReason = "microphone_release_failed";
-            Runnable callback = MIC_HANDOFF.takeReleasedCallback();
-            if (callback != null) callback.run();
-        }
+        // A queued start or unresolved release is not evidence that the mic is free.
+        // Reject safely; never start a second recorder based on stopService's result.
+        if (activeSherpa != null || !MIC_HANDOFF.isMicrophoneFree() ||
+            WakeRecoveryPolicy.requiresMicrophoneHandoff(status)) return false;
+        onMicrophoneReleased.run();
         return true;
+    }
+
+    private void pauseRecorder() {
+        status = "handoff";
+        if (recoveryRunnable != null) { main.removeCallbacks(recoveryRunnable); recoveryRunnable = null; }
+        if (stableListeningRunnable != null) { main.removeCallbacks(stableListeningRunnable); stableListeningRunnable = null; }
+        NovaNotificationCoordinator.updateWake(this, ongoing("Wake listening paused for the assistant. Open GitGud if it does not resume."));
+        trace("recorder_pause_requested");
+        if (sherpa != null) {
+            sherpa.requestStop(); // The worker confirms actual microphone release.
+        } else {
+            try {
+                releaseDetector();
+                confirmMicrophoneRelease();
+            } catch (RuntimeException error) {
+                // Fail closed: do not give command recognition an unconfirmed mic.
+                fail("unavailable", "microphone_release_failed");
+            }
+        }
+    }
+
+    private void resumeRecorder() {
+        if (destroyed || running != this || !WakeRecoveryPolicy.shouldResumeRetainedService(status,
+            isEnabled(this), isSelected(this), WakeHandoff.isPending(System.currentTimeMillis()),
+            MIC_HANDOFF.isWaitingForRelease(), MIC_HANDOFF.isReleaseConfirmed())) return;
+        MIC_HANDOFF.markWakeStarting();
+        status = "preparing";
+        failureReason = "";
+        NovaNotificationCoordinator.updateWake(this, ongoing("Preparing the offline wake phrase…"));
+        trace("recorder_rearm_same_service");
+        if (NovaKeywordDetector.available() && !sherpaFailedThisProcess) startSherpa();
+        else if (model != null) startDetector(model);
+        else loadVoskModel();
     }
 
     static void disable(Context context) {
         cancelCalibration();
         setEnabled(context, false);
+        SkarInteractionService.cancelBackgroundTurn();
+        backgroundRearmPending = false;
         automaticOffRestartAttempts = 0;
         status = "off";
         failureReason = "";
@@ -230,15 +285,15 @@ public final class GitGudWakeService extends Service implements RecognitionListe
 
     // Foreground-only trial. Uses the same detector and ownership lock as hands-free wake,
     // but never hands audio or a detection to command execution. No audio is persisted.
-    interface CalibrationResult { void complete(Boolean detected, String error); }
+    interface CalibrationResult { void complete(Boolean detected, String error, CalibrationAudioStats.Snapshot audio, long setupMs, long detectionMs); }
 
     static boolean calibrationActive() { return calibration != null; }
 
-    static boolean startCalibration(Context context, WakeProfile profile, CalibrationResult result) {
-        if (profile == null || !NovaKeywordDetector.available() || isEnabled(context) ||
+    static boolean startCalibration(Context context, WakeProfile profile, CalibrationResult result, Consumer<CalibrationAudioStats.Snapshot> progress) {
+        if (NovaBargeIn.microphoneBlocked() || profile == null || !NovaKeywordDetector.available() || isEnabled(context) ||
             activeSherpa != null || calibration != null || !MIC_HANDOFF.isMicrophoneFree() ||
             WakeRecoveryPolicy.requiresMicrophoneHandoff(status) || WakeHandoff.isPending(System.currentTimeMillis())) return false;
-        CalibrationTrial trial = new CalibrationTrial(result);
+        CalibrationTrial trial = new CalibrationTrial(result, progress);
         calibration = trial;
         trial.detector = new NovaKeywordDetector(context.getApplicationContext(), profile, trial);
         activeSherpa = trial.detector;
@@ -270,12 +325,30 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         final Runnable deadline = () -> stop(ready ? null : "Detector did not become ready.", ready ? Boolean.FALSE : null);
         final Runnable releaseDeadline = () -> answer(null, "Microphone release not confirmed. Close and reopen GitGud before retrying.");
 
-        CalibrationTrial(CalibrationResult result) { this.result = result; }
+        final CalibrationAudioStats audioStats = new CalibrationAudioStats();
+        final Consumer<CalibrationAudioStats.Snapshot> progress;
+        final long startedAt = SystemClock.elapsedRealtime();
+        long readyAt, detectionMs = -1;
+        // This timestamp is only accessed by the detector worker.
+        long lastProgress;
+        CalibrationTrial(CalibrationResult result, Consumer<CalibrationAudioStats.Snapshot> progress) {
+            this.result = result; this.progress = progress;
+        }
+        @Override public void audio(short[] buffer, int count) {
+            audioStats.add(buffer, count);
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastProgress < 250) return;
+            lastProgress = now;
+            CalibrationAudioStats.Snapshot snapshot = audioStats.snapshot();
+            handler.post(() -> {
+                if (calibration == this && ready && !stopping) progress.accept(snapshot);
+            });
+        }
 
         void answer(Boolean value, String problem) {
             if (answered) return;
             answered = true;
-            result.complete(value, problem);
+            result.complete(value, problem, audioStats.snapshot(), readyAt == 0 ? -1 : readyAt - startedAt, detectionMs);
         }
 
         void cancel() {
@@ -298,6 +371,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             handler.post(() -> {
                 if (calibration != this || source != detector || stopping) return;
                 ready = true;
+                readyAt = SystemClock.elapsedRealtime();
                 status = "calibration_listening";
                 handler.removeCallbacks(deadline);
                 handler.postDelayed(deadline, 8_000L);
@@ -306,7 +380,10 @@ public final class GitGudWakeService extends Service implements RecognitionListe
 
         @Override public void detected(NovaKeywordDetector source) {
             handler.post(() -> {
-                if (calibration == this && source == detector && ready && !stopping) stop(null, Boolean.TRUE);
+                if (calibration == this && source == detector && ready && !stopping) {
+                    detectionMs = SystemClock.elapsedRealtime() - readyAt;
+                    stop(null, Boolean.TRUE);
+                }
             });
         }
 
@@ -337,23 +414,61 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     }
 
     static void clearWakeSession(Context context) {
-        context.getSharedPreferences("skar", MODE_PRIVATE).edit().remove("wakeSessionScope").apply();
+        NovaDiagnosticJournal.initialize(context);
+        SkarInteractionService.cancelBackgroundTurn();
+        NovaSpeechRuntime.invalidateSession();
+        NovaWorkerHost.invalidateSession();
+        NovaDiagnosticJournal.invalidate();
+        GitGudFocusAlarm.replaceWakeScope(context,null);
         disable(context);
     }
 
+    private boolean screenObserverRegistered;
+    private final android.content.BroadcastReceiver screenObserver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                NovaDiagnosticJournal.record("screen_off");
+                NovaMutationAuthorization.clearOfflineTask();
+                clearWake();
+                SkarInteractionService.cancelBackgroundTurn();
+                GitGudAssistantNotification.closePrivateSurfaceForLock(context);
+            }
+            else if (Intent.ACTION_SCREEN_ON.equals(action)) NovaDiagnosticJournal.record("screen_on");
+            else if (Intent.ACTION_USER_PRESENT.equals(action)) NovaDiagnosticJournal.record("device_unlocked");
+        }
+    };
+    @Override public void onCreate() {
+        super.onCreate();
+        NovaDiagnosticJournal.initialize(this);
+        android.content.IntentFilter filter = new android.content.IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        try {
+            ContextCompat.registerReceiver(this, screenObserver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+            screenObserverRegistered = true;
+        } catch (RuntimeException ignored) { /* Optional diagnostics must not prevent startup. */ }
+    }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        NovaDiagnosticJournal.initialize(this);
+        trace(intent == null ? "wake_service_sticky_restart" : "wake_service_start_command");
+        // Old service PendingIntents cannot stop a replacement service. New stop
+        // controls are immutable broadcasts bound to this running instance.
         if (intent != null && STOP.equals(intent.getAction())) {
-            disable(this);
+            if (running == this) return START_STICKY;
             stopSelf();
             return START_NOT_STICKY;
         }
         if (!isEnabled(this)) {
+            trace("wake_service_disabled");
             status = "off";
             failureReason = "";
             stopSelf();
             return START_NOT_STICKY;
         }
         if (!isSelected(this)) {
+            trace("wake_service_role_missing");
             // Do not leave the shared state at "starting" after Android or the
             // user changes the assistant role while a queued service start runs.
             status = "unavailable";
@@ -361,6 +476,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (running == this) return START_STICKY;
         if (activeSherpa != null) {
             if (activeSherpa == sherpa) return START_STICKY;
             stopSelf();
@@ -369,12 +485,11 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         if ("preparing".equals(status) || "listening".equals(status) || "reconnecting".equals(status)) return START_STICKY;
         MIC_HANDOFF.markWakeStarting();
         NotificationManager notifications = getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(new NotificationChannel(LISTEN_CHANNEL, "Background listening", NotificationManager.IMPORTANCE_LOW));
+        notifications.createNotificationChannel(new NotificationChannel(LISTEN_CHANNEL, "Nova assistant", NotificationManager.IMPORTANCE_LOW));
         clearWake();
         try {
             Notification notice = ongoing("Preparing the offline wake phrase…");
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(LISTEN_NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-            else startForeground(LISTEN_NOTICE, notice);
+            NovaNotificationCoordinator.startWake(this, notice);
         } catch (RuntimeException error) {
             status = "unavailable";
             failureReason = "foreground_service_start_rejected";
@@ -385,7 +500,14 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             fail("notifications_off", "notifications_disabled");
             return START_NOT_STICKY;
         }
+        running = this;
+        trace("foreground_service_started");
         wakeProfile = readProfile(this);
+        if (NovaBargeIn.deferWakeIfBlocked()) {
+            status = "handoff";
+            confirmMicrophoneRelease(); // this new wake service has not opened any recorder
+            return START_STICKY;
+        }
         status = "preparing";
         if (NovaKeywordDetector.available() && !sherpaFailedThisProcess) {
             startSherpa();
@@ -423,6 +545,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             status = "unavailable";
             failureReason = "microphone_release_failed";
             android.util.Log.w("NovaWake", "sherpa_recorder_release_failed");
+            NovaDiagnosticJournal.record("sherpa_recorder_release_failed");
             if (!destroyed) stopSelf();
             return;
         }
@@ -432,10 +555,15 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             confirmMicrophoneRelease();
             return;
         }
+        if ("handoff".equals(status)) {
+            confirmMicrophoneRelease();
+            return;
+        }
         if (failed && isEnabled(this) && isSelected(this) &&
             ("preparing".equals(status) || "listening".equals(status))) {
             sherpaFailedThisProcess = true;
             android.util.Log.w("NovaWake", "sherpa_failed_using_vosk");
+            NovaDiagnosticJournal.record("sherpa_failed_using_vosk");
             status = "preparing";
             loadVoskModel();
         } else {
@@ -444,6 +572,8 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     }
 
     private void loadVoskModel() {
+        if (modelLoading) return;
+        modelLoading = true;
         worker.execute(() -> {
             try {
                 File modelDirectory;
@@ -453,24 +583,67 @@ public final class GitGudWakeService extends Service implements RecognitionListe
                 }
                 try {
                     Model loaded = new Model(modelDirectory.getPath());
-                    main.post(() -> startDetector(loaded));
+                    main.post(() -> {
+                        modelLoading = false;
+                        if (destroyed) { loaded.close(); return; }
+                        model = loaded;
+                        // Loading can finish during a command handoff. Keep the
+                        // model, but never acquire its microphone until rearmed.
+                        if ("preparing".equals(status)) startDetector(loaded);
+                    });
                 } catch (IOException error) {
                     Files.deleteIfExists(new File(modelDirectory, ".ready").toPath());
                     throw error;
                 }
             } catch (Exception error) {
-                main.post(() -> { if (!destroyed) fail("model_error", "offline_model_load_failed"); });
+                main.post(() -> {
+                    modelLoading = false;
+                    if (!destroyed && "preparing".equals(status)) fail("model_error", "offline_model_load_failed");
+                });
             }
         });
     }
 
+    private PendingIntent stopListeningIntent() {
+        String scope = getSharedPreferences("skar", MODE_PRIVATE).getString("wakeSessionScope", "");
+        String token = stopControl.issue(scope);
+        if (token == null) return null;
+        Intent stop = new Intent(this, StopReceiver.class).setAction(STOP)
+            .setData(android.net.Uri.parse("gitgud-nova-stop://control/" + token))
+            .putExtra("stopToken", token);
+        return PendingIntent.getBroadcast(this, LISTEN_NOTICE, stop, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification publicNotice(PendingIntent stop) {
+        Notification.Builder notice = new Notification.Builder(this, LISTEN_CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Nova · GitGud")
+            .setContentText("Unlock to use the assistant.").setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true).setOnlyAlertOnce(true);
+        if (stop != null) notice.addAction(new Notification.Action.Builder(null, "Stop listening", stop).build());
+        return notice.build();
+    }
+
+    public static final class StopReceiver extends android.content.BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || !STOP.equals(intent.getAction())) return;
+            GitGudWakeService owner = running;
+            if (owner == null || owner.destroyed || !isEnabled(context)) return;
+            String scope = context.getSharedPreferences("skar", MODE_PRIVATE).getString("wakeSessionScope", "");
+            if (!owner.stopControl.consume(intent.getStringExtra("stopToken"), scope)) return;
+            // No transcript, account data, WebView, API call or approval is involved.
+            disable(context);
+        }
+    }
+
     private Notification ongoing(String text) {
-        Intent stop = new Intent(this, GitGudWakeService.class).setAction(STOP);
-        var action = PendingIntent.getService(this, LISTEN_NOTICE, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, LISTEN_CHANNEL).setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("GitGud background listening").setContentText(text).setOngoing(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .addAction(new Notification.Action.Builder(null, "Stop", action).build()).build();
+        PendingIntent stop = stopListeningIntent();
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        var launch = PendingIntent.getActivity(this, LISTEN_NOTICE, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder notice = new Notification.Builder(this, LISTEN_CHANNEL).setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Nova · GitGud").setContentText(text).setContentIntent(launch).setOngoing(true)
+            .setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice(stop));
+        if (stop != null) notice.addAction(new Notification.Action.Builder(null, "Stop listening", stop).build());
+        return notice.build();
     }
 
     private void startDetector(Model loaded) {
@@ -482,7 +655,20 @@ public final class GitGudWakeService extends Service implements RecognitionListe
             // starts with the wake phrase.
             recognizer = new Recognizer(model, 16000f);
             listener = new SpeechService(recognizer, 16000f);
-            if (!listener.startListening(this)) { scheduleRecovery(); return; }
+            final long generation = ++detectorGeneration;
+            RecognitionListener callbacks = new RecognitionListener() {
+                private void current(Runnable event) {
+                    main.post(() -> {
+                        if (!destroyed && generation == detectorGeneration) event.run();
+                    });
+                }
+                @Override public void onResult(String result) { current(() -> GitGudWakeService.this.onResult(result)); }
+                @Override public void onPartialResult(String result) {}
+                @Override public void onFinalResult(String result) {}
+                @Override public void onError(Exception error) { current(() -> scheduleRecovery()); }
+                @Override public void onTimeout() { current(() -> scheduleRecovery()); }
+            };
+            if (!listener.startListening(callbacks)) { scheduleRecovery(); return; }
             markListening("Say " + wakeProfile.spokenPhrase() + " to call the assistant." + (sherpaFailedThisProcess ? " (Vosk fallback)" : " (Vosk)"));
         } catch (Exception error) {
             scheduleRecovery();
@@ -492,7 +678,8 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     private void markListening(String message) {
         status = "listening";
         failureReason = "";
-        getSystemService(NotificationManager.class).notify(LISTEN_NOTICE, ongoing(message));
+        trace("recorder_listening");
+        NovaNotificationCoordinator.updateWake(this, ongoing(message));
         if (stableListeningRunnable != null) main.removeCallbacks(stableListeningRunnable);
         stableListeningRunnable = () -> {
             stableListeningRunnable = null;
@@ -516,7 +703,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         }
         long delay = WakeRecoveryPolicy.delayMillis(++recoveryAttempts);
         status = "reconnecting";
-        getSystemService(NotificationManager.class).notify(LISTEN_NOTICE, ongoing("Reconnecting offline wake listening…"));
+        NovaNotificationCoordinator.updateWake(this, ongoing("Reconnecting offline wake listening…"));
         recoveryRunnable = () -> {
             recoveryRunnable = null;
             if (!destroyed && "reconnecting".equals(status) && model != null) startDetector(model);
@@ -525,6 +712,7 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     }
 
     private void releaseDetector() {
+        detectorGeneration++;
         if (listener != null) { listener.stop(); listener.shutdown(); listener = null; }
         if (recognizer != null) { recognizer.close(); recognizer = null; }
     }
@@ -601,21 +789,25 @@ public final class GitGudWakeService extends Service implements RecognitionListe
 
     private void handleWake(String command, Float confidence) {
         if (destroyed || !"listening".equals(status) || !isEnabled(this) || !isSelected(this)) return;
-        if (getSystemService(KeyguardManager.class).isDeviceLocked()) return;
+        if (!GitGudAssistantNotification.privateSurfaceAllowed(this)) {
+            trace("wake_rejected_device_locked");
+            return;
+        }
         String currentScope = getSharedPreferences("skar", MODE_PRIVATE).getString("wakeSessionScope", "");
-        if (currentScope.isEmpty()) { clearWake(); return; }
+        if (currentScope.isEmpty()) { trace("wake_scope_missing"); clearWake(); return; }
+        trace("wake_detected");
+        SkarInteractionService.pauseBackgroundSync();
         WakeHandoff.Payload wake = WakeHandoff.publish(command, confidence, currentScope, System.currentTimeMillis());
         if (wake == null) { status = "listening"; return; }
         status = "handoff";
         if (stableListeningRunnable != null) { main.removeCallbacks(stableListeningRunnable); stableListeningRunnable = null; }
-        if (!SkarInteractionService.openSession(wake)) {
+        if (!GitGudAssistantNotification.deliverWake(this, wake)) {
+            trace("wake_delivery_failed");
             clearWake();
             status = "listening";
             return;
         }
-        if (listener != null) listener.stop();
-        if (sherpa != null) sherpa.requestStop();
-        stopSelf();
+        pauseRecorder();
     }
 
     @Override public void onPartialResult(String result) {}
@@ -628,19 +820,46 @@ public final class GitGudWakeService extends Service implements RecognitionListe
     private void fail(String nextStatus, String diagnosticCode) {
         status = nextStatus;
         failureReason = diagnosticCode;
+        trace("service_failure_" + diagnosticCode);
         if (recoveryRunnable != null) { main.removeCallbacks(recoveryRunnable); recoveryRunnable = null; }
         if (stableListeningRunnable != null) { main.removeCallbacks(stableListeningRunnable); stableListeningRunnable = null; }
         stopSelf();
     }
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        trace("app_task_removed");
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onDestroy() {
+        if (screenObserverRegistered) {
+            try { unregisterReceiver(screenObserver); } catch (RuntimeException ignored) {}
+            screenObserverRegistered = false;
+        }
         destroyed = true;
+        stopControl.clear();
+        if (running == this) {
+            running = null;
+            backgroundRearmPending = false;
+            SkarInteractionService.cancelBackgroundTurn();
+        }
+        // Also clear ownership if startForeground succeeded but initialization failed.
+        if (NovaNotificationCoordinator.stopWake(this)) GitGudAssistantNotification.wakeServiceStopped();
+        trace("foreground_service_destroyed");
         if (recoveryRunnable != null) { main.removeCallbacks(recoveryRunnable); recoveryRunnable = null; }
         if (stableListeningRunnable != null) { main.removeCallbacks(stableListeningRunnable); stableListeningRunnable = null; }
         worker.shutdownNow();
-        releaseDetector();
-        if (model != null) model.close();
+        try {
+            releaseDetector();
+            if (model != null) model.close();
+        } catch (RuntimeException error) {
+            status = "unavailable";
+            failureReason = "microphone_release_failed";
+            trace("recorder_teardown_failed");
+            super.onDestroy();
+            return;
+        }
         if (activeSherpa != null && activeSherpa != sherpa) {
             super.onDestroy();
             return;
@@ -657,8 +876,22 @@ public final class GitGudWakeService extends Service implements RecognitionListe
         super.onDestroy();
     }
 
+    static void finishBackgroundWake(Context context, WakeHandoff.Payload wake, boolean rearm) {
+        // No launch Intent was created for this wake. Consume only its exact ticket.
+        WakeHandoff.acknowledge(wake.correlationId, wake.ownerScope, System.currentTimeMillis());
+        if (!rearm || running == null || !isEnabled(context) || !isSelected(context) || !"handoff".equals(status)) return;
+        if (MIC_HANDOFF.isReleaseConfirmed() && !MIC_HANDOFF.isWaitingForRelease()) resumeIfEnabled(context);
+        else backgroundRearmPending = true;
+    }
+
     private static void confirmMicrophoneRelease() {
+        trace("recorder_release_confirmed");
         Runnable microphoneReleased = MIC_HANDOFF.confirmRelease();
         if (microphoneReleased != null) microphoneReleased.run();
+        GitGudAssistantNotification.microphoneReleased();
+        if (backgroundRearmPending) {
+            backgroundRearmPending = false;
+            if (running != null) resumeIfEnabled(running);
+        }
     }
 }

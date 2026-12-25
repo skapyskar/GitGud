@@ -23,10 +23,11 @@ interface StatsPanelProps {
 
 export default function StatsPanel({ user, dayLogs, isGitHubLinked }: StatsPanelProps) {
   const [showFullGraph, setShowFullGraph] = useState(false);
-  const [logs, setLogs] = useState<DayLogLike[]>(dayLogs);
+  const [override, setOverride] = useState<{ base: DayLogLike[]; logs: DayLogLike[] } | null>(null);
+  const logs = override?.base === dayLogs ? override.logs : dayLogs;
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => setLogs(dayLogs), [dayLogs]);
+
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -34,14 +35,14 @@ export default function StatsPanel({ user, dayLogs, isGitHubLinked }: StatsPanel
       const res = await fetch("/api/stats/daylogs");
       if (res.ok) {
         const data = await res.json();
-        setLogs(data.dayLogs || []);
+        setOverride({ base: dayLogs, logs: data.dayLogs || [] });
       }
     } catch (err) {
       console.error("Failed to refresh day logs:", err);
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [dayLogs]);
 
   useEffect(() => {
     const refresh = (event: Event) => {

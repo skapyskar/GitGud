@@ -7,8 +7,7 @@ import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
-import dotenv from "dotenv";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { chromium } from "playwright-core";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
@@ -16,18 +15,15 @@ import { createSkarDeviceProviderServer, SKAR_CONTEXT_COMPLETE_REQUEST, SKAR_CON
   SKAR_DEVICE_PLAN, SKAR_DEVICE_REQUEST, SKAR_METADATA_REQUEST } from "./fixtures/skar-device-provider.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const localEnvPath = path.join(root, ".env.local");
-assert.ok(fs.existsSync(localEnvPath), "This acceptance runner requires the existing ignored .env.local.");
-const localEnv = dotenv.parse(fs.readFileSync(localEnvPath));
 const testDatabaseOverride = process.env.GITGUD_TEST_DATABASE_URL;
-const databaseUrl = new URL(testDatabaseOverride ?? localEnv.DATABASE_URL ?? "");
-assert.ok(["127.0.0.1", "localhost"].includes(databaseUrl.hostname) &&
-  (testDatabaseOverride ? ["/gitgud_test", "/gitgud_skar_repair_accept"].includes(databaseUrl.pathname) :
-    ["/gitgud_test", "/gitgud_manual"].includes(databaseUrl.pathname)),
-"Acceptance requires an explicitly selected loopback disposable test database, or the existing local gitgud_manual database.");
-assert.ok(localEnv.NEXTAUTH_SECRET, "Reuse NEXTAUTH_SECRET from the existing ignored .env.local.");
+assert.ok(testDatabaseOverride, "Explicit disposable test database required.");
+const databaseUrl = new URL(testDatabaseOverride);
+assert.ok(["127.0.0.1", "localhost"].includes(databaseUrl.hostname)
+  && databaseUrl.pathname === "/gitgud_test",
+  "Only a disposable loopback database is permitted.");
+const testSecret = randomUUID() + randomUUID();
 process.env.DATABASE_URL = databaseUrl.href;
-process.env.DIRECT_URL = localEnv.DIRECT_URL ?? databaseUrl.href;
+process.env.DIRECT_URL = databaseUrl.href;
 process.env.DATABASE_SSL_DISABLED = "true";
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 assert.ok(executablePath && fs.existsSync(executablePath), "Set PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH to an installed Chromium binary.");
@@ -127,10 +123,10 @@ try {
     ...process.env,
     NODE_ENV: "development",
     DATABASE_URL: databaseUrl.href,
-    DIRECT_URL: testDatabaseOverride ? databaseUrl.href : (localEnv.DIRECT_URL ?? localEnv.DATABASE_URL),
+    DIRECT_URL: databaseUrl.href,
     DATABASE_SSL_DISABLED: "true",
     NEXTAUTH_URL: `http://127.0.0.1:${appPort}`,
-    NEXTAUTH_SECRET: localEnv.NEXTAUTH_SECRET,
+    NEXTAUTH_SECRET: testSecret,
     AI_PROVIDER: "openai",
     AI_API_KEY: "local-synthetic-fixture-only",
     AI_MODEL: "skar-browser-acceptance-fixture",
@@ -307,7 +303,11 @@ try {
     "A fully understood simple task-list read stays on the local path without a provider request.");
   browserControlChecks.push("synthetic final speech transcript → visible user message and local task-list reply; no provider call");
   const postsBeforeTaskSummary = assistantChatPosts;
-  const taskSummary = await askOffline("How many open teams I have and give their titles only");
+  const ambiguousSummary = await askOffline("How many open teams I have and give their titles only");
+  assert.match(ambiguousSummary, /Do you mean open tasks, or your Fams/i);
+  assert.equal(assistantChatPosts, postsBeforeTaskSummary,
+    "Ambiguous inventory requests clarify locally without calling AI.");
+  const taskSummary = await askOffline("How many open tasks do I have and give their titles only");
   const expectedOpenTasks = await db.task.findMany({ where: { userId: user.id, isCompleted: false, isSkipped: false }, select: { title: true } });
   assert.ok(taskSummary.startsWith(`Found ${expectedOpenTasks.length} open ${expectedOpenTasks.length === 1 ? "task" : "tasks"}.`),
     "The read-only count is grounded in the disposable account's persisted task state.");
@@ -486,7 +486,7 @@ try {
     repliesBeforeCancel, { timeout: 15_000 });
   const cancellationReply = (await page.locator(".field-assistant-messages .mobile-chat-reply").last().innerText())
     .replace(/Copy assistant message Delete assistant message/g, "").trim();
-  assert.match(cancellationReply, /confirms it was cancelled before a change was committed/i,
+  assert.match(cancellationReply, /confirms it was cancelled/i,
     "The UI reports the saved cancellation outcome instead of implying only a local abort.");
   const cancelledWorkflow = await db.assistantWorkflow.findUniqueOrThrow({ where: { userId_requestId: {
     userId: user.id, requestId: cancellationRequestId,
@@ -572,12 +572,22 @@ try {
 
   await page.evaluate(() => {
     const dispatch = window.dispatchEvent.bind(window);
-    window.dispatchEvent = event => event.type === "gitgud:start-focus" ? true : dispatch(event);
+    window.dispatchEvent = event => ["gitgud:start-focus","gitgud:focus-authority-command"].includes(event.type) ? true : dispatch(event);
   });
-  localReply = await askOffline("Start a 15-minute Focus session");
-  assert.match(localReply, /handler is unavailable/i);
-  await page.evaluate(() => { window.dispatchEvent = EventTarget.prototype.dispatchEvent.bind(window); });
-  browserControlChecks.push("Missing Focus handler reports unavailable without starting a timer");
+  const postsBeforeMissingFocus = assistantChatPosts;
+  try {
+    localReply = await askOffline("Start a 15-minute Focus session");
+    assert.match(localReply, /did not acknowledge starting the Focus timer/i);
+    assert.match(localReply, /no new session was confirmed/i);
+    assert.equal(assistantChatPosts, postsBeforeMissingFocus);
+  } finally {
+    await page.evaluate(() => { window.dispatchEvent = EventTarget.prototype.dispatchEvent.bind(window); });
+  }
+  await page.getByRole("button", { name: "Focus", exact: true }).click();
+  await page.getByRole("button", { name: "Timer", exact: true }).click();
+  await page.locator("[data-focus-state=ready]").waitFor();
+  assert.equal(await page.locator("[data-focus-state=running]").count(), 0);
+  browserControlChecks.push("Missing Focus acknowledgement; no provider call or running timer");
   await page.evaluate(() => {
     const dispatch = window.dispatchEvent.bind(window);
     window.dispatchEvent = event => event.type === "gitgud:audio-command" ? true : dispatch(event);

@@ -68,3 +68,25 @@ test("session lifecycle permits explicit speaking, follow-up, interruption, canc
   assert.equal(session.transition("error", retry), true);
   assert.equal(session.state, "error");
 });
+
+
+test("local playback can use an admitted final transcript without weakening approval confidence", () => {
+  const session = new VoiceSessionController();
+  assert.equal(session.hasAcceptedTranscript(), false);
+  const id = session.startListening();
+  assert.equal(session.hasAcceptedTranscript(), false, "partial or unaccepted recognition cannot recite");
+  assert.equal(session.acceptTranscript(id, "recite"), true);
+  assert.equal(session.hasAcceptedTranscript(), true);
+  assert.equal(session.isConfidentForTranscript(0.2), false);
+  assert.equal(session.isConfidentForApproval(0.2), false);
+  assert.equal(session.transition("speaking", id), true);
+  assert.equal(session.hasAcceptedTranscript(), false, "no duplicate playback admission during speaking");
+  assert.equal(session.transition("idle", id), true);
+  assert.equal(session.hasAcceptedTranscript(), false);
+  const next = session.startListening();
+  assert.equal(session.acceptTranscript(id, "recite"), false);
+  assert.equal(session.hasAcceptedTranscript(), false);
+  assert.equal(session.acceptTranscript(next, "recite"), true);
+  assert.equal(session.cancel(), true);
+  assert.equal(session.hasAcceptedTranscript(), false);
+});

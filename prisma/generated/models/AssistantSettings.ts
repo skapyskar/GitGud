@@ -1164,7 +1164,7 @@ export type AssistantSettingsFindManyArgs<ExtArgs extends runtime.Types.Extensio
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AssistantSettings.
    */
   distinct?: Prisma.AssistantSettingsScalarFieldEnum | Prisma.AssistantSettingsScalarFieldEnum[]

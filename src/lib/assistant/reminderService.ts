@@ -66,3 +66,12 @@ export function findActiveRemindersForUser(userId: string) {
     take: 100,
   });
 }
+
+/** Exact account-bound evidence lookup; never creates or updates a reminder. */
+export function findReminderByRequestId(userId: string, clientRequestId: string) {
+  return prisma.reminder.findUnique({
+    where: { userId_clientRequestId: { userId, clientRequestId } },
+    select: { id: true, clientRequestId: true, title: true, scheduledAt: true, timeZone: true, taskId: true, repeatDays: true, status: true,
+      deliveries: { select: { deviceId: true, notificationId: true, notificationIds: true, status: true } } },
+  });
+}

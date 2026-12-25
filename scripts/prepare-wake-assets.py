@@ -11,7 +11,7 @@ import sentencepiece as sp
 AAR_SHA = "6420cfb86c2ef8462dadd77b2202b7430487bdfb2bc715e9ce2864871209a80e"
 MODEL = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 MODEL_FILES = [f"{part}-epoch-12-avg-2-chunk-16-left-64.onnx" for part in ("encoder", "decoder", "joiner")] + ["tokens.txt"]
-PHRASES = ("kivo", "zuno", "nova")
+PHRASES = ("kivo", "zuno", "nova", "taviko", "mavelo", "taviro", "paviko", "zavelo", "kavuno", "raviko", "temaro", "naviko", "maviko", "tavuno", "kevano")
 THRESHOLDS = {"balanced": "", "high": " #0.18", "conservative": " #0.35"}
 
 def digest(path):
@@ -32,23 +32,27 @@ def main():
     vocab = {line.split()[0] for line in (model / "tokens.txt").read_text().splitlines() if line.strip()}
     tokenizer = sp.SentencePieceProcessor(model_file=str(model / "bpe.model"))
     keywords = {}
+    sequences = set()
     for phrase in PHRASES:
         tokens = tokenizer.encode("HEY " + phrase.upper(), out_type=str)
         if not tokens or any(t not in vocab or t == "<unk>" for t in tokens):
             raise SystemExit(f"Unsupported tokenizer output: {phrase}")
         if phrase == "nova" and tokens != ["▁HE", "Y", "▁NO", "V", "A"]:
             raise SystemExit("Tokenizer differs from verified Nova output.")
+        if tuple(tokens) in sequences:
+            raise SystemExit(f"Duplicate keyword token sequence: {phrase}")
+        sequences.add(tuple(tokens))
         print(phrase + ": " + " ".join(tokens))
         for sensitivity, threshold in THRESHOLDS.items():
             keywords[f"keywords-{phrase}-{sensitivity}.txt"] = " ".join(tokens) + threshold + " @GITGUD_WAKE\n"
-    target = deps / "gitgud-assets-v2"
+    target = deps / "gitgud-assets-v3"
     if target.exists():
         staged = target / "nova-kws"
         if not target.is_symlink() and staged.is_dir() and all(digest(staged/n) == digest(model/n) for n in MODEL_FILES) and all((staged/n).read_text() == value for n,value in keywords.items()):
             print("Already prepared; no changes made.")
             return
-        raise SystemExit("Existing v2 assets differ; inspect before replacing.")
-    tmp = Path(tempfile.mkdtemp(prefix="wake-assets-v2-", dir=deps))
+        raise SystemExit("Existing v3 assets differ; inspect before replacing.")
+    tmp = Path(tempfile.mkdtemp(prefix="wake-assets-v3-", dir=deps))
     try:
         staged = tmp / "nova-kws"
         staged.mkdir()
@@ -60,7 +64,7 @@ def main():
     finally:
         if tmp.exists():
             shutil.rmtree(tmp)
-    print("Prepared 9 wake profiles. Existing prototype assets unchanged.")
+    print(f"Prepared {len(keywords)} wake profiles. Existing v2 and prototype assets unchanged.")
 
 if __name__ == "__main__":
     main()

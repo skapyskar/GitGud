@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
     const notifications: Array<{ ruleId: string; eventKey: string; title: string; body: string }> = [];
     for (const rule of rules) {
       const deliveredLocally = source === "local_delivery" && ["DAY_START", "DAY_END", "WEEK_REVIEW"].includes(triggerType);
-      const result = await prisma.$transaction(async tx => {
+      const result = await withActiveDeviceWrite(userId, async tx => {
         // Serialize event evaluation per rule so concurrent distinct events cannot exceed maxPerDay.
         await tx.$queryRaw`SELECT "id" FROM "AssistantRule" WHERE "id" = ${rule.id} AND "userId" = ${userId} FOR UPDATE`;
         const currentRule = await tx.assistantRule.findFirst({ where: { id: rule.id, userId, enabled: true, deletedAt: null } });
@@ -91,5 +92,9 @@ export async function POST(req: Request) {
       if (result.evaluation.state === "READY" && !result.deliveredLocally) notifications.push({ ruleId: rule.id, eventKey, title: result.rule.notificationTitle, body: result.rule.notificationBody });
     }
     return json({ notifications });
-  } catch { return json({ error: "Skar could not evaluate these rules." }, 503); }
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Skar could not evaluate these rules." }, 503);
+  }
 }

@@ -1010,7 +1010,7 @@ export type AssistantConnectionFindManyArgs<ExtArgs extends runtime.Types.Extens
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AssistantConnections.
    */
   distinct?: Prisma.AssistantConnectionScalarFieldEnum | Prisma.AssistantConnectionScalarFieldEnum[]

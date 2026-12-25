@@ -1036,7 +1036,7 @@ export type AssistantQualityReportFindManyArgs<ExtArgs extends runtime.Types.Ext
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AssistantQualityReports.
    */
   distinct?: Prisma.AssistantQualityReportScalarFieldEnum | Prisma.AssistantQualityReportScalarFieldEnum[]

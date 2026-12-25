@@ -55,6 +55,13 @@ test("task count claims are corrected to the unique rows actually returned by se
 });
 
 test("an empty provider follow-up after a read does not claim there is something to review", async () => {
+  let transactions = 0;
+  let reads = 0;
+  db.$transaction = async (run, options) => {
+    assert.equal(options.isolationLevel, "RepeatableRead");
+    transactions++;
+    return run({ task: { findMany: async () => { reads++; return []; } } });
+  };
   let calls = 0;
   globalThis.fetch = async () => {
     calls++;
@@ -69,6 +76,8 @@ test("an empty provider follow-up after a read does not claim there is something
   assert.match(result.reply, /couldn't finish summarizing/i);
   assert.doesNotMatch(result.reply, /review|approve|saved|changed/i);
   assert.equal(calls, 2);
+  assert.equal(transactions, 1);
+  assert.equal(reads, 2);
 });
 
 test("provider workflow search pagination is bounded before task lookup", async () => {
@@ -388,4 +397,27 @@ test("explicit make-task-tier request exposes update but not creation", async ()
     ?.function.parameters.properties.steps.items.properties.capabilityId.enum ?? [];
   assert.ok(capabilities.includes("tasks.update"));
   assert.ok(!capabilities.includes("tasks.create"));
+});
+
+test("an empty provider response retries once without dispatching an action", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return completion({ content: null }); };
+  const answer = await runAssistantTurn("account", "what are my monday tasks?", scene, [], personal);
+  assert.equal(calls, 2);
+  assert.equal(answer.issue, "empty-reply");
+  assert.equal(answer.toolResults.some(item => item.logId), false);
+});
+
+test("RC2: online Focus claims without execution receipts are rejected", () => {
+  for (const text of [
+    "Paused the focus timer.",
+    "Paused the 25-minute focus timer.",
+    '{"content":"Paused the 25-minute focus timer."}',
+    "Started a 25-minute focus session."
+  ]) {
+    const reply = finalTextReply(text, []);
+
+    assert.equal(reply.issue, "unverified-action", text);
+    assert.match(reply.reply, /can.t verify/i);
+  }
 });

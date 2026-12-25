@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock } from "node:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import { createJiti } from "./prisma-jiti.mjs";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 
@@ -54,6 +54,25 @@ try {
   assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).xp, 1);
   await db.user.update({ where: { id: user.id }, data: { xp: 0 } });
   console.log("Verified Fam contribution receipt replay and argument-conflict protection");
+
+  // Stage 10A: the combined reviewed edit is ONE existing sync mutation, not
+  // independently replayable steps. Verify CAS, receipt replay and rollback.
+  const batchTask = await createTaskForUser(user.id, {title:"Stage 10A compound fixture",type:"DAILY",tier:"C"});
+  const batchMutation = {clientMutationId:randomUUID(),operation:"UPDATE_TASK",entityType:"TASK",entityId:batchTask.id,
+    payload:{taskId:batchTask.id,expectedVersion:batchTask.version,title:"Stage 10A renamed fixture",tier:"A",type:"DAILY",scheduledDate:"2027-01-05",timeZone:"Asia/Kolkata"}};
+  const batchResult = await processTaskMutation(user.id,batchMutation);
+  assert.equal(batchResult.status,"APPLIED");
+  const batchUpdated = await db.task.findUniqueOrThrow({where:{id:batchTask.id}});
+  assert.equal(batchUpdated.title,"Stage 10A renamed fixture");assert.equal(batchUpdated.tier,"A");
+  assert.equal(batchUpdated.scheduledDate.toISOString().slice(0,10),"2027-01-05");assert.equal(batchUpdated.version,batchTask.version+1);
+  assert.equal((await processTaskMutation(user.id,batchMutation)).status,"APPLIED");
+  assert.equal((await db.task.findUniqueOrThrow({where:{id:batchTask.id}})).version,batchUpdated.version);
+  assert.equal((await processTaskMutation(user.id,{...batchMutation,clientMutationId:randomUUID(),payload:{...batchMutation.payload,title:"Stale edit",tier:"S"}})).status,"CONFLICT");
+  const afterStale = await db.task.findUniqueOrThrow({where:{id:batchTask.id}});
+  assert.equal(afterStale.title,batchUpdated.title);assert.equal(afterStale.tier,batchUpdated.tier);assert.equal(afterStale.version,batchUpdated.version);
+  await deleteTaskForUser(user.id,batchTask.id);
+  console.log("Verified atomic compound metadata update, idempotent receipt and stale-version rejection");
+
 
   const availabilityProfile = { version: 1, timeZone: "Asia/Kolkata",
     weeklyWindows: [{ days: [1, 3, 5], start: "09:00", end: "12:00" }],
@@ -125,7 +144,7 @@ try {
 
   const { beginAssistantWorkflow, beginAssistantWorkflowStep, claimAssistantDeviceStep, finishAssistantWorkflowStep,
     transitionAssistantWorkflow, requestAssistantWorkflowCancellation, classifyAssistantWorkflowOutcome,
-    retryFailedAssistantWorkflowStep } = await jiti.import("../src/lib/assistant/workflow.ts");
+    retryFailedAssistantWorkflowStep, saveAssistantWorkflowPlan, getSavedAssistantWorkflowPlan } = await jiti.import("../src/lib/assistant/workflow.ts");
   const { proposeChanges, approveChanges: approveWorkflowChanges, invalidatePendingApproval: invalidateWorkflowApproval } = await jiti.import("../src/lib/assistant/approval.ts");
   const { workflowPlanFingerprint } = await jiti.import("../src/lib/assistant/workflowPlan.ts");
   const workflowRequestId = randomUUID();
@@ -142,15 +161,18 @@ try {
   const approvalArgs = { taskId: workflowTask.id, title: "Workflow approval applied" };
   const approvalPlan = { version: 1, constraints: { maxSteps: 8, validateAllBeforeExecution: true },
     steps: [{ id: "update-target", capabilityId: "tasks.update", input: approvalArgs, dependsOn: [] }] };
+  const approvalFingerprint = workflowPlanFingerprint(approvalPlan);
+  await saveAssistantWorkflowPlan({ userId: user.id, workflowId: workflow.workflow.id,
+    planVersion: approvalPlan.version, fingerprint: approvalFingerprint, plan: approvalPlan, scene: { screen: "tasks" } });
   const workflowStep = await beginAssistantWorkflowStep({ userId: user.id, workflowId: workflow.workflow.id,
     operationId: approvalOperationId, capabilityId: "tasks.update", arguments: approvalArgs,
-    planVersion: approvalPlan.version, planFingerprint: workflowPlanFingerprint(approvalPlan) });
+    planVersion: approvalPlan.version, planFingerprint: approvalFingerprint, planStepId: "update-target" });
   const workflowProposal = await proposeChanges(user.id, [{ kind: "update", taskId: workflowTask.id,
     input: { taskId: workflowTask.id, title: "Workflow approval applied" } }], undefined, undefined,
   { operationId: approvalOperationId, requestId: workflowRequestId, workflowId: workflow.workflow.id,
     toolName: "update_task", arguments: { taskId: workflowTask.id, title: "Workflow approval applied" } });
   await finishAssistantWorkflowStep({ userId: user.id, workflowId: workflow.workflow.id, stepId: workflowStep.id,
-    state: "WAITING_APPROVAL", receiptId: workflowProposal.approvalId });
+    state: "WAITING_APPROVAL", receiptId: workflowProposal.approvalId, planStepId: "update-target" });
   assert.equal(await transitionAssistantWorkflow(user.id, workflow.workflow.id, "AWAITING_APPROVAL", "integration_preview"), true);
   assert.equal((await approveWorkflowChanges(user.id, workflowProposal.approvalId)).appliedCount, 1);
   assert.equal((await db.assistantWorkflow.findUniqueOrThrow({ where: { id: workflow.workflow.id } })).status, "COMMITTED");
@@ -223,14 +245,27 @@ try {
     message: "Rename a task then cancel", history: [], scene: { screen: "assistant" } });
   await transitionAssistantWorkflow(user.id, cancelApprovalWorkflow.workflow.id, "EXECUTING", "integration_started");
   const cancelApprovalTarget = await createTaskForUser(user.id, { title: "Keep original title", tier: "C" });
+  const cancelApprovalArgs = { taskId: cancelApprovalTarget.id, title: "Must not apply after cancellation" };
+  const cancelApprovalPlan = { version: 1, constraints: { maxSteps: 8, validateAllBeforeExecution: true },
+    steps: [{ id: "update", capabilityId: "tasks.update", input: cancelApprovalArgs, dependsOn: [] }] };
+  const cancelApprovalFingerprint = workflowPlanFingerprint(cancelApprovalPlan);
+  const cancelApprovalOperationId = randomUUID();
+  const cancelApprovalBinding = { userId: user.id, workflowId: cancelApprovalWorkflow.workflow.id,
+    operationId: cancelApprovalOperationId, capabilityId: "tasks.update", arguments: cancelApprovalArgs,
+    planVersion: 1, planFingerprint: cancelApprovalFingerprint, planStepId: "update" };
+  await assert.rejects(beginAssistantWorkflowStep(cancelApprovalBinding), /not bound to this saved plan/);
+  await saveAssistantWorkflowPlan({ userId: user.id, workflowId: cancelApprovalWorkflow.workflow.id,
+    planVersion: 1, fingerprint: cancelApprovalFingerprint, plan: cancelApprovalPlan, scene: { screen: "assistant" } });
+  const incorrectFingerprint = cancelApprovalFingerprint === "a".repeat(64) ? "b".repeat(64) : "a".repeat(64);
+  await assert.rejects(beginAssistantWorkflowStep({ ...cancelApprovalBinding, planFingerprint: incorrectFingerprint }), /not bound to this saved plan/);
+  assert.equal(await db.assistantWorkflowStep.count({ where: { workflowId: cancelApprovalWorkflow.workflow.id } }), 0);
+  const cancelApprovalStep = await beginAssistantWorkflowStep(cancelApprovalBinding);
   const cancelApprovalProposal = await proposeChanges(user.id, [{ kind: "update", taskId: cancelApprovalTarget.id,
-    input: { taskId: cancelApprovalTarget.id, title: "Must not apply after cancellation" } }], undefined, undefined,
-  { requestId: cancelApprovalRequestId, workflowId: cancelApprovalWorkflow.workflow.id, toolName: "update_task",
-    arguments: { taskId: cancelApprovalTarget.id, title: "Must not apply after cancellation" } });
-  const cancelApprovalStep = await beginAssistantWorkflowStep({ userId: user.id, workflowId: cancelApprovalWorkflow.workflow.id,
-    operationId: "cancel-approval-step", capabilityId: "tasks.update", arguments: { taskId: cancelApprovalTarget.id },
-    planVersion: 1, planFingerprint: "a".repeat(64), planStepId: "update" });
-  await db.assistantWorkflowStep.update({ where: { id: cancelApprovalStep.id }, data: { state: "WAITING_APPROVAL", receiptId: cancelApprovalProposal.approvalId } });
+    input: cancelApprovalArgs }], undefined, undefined,
+  { operationId: cancelApprovalOperationId, requestId: cancelApprovalRequestId, workflowId: cancelApprovalWorkflow.workflow.id,
+    toolName: "update_task", arguments: cancelApprovalArgs });
+  assert.equal(await finishAssistantWorkflowStep({ userId: user.id, workflowId: cancelApprovalWorkflow.workflow.id,
+    stepId: cancelApprovalStep.id, state: "WAITING_APPROVAL", receiptId: cancelApprovalProposal.approvalId, planStepId: "update" }), true);
   await transitionAssistantWorkflow(user.id, cancelApprovalWorkflow.workflow.id, "AWAITING_APPROVAL", "integration_preview");
   assert.equal((await requestAssistantWorkflowCancellation(user.id, cancelApprovalRequestId)).status, "CANCELLED");
   await assert.rejects(approveWorkflowChanges(user.id, cancelApprovalProposal.approvalId), /Approval unavailable or expired/);
@@ -247,9 +282,12 @@ try {
   const freshArguments = { taskId: cancelApprovalTarget.id, title: "Freshly approved title" };
   const freshPlan = { version: 1, constraints: { maxSteps: 8, validateAllBeforeExecution: true },
     steps: [{ id: "rename-task", capabilityId: "tasks.update", input: freshArguments, dependsOn: [] }] };
+  const freshFingerprint = workflowPlanFingerprint(freshPlan);
+  await saveAssistantWorkflowPlan({ userId: user.id, workflowId: freshApprovalWorkflow.workflow.id,
+    planVersion: freshPlan.version, fingerprint: freshFingerprint, plan: freshPlan, scene: { screen: "assistant" } });
   const freshStep = await beginAssistantWorkflowStep({ userId: user.id, workflowId: freshApprovalWorkflow.workflow.id,
     operationId: freshOperationId, capabilityId: "tasks.update", arguments: freshArguments,
-    planVersion: freshPlan.version, planFingerprint: workflowPlanFingerprint(freshPlan), planStepId: "rename-task" });
+    planVersion: freshPlan.version, planFingerprint: freshFingerprint, planStepId: "rename-task" });
   const freshProposal = await proposeChanges(user.id, [{ kind: "update", taskId: cancelApprovalTarget.id,
     input: freshArguments }], undefined, undefined,
   { operationId: freshOperationId, requestId: freshApprovalRequestId, workflowId: freshApprovalWorkflow.workflow.id,
@@ -257,12 +295,19 @@ try {
   assert.notEqual(freshProposal.approvalId, cancelApprovalProposal.approvalId,
     "a cancelled approval token is never reused for a fresh request");
   await finishAssistantWorkflowStep({ userId: user.id, workflowId: freshApprovalWorkflow.workflow.id, stepId: freshStep.id,
-    state: "WAITING_APPROVAL", receiptId: freshProposal.approvalId });
+    state: "WAITING_APPROVAL", receiptId: freshProposal.approvalId, planStepId: "rename-task" });
   await transitionAssistantWorkflow(user.id, freshApprovalWorkflow.workflow.id, "AWAITING_APPROVAL", "integration_preview");
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: cancelApprovalTarget.id } })).title, "Keep original title",
     "a fresh proposal remains unapplied until its own approval is received");
   assert.equal((await approveWorkflowChanges(user.id, freshProposal.approvalId)).appliedCount, 1);
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: cancelApprovalTarget.id } })).title, "Freshly approved title");
+
+  const recoveredFresh = await getSavedAssistantWorkflowPlan(user.id, freshApprovalWorkflow.workflow.id);
+  assert.equal(recoveredFresh.workflow.status, "COMMITTED");
+  assert.equal(recoveredFresh.recoveryBlocker, null);
+  assert.deepEqual(recoveredFresh.completedStepIds, ["rename-task"]);
+  assert.deepEqual(recoveredFresh.results["rename-task"], { appliedCount: 1 });
+  console.log("Verified saved plan binding, cancellation and fresh approval receipt recovery");
 
   const raceRequestId = randomUUID();
   const raceWorkflow = await beginAssistantWorkflow({ userId: user.id, requestId: raceRequestId,

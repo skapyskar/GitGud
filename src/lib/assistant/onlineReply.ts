@@ -6,11 +6,12 @@ type ApprovalChange = { kind: string; title: string; input?: Record<string, unkn
 export function decodeOnlineAssistantReply(ok: boolean, status: number, body: unknown,
   newOperationId: () => string = () => crypto.randomUUID()) {
   const data = jsonObject(body);
-  const reply = typeof data?.reply === "string" ? data.reply : typeof data?.error === "string" ? data.error
+  const hasReply = typeof data?.reply === "string" && data.reply.trim().length > 0;
+  const reply = hasReply ? String(data.reply) : typeof data?.error === "string" && data.error.trim() ? data.error
     : ok ? "GitGud received an empty or unreadable response. Try again." : `GitGud couldn’t finish the request (HTTP ${status}).`;
   const issue = typeof data?.issue === "string" ? data.issue :
-    !ok || typeof data?.reply !== "string" ? `http-${status}` : undefined;
-  const results = (ok && typeof data?.reply === "string" && Array.isArray(data.toolResults) ? data.toolResults : []).flatMap(value => {
+    !ok || !hasReply ? `http-${status}` : undefined;
+  const results = (ok && hasReply && Array.isArray(data.toolResults) ? data.toolResults : []).flatMap(value => {
     const record = jsonObject(value);
     return typeof record?.tool === "string" ? [{ tool: record.tool, ok: record.ok === true, result: jsonObject(record.result) }] : [];
   });

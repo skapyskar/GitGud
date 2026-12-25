@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/../prisma/generated/client";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { withActiveDeviceWrite, activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { expandWeeklyAvailability, validateWeeklyAvailabilityProfile } from "@/lib/assistant/weeklyAvailability";
 
@@ -46,14 +47,14 @@ export async function PUT(req: Request) {
   catch (error) { return json({ error: error instanceof Error ? error.message : "Availability windows overlap." }, 400); }
   try {
     const jsonProfile = JSON.parse(JSON.stringify(profile)) as Prisma.InputJsonValue;
-    const settings = await prisma.assistantSettings.upsert({
+    const settings = await withActiveDeviceWrite(userId, async tx => tx.assistantSettings.upsert({
       where: { userId },
       create: { userId, availabilityProfile: jsonProfile },
       update: { availabilityProfile: jsonProfile },
       select: { availabilityProfile: true },
-    });
+    }));
     return json({ profile: validateWeeklyAvailabilityProfile(settings.availabilityProfile) });
-  } catch {
-    return json({ error: "Could not save weekly availability. Try again." }, 503);
+  } catch (error) {
+    return activeDeviceLostResponse(error) ?? json({ error: "Could not save weekly availability. Try again." }, 503);
   }
 }

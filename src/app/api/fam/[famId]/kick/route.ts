@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { withFamMembershipTransaction } from "@/lib/famMembershipTransaction";
 import { requireUser } from "@/lib/api";
 import { requireRole, logActivity } from "@/lib/fam";
@@ -20,7 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ fam
       return NextResponse.json({ error: "Use the leave endpoint to remove yourself" }, { status: 400 });
     }
 
-    return await withFamMembershipTransaction(famId, async tx => {
+    return await withFamMembershipTransaction(user.id, famId, async tx => {
       const roleCheck = await requireRole(user.id, famId, ["OWNER", "ADMIN"], tx);
       if (roleCheck.error) return roleCheck.error;
 
@@ -46,6 +47,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ fam
       return NextResponse.json({ success: true });
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Kick member error:", err);
     return NextResponse.json({ error: "Failed to remove member" }, { status: 500 });
   }

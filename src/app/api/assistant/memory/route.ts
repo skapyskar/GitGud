@@ -1,3 +1,4 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "../../../../../prisma/generated/client";
 import { canonicalAutomaticPreference, canonicalAutomaticBatch, automaticPreference, memoryMode } from "@/lib/assistant/automaticMemory";
@@ -73,7 +74,7 @@ export async function PATCH(req: Request) {
   const mode = parsed.body.mode ?? (typeof parsed.body.enabled === "boolean" ? (parsed.body.enabled ? "manual" : "off") : null);
   if (mode !== "off" && mode !== "manual" && mode !== "automatic") return json({ error: "Choose a memory mode." }, 400);
   try {
-    const result = await prisma.$transaction(async tx => {
+    const result = await withActiveDeviceWrite(userId, async tx => {
       await lockMemoryAccount(tx, userId);
       const previous = await tx.assistantSettings.findUnique({ where: { userId }, select: settingFields });
       const data = { memoryEnabled: mode !== "off", memoryAutoVersion: mode === "automatic" ?
@@ -81,7 +82,9 @@ export async function PATCH(req: Request) {
       return tx.assistantSettings.upsert({ where: { userId }, create: { userId, onlineEnabled: false, ...data }, update: data, select: settingFields });
     });
     return json({ enabled: result.memoryEnabled, mode: memoryMode(result) });
-  } catch {
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     return json({ error: "Could not update the Skar memory setting." }, 503);
   }
 }
@@ -99,7 +102,7 @@ export async function POST(req: Request) {
     const candidates = canonicalAutomaticBatch(parsed.body.contents);
     if (!candidates || "content" in parsed.body || typeof parsed.body.autoVersion !== "string") return json({ error: "Invalid automatic preference batch." }, 400);
     try {
-      return await prisma.$transaction(async tx => {
+      return await withActiveDeviceWrite(userId, async tx => {
         await lockMemoryAccount(tx, userId);
         const settings = await tx.assistantSettings.findUnique({ where: { userId }, select: settingFields });
         if (!settings?.memoryEnabled || memoryMode(settings) !== "automatic" || settings.memoryAutoVersion !== parsed.body.autoVersion) return json({ error: "Automatic memory consent changed." }, 409);
@@ -120,7 +123,11 @@ export async function POST(req: Request) {
         }
         return json({ learned: memories.length > 0, memories }, memories.length ? 201 : 200);
       });
-    } catch { return json({ error: "Could not save these preferences." }, 503); }
+    } catch (error) {
+      const lost = activeDeviceLostResponse(error);
+      if (lost) return lost;
+      return json({ error: "Could not save these preferences." }, 503);
+    }
   }
   const candidate = automatic ? canonicalAutomaticPreference(parsed.body.content) : null;
   if (automatic && (!candidate || typeof parsed.body.autoVersion !== "string")) return json({ error: "Invalid automatic preference." }, 400);
@@ -128,7 +135,7 @@ export async function POST(req: Request) {
   if (!validated.valid) return json({ error: validated.error }, 400);
   const scope = candidate?.scope ?? (typeof parsed.body.scope === "string" && ["general", "schedule", "focus", "communication"].includes(parsed.body.scope) ? parsed.body.scope : "general");
   try {
-    return await prisma.$transaction(async tx => {
+    return await withActiveDeviceWrite(userId, async tx => {
       await lockMemoryAccount(tx, userId);
       const settings = await tx.assistantSettings.findUnique({ where: { userId }, select: settingFields });
       if (!settings?.memoryEnabled) return json({ error: "Enable memory in Assistant settings before saving preferences." }, 409);
@@ -157,7 +164,11 @@ export async function POST(req: Request) {
       const memory = await tx.assistantMemory.create({ data: { userId, content: validated.content, scope, sourceType: candidate ? "automatic" : "explicit" }, select: memoryFields });
       return json({ memory, ...(candidate && { learned: true }) }, 201);
     });
-  } catch { return json({ error: "Could not save this preference." }, 503); }
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not save this preference." }, 503);
+  }
 }
 
 export async function PUT(req: Request) {
@@ -172,7 +183,7 @@ export async function PUT(req: Request) {
   const scope = typeof parsed.body.scope === "string" && ["general", "schedule", "focus", "communication"].includes(parsed.body.scope) ? parsed.body.scope : "general";
   const id = parsed.body.id;
   try {
-    return await prisma.$transaction(async tx => {
+    return await withActiveDeviceWrite(userId, async tx => {
       await lockMemoryAccount(tx, userId);
       const settings = await tx.assistantSettings.findUnique({ where: { userId }, select: settingFields });
       if (!settings?.memoryEnabled) return json({ error: "Memory is off, so I did not update the preference." }, 409);
@@ -182,7 +193,11 @@ export async function PUT(req: Request) {
       const memory = await tx.assistantMemory.findFirst({ where: { id, userId }, select: memoryFields });
       return json({ memory });
     });
-  } catch { return json({ error: "Could not update this preference." }, 503); }
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not update this preference." }, 503);
+  }
 }
 
 export async function DELETE(req: Request) {
@@ -194,7 +209,7 @@ export async function DELETE(req: Request) {
   if (typeof parsed.body.id !== "string" || parsed.body.id.length > 100) return json({ error: "Choose a saved preference to delete." }, 400);
   const id = parsed.body.id;
   try {
-    return await prisma.$transaction(async tx => {
+    return await withActiveDeviceWrite(userId, async tx => {
       await lockMemoryAccount(tx, userId);
       const removed = await tx.assistantMemory.deleteMany({ where: { id, userId, kind: "preference" } });
       if (!removed.count) return json({ error: "That preference no longer exists." }, 404);
@@ -202,5 +217,9 @@ export async function DELETE(req: Request) {
       if (settings?.memoryAutoVersion) await tx.assistantSettings.update({ where: { userId }, data: { memoryAutoVersion: randomUUID() } });
       return json({ deleted: true });
     });
-  } catch { return json({ error: "Could not delete this preference." }, 503); }
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
+    return json({ error: "Could not delete this preference." }, 503);
+  }
 }

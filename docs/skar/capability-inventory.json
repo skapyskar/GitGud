@@ -1186,20 +1186,6 @@
     "auditDisposition": "Routes and components are source-mapped by domain; individual controls within each page are not all separately runtime-acceptance-tested. See domain evidence and limitations before treating a row as an E2E claim.",
     "apiOperations": [
       {
-        "route": "/assistant/approve/cancel",
-        "method": "POST",
-        "domain": "assistant/approve",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/approve/cancel"
-      },
-      {
         "route": "/assistant/approve",
         "method": "POST",
         "domain": "assistant/approve",
@@ -1212,6 +1198,20 @@
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "POST /assistant/approve"
+      },
+      {
+        "route": "/assistant/approve/cancel",
+        "method": "POST",
+        "domain": "assistant/approve",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /assistant/approve/cancel"
       },
       {
         "route": "/assistant/availability",
@@ -1258,8 +1258,22 @@
         "operation": "POST /assistant/chat"
       },
       {
-        "route": "/assistant/connection/probe",
+        "operation": "assistant.background-text",
         "method": "POST",
+        "route": "/assistant/background-text",
+        "domain": "assistant/chat",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account matching X-GitGud-Account; online AI enabled; rate limit and request deadline; existing durable workflow admission.",
+        "confirmation": "Explicit Ask AI command and existing online AI consent; text only; no action approvals or app mutations.",
+        "reversibility": "No app action to reverse; duplicate request IDs cannot initiate another provider execution; lost-answer recovery pending.",
+        "evidence": "src/app/api/assistant/background-text/route.ts; src/lib/assistant/chatRoute.ts; src/lib/assistant/backgroundTextProvider.ts; tests/assistant-background-text-route.test.mjs"
+      },
+      {
+        "route": "/assistant/connection",
+        "method": "DELETE",
         "domain": "assistant/connection",
         "assistantCapabilities": [],
         "status": "partial",
@@ -1269,7 +1283,7 @@
         "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/connection/probe"
+        "operation": "DELETE /assistant/connection"
       },
       {
         "route": "/assistant/connection",
@@ -1287,20 +1301,6 @@
       },
       {
         "route": "/assistant/connection",
-        "method": "PUT",
-        "domain": "assistant/connection",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "PUT /assistant/connection"
-      },
-      {
-        "route": "/assistant/connection",
         "method": "PATCH",
         "domain": "assistant/connection",
         "assistantCapabilities": [],
@@ -1315,7 +1315,7 @@
       },
       {
         "route": "/assistant/connection",
-        "method": "DELETE",
+        "method": "PUT",
         "domain": "assistant/connection",
         "assistantCapabilities": [],
         "status": "partial",
@@ -1325,7 +1325,35 @@
         "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "DELETE /assistant/connection"
+        "operation": "PUT /assistant/connection"
+      },
+      {
+        "route": "/assistant/connection/probe",
+        "method": "POST",
+        "domain": "assistant/connection",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /assistant/connection/probe"
+      },
+      {
+        "route": "/assistant/memory",
+        "method": "DELETE",
+        "domain": "assistant/memory",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "DELETE /assistant/memory"
       },
       {
         "route": "/assistant/memory",
@@ -1384,18 +1412,46 @@
         "operation": "PUT /assistant/memory"
       },
       {
-        "route": "/assistant/memory",
         "method": "DELETE",
-        "domain": "assistant/memory",
+        "route": "/assistant/quality",
+        "operation": "Delete own shared quality report",
+        "domain": "assistant",
         "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "DELETE /assistant/memory"
+        "status": "implemented",
+        "target": "web and Android",
+        "offline": "requires connectivity",
+        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
+        "confirmation": "Explicit consent for submission; UI confirms deletion",
+        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
+        "evidence": "src/app/api/assistant/quality/route.ts"
+      },
+      {
+        "method": "GET",
+        "route": "/assistant/quality",
+        "operation": "Read own quality report status or authorized aggregate",
+        "domain": "assistant",
+        "assistantCapabilities": [],
+        "status": "implemented",
+        "target": "web and Android",
+        "offline": "requires connectivity",
+        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
+        "confirmation": "Explicit consent for submission; UI confirms deletion",
+        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
+        "evidence": "src/app/api/assistant/quality/route.ts"
+      },
+      {
+        "method": "POST",
+        "route": "/assistant/quality",
+        "operation": "Submit explicitly approved diagnostic counts",
+        "domain": "assistant",
+        "assistantCapabilities": [],
+        "status": "implemented",
+        "target": "web and Android",
+        "offline": "requires connectivity",
+        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
+        "confirmation": "Explicit consent for submission; UI confirms deletion",
+        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
+        "evidence": "src/app/api/assistant/quality/route.ts"
       },
       {
         "route": "/assistant/receipt",
@@ -1410,38 +1466,6 @@
         "reversibility": "not applicable",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "GET /assistant/receipt"
-      },
-      {
-        "route": "/assistant/reminders/{reminderId}/delivery",
-        "method": "POST",
-        "domain": "assistant/reminders",
-        "assistantCapabilities": [
-          "assistant.reminders.create"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/reminders/{reminderId}/delivery"
-      },
-      {
-        "route": "/assistant/reminders/{reminderId}",
-        "method": "DELETE",
-        "domain": "assistant/reminders",
-        "assistantCapabilities": [
-          "assistant.reminders.create"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "DELETE /assistant/reminders/{reminderId}"
       },
       {
         "route": "/assistant/reminders",
@@ -1476,8 +1500,40 @@
         "operation": "POST /assistant/reminders"
       },
       {
-        "route": "/assistant/routines/{routineId}/run",
+        "route": "/assistant/reminders/{reminderId}",
+        "method": "DELETE",
+        "domain": "assistant/reminders",
+        "assistantCapabilities": [
+          "assistant.reminders.create"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "DELETE /assistant/reminders/{reminderId}"
+      },
+      {
+        "route": "/assistant/reminders/{reminderId}/delivery",
         "method": "POST",
+        "domain": "assistant/reminders",
+        "assistantCapabilities": [
+          "assistant.reminders.create"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /assistant/reminders/{reminderId}/delivery"
+      },
+      {
+        "route": "/assistant/routines",
+        "method": "DELETE",
         "domain": "assistant/routines",
         "assistantCapabilities": [
           "assistant.routines.manage"
@@ -1489,7 +1545,7 @@
         "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/routines/{routineId}/run"
+        "operation": "DELETE /assistant/routines"
       },
       {
         "route": "/assistant/routines",
@@ -1509,22 +1565,6 @@
       },
       {
         "route": "/assistant/routines",
-        "method": "POST",
-        "domain": "assistant/routines",
-        "assistantCapabilities": [
-          "assistant.routines.manage"
-        ],
-        "status": "implemented",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/routines"
-      },
-      {
-        "route": "/assistant/routines",
         "method": "PATCH",
         "domain": "assistant/routines",
         "assistantCapabilities": [
@@ -1541,7 +1581,7 @@
       },
       {
         "route": "/assistant/routines",
-        "method": "DELETE",
+        "method": "POST",
         "domain": "assistant/routines",
         "assistantCapabilities": [
           "assistant.routines.manage"
@@ -1553,11 +1593,27 @@
         "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "DELETE /assistant/routines"
+        "operation": "POST /assistant/routines"
       },
       {
-        "route": "/assistant/rules/events/receipt",
+        "route": "/assistant/routines/{routineId}/run",
         "method": "POST",
+        "domain": "assistant/routines",
+        "assistantCapabilities": [
+          "assistant.routines.manage"
+        ],
+        "status": "implemented",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /assistant/routines/{routineId}/run"
+      },
+      {
+        "route": "/assistant/rules",
+        "method": "DELETE",
         "domain": "assistant/rules",
         "assistantCapabilities": [],
         "status": "partial",
@@ -1567,21 +1623,7 @@
         "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/rules/events/receipt"
-      },
-      {
-        "route": "/assistant/rules/events",
-        "method": "POST",
-        "domain": "assistant/rules",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/rules/events"
+        "operation": "DELETE /assistant/rules"
       },
       {
         "route": "/assistant/rules",
@@ -1599,20 +1641,6 @@
       },
       {
         "route": "/assistant/rules",
-        "method": "POST",
-        "domain": "assistant/rules",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /assistant/rules"
-      },
-      {
-        "route": "/assistant/rules",
         "method": "PATCH",
         "domain": "assistant/rules",
         "assistantCapabilities": [],
@@ -1624,6 +1652,20 @@
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "PATCH /assistant/rules"
+      },
+      {
+        "route": "/assistant/rules",
+        "method": "POST",
+        "domain": "assistant/rules",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /assistant/rules"
       },
       {
         "route": "/assistant/rules",
@@ -1640,8 +1682,8 @@
         "operation": "PUT /assistant/rules"
       },
       {
-        "route": "/assistant/rules",
-        "method": "DELETE",
+        "route": "/assistant/rules/events",
+        "method": "POST",
         "domain": "assistant/rules",
         "assistantCapabilities": [],
         "status": "partial",
@@ -1651,7 +1693,21 @@
         "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "DELETE /assistant/rules"
+        "operation": "POST /assistant/rules/events"
+      },
+      {
+        "route": "/assistant/rules/events/receipt",
+        "method": "POST",
+        "domain": "assistant/rules",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /assistant/rules/events/receipt"
       },
       {
         "route": "/assistant/sessions",
@@ -1696,6 +1752,20 @@
         "operation": "PUT /assistant/sessions"
       },
       {
+        "route": "/assistant/workflow",
+        "method": "GET",
+        "domain": "assistant/workflow",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "GET /assistant/workflow"
+      },
+      {
         "route": "/assistant/workflow/cancel",
         "method": "POST",
         "domain": "assistant/workflow",
@@ -1724,18 +1794,18 @@
         "operation": "POST /assistant/workflow/device"
       },
       {
-        "route": "/assistant/workflow",
+        "route": "/auth/complete-profile",
         "method": "GET",
-        "domain": "assistant/workflow",
+        "domain": "authentication",
         "assistantCapabilities": [],
-        "status": "partial",
+        "status": "intentionally-restricted",
         "target": "server",
         "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "read-only",
-        "reversibility": "not applicable",
+        "authorization": "Authenticated account plus matching X-GitGud-Account; no password/hash returned",
+        "confirmation": "Read only",
+        "reversibility": "Read only",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "GET /assistant/workflow"
+        "operation": "Read current account username and password setup status"
       },
       {
         "route": "/auth/complete-profile",
@@ -1820,6 +1890,202 @@
         "reversibility": "not applicable",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "GET /auth/username-available"
+      },
+      {
+        "route": "/fam/challenges/{challengeId}/contribute",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.challenges.contribute.propose"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/challenges/{challengeId}/contribute"
+      },
+      {
+        "route": "/fam/challenges/{challengeId}/respond",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.challenges.respond.propose"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/challenges/{challengeId}/respond"
+      },
+      {
+        "route": "/fam/create",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/create"
+      },
+      {
+        "route": "/fam/goals/{goalId}/contribute",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.goals.contribute.propose"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/goals/{goalId}/contribute"
+      },
+      {
+        "route": "/fam/goals/{goalId}/vote",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.goals.vote.propose"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/goals/{goalId}/vote"
+      },
+      {
+        "method": "DELETE",
+        "route": "/fam/invite",
+        "operation": "Revoke a pending single-use Fam invitation",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account; optional account binding; owner/admin revalidated within Fam transaction",
+        "confirmation": "Explicit Revoke action in Fam invitation UI; not an assistant tool",
+        "reversibility": "Revocation deletes the pending link; issue a new link if needed",
+        "evidence": "src/app/api/fam/invite/route.ts"
+      },
+      {
+        "route": "/fam/invite",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.invites.propose"
+        ],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/invite"
+      },
+      {
+        "method": "POST",
+        "route": "/fam/invite/preview",
+        "operation": "Preview a single-use Fam invitation",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account; optional account binding; unexpired pending link and active owner/admin issuer required",
+        "confirmation": "Read-only preview; separate explicit confirmation required to join",
+        "reversibility": "Read-only; no membership mutation",
+        "evidence": "src/app/api/fam/invite/preview/route.ts"
+      },
+      {
+        "route": "/fam/invite/respond",
+        "method": "POST",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
+        "reversibility": "operation-specific; see domain matrix and underlying route/service",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "POST /fam/invite/respond"
+      },
+      {
+        "route": "/fam/mine",
+        "method": "GET",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.memberships.read"
+        ],
+        "status": "implemented",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "GET /fam/mine"
+      },
+      {
+        "route": "/fam/rankings",
+        "method": "GET",
+        "domain": "fam",
+        "assistantCapabilities": [
+          "fam.memberships.read"
+        ],
+        "status": "implemented",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "GET /fam/rankings"
+      },
+      {
+        "route": "/fam/user-search",
+        "method": "GET",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "GET /fam/user-search"
+      },
+      {
+        "route": "/fam/{famId}",
+        "method": "GET",
+        "domain": "fam",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "authenticated account-scoped handler",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
+        "operation": "GET /fam/{famId}"
       },
       {
         "route": "/fam/{famId}/achievements",
@@ -1966,20 +2232,6 @@
         "operation": "POST /fam/{famId}/leave"
       },
       {
-        "route": "/fam/{famId}",
-        "method": "GET",
-        "domain": "fam",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "read-only",
-        "reversibility": "not applicable",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "GET /fam/{famId}"
-      },
-      {
         "route": "/fam/{famId}/season",
         "method": "GET",
         "domain": "fam",
@@ -2008,160 +2260,6 @@
         "operation": "POST /fam/{famId}/transfer-ownership"
       },
       {
-        "route": "/fam/challenges/{challengeId}/contribute",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.challenges.contribute.propose"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/challenges/{challengeId}/contribute"
-      },
-      {
-        "route": "/fam/challenges/{challengeId}/respond",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.challenges.respond.propose"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/challenges/{challengeId}/respond"
-      },
-      {
-        "route": "/fam/create",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/create"
-      },
-      {
-        "route": "/fam/goals/{goalId}/contribute",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.goals.contribute.propose"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/goals/{goalId}/contribute"
-      },
-      {
-        "route": "/fam/goals/{goalId}/vote",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.goals.vote.propose"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/goals/{goalId}/vote"
-      },
-      {
-        "route": "/fam/invite/respond",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/invite/respond"
-      },
-      {
-        "route": "/fam/invite",
-        "method": "POST",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.invites.propose"
-        ],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "operation-specific UI/API confirmation; assistant preview/approval only where listed",
-        "reversibility": "operation-specific; see domain matrix and underlying route/service",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "POST /fam/invite"
-      },
-      {
-        "route": "/fam/mine",
-        "method": "GET",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.memberships.read"
-        ],
-        "status": "implemented",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "read-only",
-        "reversibility": "not applicable",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "GET /fam/mine"
-      },
-      {
-        "route": "/fam/rankings",
-        "method": "GET",
-        "domain": "fam",
-        "assistantCapabilities": [
-          "fam.memberships.read"
-        ],
-        "status": "implemented",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "read-only",
-        "reversibility": "not applicable",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "GET /fam/rankings"
-      },
-      {
-        "route": "/fam/user-search",
-        "method": "GET",
-        "domain": "fam",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "authenticated account-scoped handler",
-        "confirmation": "read-only",
-        "reversibility": "not applicable",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "GET /fam/user-search"
-      },
-      {
         "route": "/mobile/health",
         "method": "GET",
         "domain": "native-health",
@@ -2174,6 +2272,20 @@
         "reversibility": "not applicable",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "GET /mobile/health"
+      },
+      {
+        "route": "/session/active-device",
+        "method": "POST",
+        "domain": "authentication",
+        "assistantCapabilities": [],
+        "status": "intentionally-restricted",
+        "target": "server",
+        "offline": "unavailable",
+        "authorization": "Authenticated account binding and ownership credentials",
+        "confirmation": "Internal device ownership lifecycle; never assistant-callable",
+        "reversibility": "Release or expiration permits subsequent acquisition",
+        "evidence": "Route implemented; ownership integration verification pending",
+        "operation": "POST /session/active-device"
       },
       {
         "route": "/stats/daylogs",
@@ -2206,20 +2318,6 @@
         "operation": "GET /sync/pull"
       },
       {
-        "route": "/sync/realtime-token",
-        "method": "GET",
-        "domain": "sync",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable; incremental HTTP pull remains the fallback",
-        "authorization": "authenticated account-header match; short-lived account-scoped token; browser key restricted to anon/publishable keys",
-        "confirmation": "read-only",
-        "reversibility": "not applicable",
-        "evidence": "local token and browser integration tests pass with Realtime disabled; hosted Supabase delivery is unverified",
-        "operation": "GET /sync/realtime-token"
-      },
-      {
         "route": "/sync/push",
         "method": "POST",
         "domain": "sync",
@@ -2232,6 +2330,20 @@
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "POST /sync/push"
+      },
+      {
+        "route": "/sync/realtime-token",
+        "method": "GET",
+        "domain": "sync",
+        "assistantCapabilities": [],
+        "status": "partial",
+        "target": "server",
+        "offline": "unavailable; incremental HTTP pull remains the fallback",
+        "authorization": "authenticated account-header match; short-lived account-scoped token; browser key restricted to anon/publishable keys",
+        "confirmation": "read-only",
+        "reversibility": "not applicable",
+        "evidence": "local token and browser integration tests pass with Realtime disabled; hosted Supabase delivery is unverified",
+        "operation": "GET /sync/realtime-token"
       },
       {
         "route": "/tasks/complete",
@@ -2314,93 +2426,9 @@
         "reversibility": "operation-specific; see domain matrix and underlying route/service",
         "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
         "operation": "PATCH /tasks/update"
-      },
-      {
-        "method": "DELETE",
-        "route": "/fam/invite",
-        "operation": "Revoke a pending single-use Fam invitation",
-        "domain": "fam",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "Authenticated account; optional account binding; owner/admin revalidated within Fam transaction",
-        "confirmation": "Explicit Revoke action in Fam invitation UI; not an assistant tool",
-        "reversibility": "Revocation deletes the pending link; issue a new link if needed",
-        "evidence": "src/app/api/fam/invite/route.ts"
-      },
-      {
-        "method": "POST",
-        "route": "/fam/invite/preview",
-        "operation": "Preview a single-use Fam invitation",
-        "domain": "fam",
-        "assistantCapabilities": [],
-        "status": "partial",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "Authenticated account; optional account binding; unexpired pending link and active owner/admin issuer required",
-        "confirmation": "Read-only preview; separate explicit confirmation required to join",
-        "reversibility": "Read-only; no membership mutation",
-        "evidence": "src/app/api/fam/invite/preview/route.ts"
-      },
-      {
-        "route": "/auth/complete-profile",
-        "method": "GET",
-        "domain": "authentication",
-        "assistantCapabilities": [],
-        "status": "intentionally-restricted",
-        "target": "server",
-        "offline": "unavailable",
-        "authorization": "Authenticated account plus matching X-GitGud-Account; no password/hash returned",
-        "confirmation": "Read only",
-        "reversibility": "Read only",
-        "evidence": "route source inspected; E2E evidence is separately stated in the domain matrix",
-        "operation": "Read current account username and password setup status"
-      },
-      {
-        "method": "DELETE",
-        "route": "/assistant/quality",
-        "operation": "Delete own shared quality report",
-        "domain": "assistant",
-        "assistantCapabilities": [],
-        "status": "implemented",
-        "target": "web and Android",
-        "offline": "requires connectivity",
-        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
-        "confirmation": "Explicit consent for submission; UI confirms deletion",
-        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
-        "evidence": "src/app/api/assistant/quality/route.ts"
-      },
-      {
-        "method": "GET",
-        "route": "/assistant/quality",
-        "operation": "Read own quality report status or authorized aggregate",
-        "domain": "assistant",
-        "assistantCapabilities": [],
-        "status": "implemented",
-        "target": "web and Android",
-        "offline": "requires connectivity",
-        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
-        "confirmation": "Explicit consent for submission; UI confirms deletion",
-        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
-        "evidence": "src/app/api/assistant/quality/route.ts"
-      },
-      {
-        "method": "POST",
-        "route": "/assistant/quality",
-        "operation": "Submit explicitly approved diagnostic counts",
-        "domain": "assistant",
-        "assistantCapabilities": [],
-        "status": "implemented",
-        "target": "web and Android",
-        "offline": "requires connectivity",
-        "authorization": "Authenticated session and account header; aggregate requires server-side user-ID allowlist",
-        "confirmation": "Explicit consent for submission; UI confirms deletion",
-        "reversibility": "Own snapshot can be deleted; aggregate access is logged",
-        "evidence": "src/app/api/assistant/quality/route.ts"
       }
     ],
-    "apiOperationCount": 83,
+    "apiOperationCount": 85,
     "sourceInventoryPaths": [
       "src/app/api/assistant/approve/cancel/route.ts",
       "src/app/api/assistant/approve/route.ts",
@@ -2451,6 +2479,7 @@
       "src/app/api/fam/rankings/route.ts",
       "src/app/api/fam/user-search/route.ts",
       "src/app/api/mobile/health/route.ts",
+      "src/app/api/session/active-device/route.ts",
       "src/app/api/stats/daylogs/route.ts",
       "src/app/api/sync/pull/route.ts",
       "src/app/api/sync/push/route.ts",

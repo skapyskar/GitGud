@@ -184,3 +184,25 @@ test("preference changes are recognized separately from task actions", () => {
   }
   assert.equal(isPreferenceManagementMutation("I prefer studying in the morning"), false);
 });
+
+test("possessive weekday and habit questions stay local even with a provider", () => {
+  for (const [text, expected] of [
+    ["what are my monday tasks?", { kind: "list", list: "weekday", weekday: 1, nextWeek: false }],
+    ["what are my habits?", { kind: "list", list: "habits" }],
+    ["Which are my next Friday tasks?", { kind: "list", list: "weekday", weekday: 5, nextWeek: true }],
+  ]) {
+    const command = interpretedCommand(text);
+    assert.deepEqual(command, expected, text);
+    for (const onlineEnabled of [false, true]) assert.equal(localCommandRoute(text, command, { onlineEnabled, history: [] }).route, "local");
+  }
+});
+
+
+test("an explicit task inventory after a task-or-Fam clarification remains local", () => {
+  const history = ["How many open teams I have and give their titles only", "Do you mean open tasks, or your Fams (teams)? I can list task titles or Fam names."];
+  const text = "How many open tasks do I have and give their titles only";
+  assert.deepEqual(interpretedCommand(text), { kind: "search", query: "", list: "all", status: "open", titlesOnly: true });
+  for (const onlineEnabled of [false, true]) assert.equal(route(text, { history, onlineEnabled }).route, "local");
+  assert.equal(route("How many teams do I have and give their names only", { history }).route, "online");
+  assert.equal(route("How many open tasks do I have and give their titles only and show my Fams", { history }).route, "online");
+});

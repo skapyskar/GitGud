@@ -1270,7 +1270,7 @@ export type AssistantRuleEventFindManyArgs<ExtArgs extends runtime.Types.Extensi
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AssistantRuleEvents.
    */
   distinct?: Prisma.AssistantRuleEventScalarFieldEnum | Prisma.AssistantRuleEventScalarFieldEnum[]

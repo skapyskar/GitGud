@@ -4,7 +4,7 @@ import { SESSION_COOKIE_NAME, SESSION_COOKIE_OPTIONS } from "@/lib/auth-session"
 import { prisma } from "@/lib/db";
 
 export async function POST(request: NextRequest) {
-  const auth = await requireUser();
+  const auth = await requireUser({ allowWithoutLease: true });
   if (auth.error) return auth.error;
   if (request.headers.get("X-GitGud-Account") !== auth.user.id) {
     return NextResponse.json({ error: "Account mismatch" }, { status: 403 });

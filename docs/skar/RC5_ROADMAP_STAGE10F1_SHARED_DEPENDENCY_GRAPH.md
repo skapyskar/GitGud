@@ -1,0 +1,7 @@
+# RC5 Stage 10F1 — Shared dependency graph semantics
+
+Server plan validation, execution readiness and journal recovery share a runtime-neutral DAG contract with the local receipt projection. Topological ordering is stable within layers. Restored completed nodes must form a dependency-closed set on a valid graph; cyclic, dangling, duplicate and self edges fail closed. Local receipts retain their original shape and authorization: one or two reviewed edits, optional ordered dependency, and at most one terminal capability. Local admission and status use the common graph/evidence checks; authoritative receipt validation and outbox fences remain in their original transactions. Missing or uncertain evidence cannot release an edge. No new permissions, scheduling, API or schema changes.
+
+This is not a general local DAG scheduler: multiple terminal effects, persistent per-node admissions, and device-containing routine execution are not enabled. The existing server executor remains bounded to eight steps and retains its stop-on-failure behavior. Live server/device acceptance and full-project compilation remain pending.
+
+Verification: 126 focused tests passed; 710/723 wider assistant tests passed, with the same 13 failing cases as the prior source export. Seven new tests. Full TypeScript verification is blocked by missing dependencies; the changed server planner still reports the existing missing node:crypto declaration.

@@ -437,7 +437,8 @@ export const ModelName = {
   ReminderDelivery: 'ReminderDelivery',
   TaskTombstone: 'TaskTombstone',
   AssistantQualityReport: 'AssistantQualityReport',
-  AuthAttemptLimit: 'AuthAttemptLimit'
+  AuthAttemptLimit: 'AuthAttemptLimit',
+  ActiveDeviceLease: 'ActiveDeviceLease'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -453,7 +454,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "taskChangeClock" | "taskChange" | "syncChangeClock" | "syncChange" | "user" | "taskReward" | "task" | "dayLog" | "inventoryItem" | "fam" | "famMembership" | "famInvite" | "famGoal" | "famGoalVote" | "famAchievement" | "famActivity" | "famChallenge" | "famSeason" | "famDailyStat" | "account" | "session" | "verificationToken" | "syncMutation" | "assistantActionLog" | "assistantWorkflow" | "assistantWorkflowEvent" | "assistantWorkflowStep" | "assistantRoutine" | "assistantRoutineVersion" | "assistantRoutineRun" | "assistantRule" | "assistantRuleEvent" | "assistantConnection" | "assistantSettings" | "assistantSession" | "assistantMemory" | "reminder" | "reminderDelivery" | "taskTombstone" | "assistantQualityReport" | "authAttemptLimit"
+    modelProps: "taskChangeClock" | "taskChange" | "syncChangeClock" | "syncChange" | "user" | "taskReward" | "task" | "dayLog" | "inventoryItem" | "fam" | "famMembership" | "famInvite" | "famGoal" | "famGoalVote" | "famAchievement" | "famActivity" | "famChallenge" | "famSeason" | "famDailyStat" | "account" | "session" | "verificationToken" | "syncMutation" | "assistantActionLog" | "assistantWorkflow" | "assistantWorkflowEvent" | "assistantWorkflowStep" | "assistantRoutine" | "assistantRoutineVersion" | "assistantRoutineRun" | "assistantRule" | "assistantRuleEvent" | "assistantConnection" | "assistantSettings" | "assistantSession" | "assistantMemory" | "reminder" | "reminderDelivery" | "taskTombstone" | "assistantQualityReport" | "authAttemptLimit" | "activeDeviceLease"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -3491,6 +3492,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ActiveDeviceLease: {
+      payload: Prisma.$ActiveDeviceLeasePayload<ExtArgs>
+      fields: Prisma.ActiveDeviceLeaseFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ActiveDeviceLeaseFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ActiveDeviceLeaseFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>
+        }
+        findFirst: {
+          args: Prisma.ActiveDeviceLeaseFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ActiveDeviceLeaseFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>
+        }
+        findMany: {
+          args: Prisma.ActiveDeviceLeaseFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>[]
+        }
+        create: {
+          args: Prisma.ActiveDeviceLeaseCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>
+        }
+        createMany: {
+          args: Prisma.ActiveDeviceLeaseCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ActiveDeviceLeaseCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>[]
+        }
+        delete: {
+          args: Prisma.ActiveDeviceLeaseDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>
+        }
+        update: {
+          args: Prisma.ActiveDeviceLeaseUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>
+        }
+        deleteMany: {
+          args: Prisma.ActiveDeviceLeaseDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ActiveDeviceLeaseUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ActiveDeviceLeaseUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>[]
+        }
+        upsert: {
+          args: Prisma.ActiveDeviceLeaseUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ActiveDeviceLeasePayload>
+        }
+        aggregate: {
+          args: Prisma.ActiveDeviceLeaseAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateActiveDeviceLease>
+        }
+        groupBy: {
+          args: Prisma.ActiveDeviceLeaseGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ActiveDeviceLeaseGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ActiveDeviceLeaseCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ActiveDeviceLeaseCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -4115,6 +4190,17 @@ export const AuthAttemptLimitScalarFieldEnum = {
 export type AuthAttemptLimitScalarFieldEnum = (typeof AuthAttemptLimitScalarFieldEnum)[keyof typeof AuthAttemptLimitScalarFieldEnum]
 
 
+export const ActiveDeviceLeaseScalarFieldEnum = {
+  userId: 'userId',
+  holderHash: 'holderHash',
+  leaseId: 'leaseId',
+  kind: 'kind',
+  expiresAt: 'expiresAt'
+} as const
+
+export type ActiveDeviceLeaseScalarFieldEnum = (typeof ActiveDeviceLeaseScalarFieldEnum)[keyof typeof ActiveDeviceLeaseScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -4474,7 +4560,7 @@ export interface PrismaClientBaseOptions {
    * A value of `0` can be used to disable the cache entirely. A higher cache size can improve
    * performance for applications that execute a large number of unique queries, while a smaller
    * cache size can reduce memory usage.
-   *
+   * 
    * @example
    * ```
    * const prisma = new PrismaClient({
@@ -4488,13 +4574,13 @@ export interface PrismaClientBaseOptions {
 
 /**
  * `PrismaClient` options for connecting to your database through Prisma Accelerate instead of a driver adapter.
- *
+ * 
  * Learn more: https://pris.ly/d/accelerate
  */
 export interface PrismaClientOptionsWithAccelerateUrl extends PrismaClientBaseOptions {
   /**
    * The Prisma Accelerate connection URL. Use this option to connect to your database through Prisma Accelerate instead of using a driver adapter to connect directly.
-   *
+   * 
    * Learn more: https://pris.ly/d/accelerate
    */
   accelerateUrl: string
@@ -4503,22 +4589,22 @@ export interface PrismaClientOptionsWithAccelerateUrl extends PrismaClientBaseOp
 
 /**
  * `PrismaClient` options for connecting to your database through a driver adapter. This is the common case in Prisma 7.
- *
+ * 
  * Learn more: https://pris.ly/d/driver-adapters
  */
 export interface PrismaClientOptionsWithAdapter extends PrismaClientBaseOptions {
   /**
    * A driver adapter that PrismaClient uses to connect to your database, such as the ones provided by `@prisma/adapter-pg`, `@prisma/adapter-libsql`, `@prisma/adapter-planetscale`, etc.
-   *
+   * 
    * A driver adapter is **required** unless you connect to your database through Prisma Accelerate (in which case use `accelerateUrl` instead).
-   *
+   * 
    * Learn more: https://pris.ly/d/driver-adapters
-   *
+   * 
    * @example
    * ```ts
    * import { PrismaPg } from '@prisma/adapter-pg'
    * import { PrismaClient } from './generated/prisma/client'
-   *
+   * 
    * const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL })
    * const prisma = new PrismaClient({ adapter })
    * ```
@@ -4529,9 +4615,9 @@ export interface PrismaClientOptionsWithAdapter extends PrismaClientBaseOptions 
 
 /**
  * Options passed to the `PrismaClient` constructor.
- *
+ * 
  * A driver adapter (or, alternatively, a Prisma Accelerate URL) is **required**. See {@link PrismaClientOptionsWithAdapter} and {@link PrismaClientOptionsWithAccelerateUrl} for the two variants. All other properties live in {@link PrismaClientBaseOptions} and are optional.
- *
+ * 
  * Learn more about driver adapters: https://pris.ly/d/driver-adapters
  */
 export type PrismaClientOptions = PrismaClientOptionsWithAccelerateUrl | PrismaClientOptionsWithAdapter
@@ -4577,6 +4663,7 @@ export type GlobalOmitConfig = {
   taskTombstone?: Prisma.TaskTombstoneOmit
   assistantQualityReport?: Prisma.AssistantQualityReportOmit
   authAttemptLimit?: Prisma.AuthAttemptLimitOmit
+  activeDeviceLease?: Prisma.ActiveDeviceLeaseOmit
 }
 
 /* Types for Logging */

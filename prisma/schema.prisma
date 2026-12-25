@@ -116,6 +116,7 @@ model SyncChange {
 }
 
 model User {
+  activeDeviceLease ActiveDeviceLease?
   taskChangeClock TaskChangeClock?
   taskChanges     TaskChange[]
   syncChangeClock SyncChangeClock?
@@ -799,4 +800,14 @@ model AuthAttemptLimit {
   expiresAt DateTime
 
   @@index([expiresAt])
+}
+
+// Independent control-plane lease; no sync invalidation triggers.
+model ActiveDeviceLease {
+  userId     String   @id
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  holderHash String
+  leaseId    String
+  kind       String
+  expiresAt  DateTime @db.Timestamptz(3)
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { activeDeviceLostResponse } from "@/lib/activeDeviceRequest";
 import { requireUser } from "@/lib/api";
 import { logActivity } from "@/lib/fam";
 import { CHALLENGE_WIN_COINS, CHALLENGE_WIN_XP } from "@/lib/fam-constants";
@@ -63,6 +64,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
         opponentProgress: nextOpponentProgress, winnerId } };
     });
   } catch (err) {
+    const lost = activeDeviceLostResponse(err);
+    if (lost) return lost;
     console.error("Contribute to challenge error:", err);
     return NextResponse.json({ error: "Failed to contribute. If the result is uncertain, retry the same confirmation." }, { status: 500 });
   }

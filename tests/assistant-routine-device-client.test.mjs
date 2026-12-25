@@ -15,7 +15,7 @@ test("a pending Focus action is claimed once and an interrupted action is not re
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: { request: async (_key, callback) => callback() } } });
   globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   globalThis.window = { dispatchEvent(event) { executions++; event.detail.handled = true;
-    if (event.type === "gitgud:start-focus") event.detail.state = { state: "running", remainingSeconds: 1500, durationSeconds: 1500, taskId: null, taskTitle: null };
+    if (event.type === "gitgud:focus-authority-command") event.detail.pending = Promise.resolve({success:true,message:"Started a 25-minute focus session.",state:{ state: "running", remainingSeconds: 1500, durationSeconds: 1500, taskId: null, taskTitle: null }});
     return true; } };
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);

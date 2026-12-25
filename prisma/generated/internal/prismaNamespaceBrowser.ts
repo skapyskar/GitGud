@@ -91,7 +91,8 @@ export const ModelName = {
   ReminderDelivery: 'ReminderDelivery',
   TaskTombstone: 'TaskTombstone',
   AssistantQualityReport: 'AssistantQualityReport',
-  AuthAttemptLimit: 'AuthAttemptLimit'
+  AuthAttemptLimit: 'AuthAttemptLimit',
+  ActiveDeviceLease: 'ActiveDeviceLease'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -693,6 +694,17 @@ export const AuthAttemptLimitScalarFieldEnum = {
 } as const
 
 export type AuthAttemptLimitScalarFieldEnum = (typeof AuthAttemptLimitScalarFieldEnum)[keyof typeof AuthAttemptLimitScalarFieldEnum]
+
+
+export const ActiveDeviceLeaseScalarFieldEnum = {
+  userId: 'userId',
+  holderHash: 'holderHash',
+  leaseId: 'leaseId',
+  kind: 'kind',
+  expiresAt: 'expiresAt'
+} as const
+
+export type ActiveDeviceLeaseScalarFieldEnum = (typeof ActiveDeviceLeaseScalarFieldEnum)[keyof typeof ActiveDeviceLeaseScalarFieldEnum]
 
 
 export const SortOrder = {

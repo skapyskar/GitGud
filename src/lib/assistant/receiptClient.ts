@@ -5,10 +5,10 @@ interface ActionReceipt {
   changes?: Array<{ title: string | null; kind: string | null; fields: Array<{ field: string; value: unknown }> }>;
 }
 
-export async function fetchActionReceipt(userId: string, requestId: string, request: typeof fetch = fetch): Promise<ActionReceipt[] | null> {
+export async function fetchActionReceipt(userId: string, requestId: string, request: typeof fetch = fetch, signal?: AbortSignal): Promise<ActionReceipt[] | null> {
   try {
     const response = await request(`/api/assistant/receipt?requestId=${encodeURIComponent(requestId)}`, {
-      headers: { "X-GitGud-Account": userId }, cache: "no-store",
+      headers: { "X-GitGud-Account": userId }, cache: "no-store", signal,
     });
     if (!response.ok) return null;
     const data = jsonObject(await response.json().catch(() => null));
@@ -35,10 +35,10 @@ export async function fetchActionReceipt(userId: string, requestId: string, requ
   } catch { return null; }
 }
 
-export async function fetchAssistantWorkflow(userId: string, requestId: string, request: typeof fetch = fetch): Promise<Record<string, unknown> | null> {
+export async function fetchAssistantWorkflow(userId: string, requestId: string, request: typeof fetch = fetch, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   try {
     const response = await request(`/api/assistant/workflow?requestId=${encodeURIComponent(requestId)}`, {
-      headers: { "X-GitGud-Account": userId }, cache: "no-store",
+      headers: { "X-GitGud-Account": userId }, cache: "no-store", signal,
     });
     const value = jsonObject(await response.json().catch(() => null));
     return response.ok ? value ?? null : null;

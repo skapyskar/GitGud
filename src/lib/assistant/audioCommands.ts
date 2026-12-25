@@ -121,7 +121,8 @@ export async function dispatchAudioCommand(command: AudioCommand): Promise<strin
 }
 
 /** Execute through the mounted platform player and capture its state after the action. */
-export async function dispatchAudioCommandVerified(command: AudioCommand): Promise<VerifiedAudioCommandResult> {
+export async function dispatchAudioCommandVerified(command: AudioCommand, current:()=>boolean = ()=>true): Promise<VerifiedAudioCommandResult> {
+  if (!current()) return { success:false, message:"The audio request is no longer authorized." };
   if (command.kind === "music" && command.action === "search") {
     const matches = searchMusicTracks(command.query);
     return { success: true, message: matches.length ? `Found ${matches.length} matching tracks.` : "No matching tracks were found.",
@@ -133,8 +134,10 @@ export async function dispatchAudioCommandVerified(command: AudioCommand): Promi
   if (!detail.handled || !detail.execute) return { success: false, message: "I couldn’t reach the audio controls. Open Focus → Audio and try again." };
   try {
     const before = detail.snapshot ? await detail.snapshot() : undefined;
+    if (!current()) return { success:false, message:"The audio request is no longer authorized." };
     const message = await detail.execute();
     const state = detail.snapshot ? await detail.snapshot() : undefined;
+    if (!current()) return { success:false, message:"The audio request is no longer authorized." };
     const success = command.kind === "music" && command.action === "status" || command.kind === "ambience" && "action" in command && command.action === "status"
       ? !!state
       : command.kind === "ambience" ? "key" in command && !!state && state[command.key] === command.enabled

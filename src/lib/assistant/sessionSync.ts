@@ -112,7 +112,7 @@ export function normalizeAssistantSessions(value: unknown): { sessions: SyncedAs
   return { sessions };
 }
 
-/** Resolve edits by newest timestamp and retain all starred plus two recent working sessions. */
+/** Resolve edits by newest timestamp without silently deleting older chats. */
 export function mergeAssistantSessions(...lists: SyncedAssistantSession[][]): SyncedAssistantSession[] {
   const merged = new Map<string, SyncedAssistantSession>();
   for (const list of lists) for (const session of list) {
@@ -120,6 +120,5 @@ export function mergeAssistantSessions(...lists: SyncedAssistantSession[][]): Sy
     if (!previous || Date.parse(session.updatedAt) >= Date.parse(previous.updatedAt)) merged.set(session.id, session);
   }
   const all = [...merged.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  return [...all.filter(session => session.starred), ...all.filter(session => !session.starred).slice(0, 2)]
-    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  return all;
 }

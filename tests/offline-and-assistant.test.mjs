@@ -818,3 +818,48 @@ test("offline progress summary includes rank and coins and labels stale cached t
     "Your last synced totals: level 2 · Script Kiddie, 500 XP, 50 coins, and a 3-day streak. 1500 XP to the next level.");
   assert.match(gamMod.formatProgressSummary({ xp: 10, coins: 1, streakDays: 0, synced: false }), /changes waiting to sync/);
 });
+
+test("background sync shares the task cursor, preserves the UI shared cursor and durably acknowledges stable outbox IDs", async () => {
+  const userId = "background_sync_transaction_test";
+  const original = Object.getOwnPropertyDescriptor(globalThis,"navigator");
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{onLine:true,locks:{request:async(name,options,callback)=>{assert.equal(name,`gitgud-sync-${userId}`);assert.equal(options.ifAvailable,true);return callback({name});}}}});
+  try {
+    await dbMod.clearAccountData(userId);
+    await dbMod.setMeta(userId,"sharedChangeCursor","3");
+    const row=await syncMod.enqueueOfflineMutation(userId,"CREATE_TASK","TASK","local_bg",{title:"Background",type:"DAILY",tier:"C"});
+    const paths=[];
+    const result=await syncMod.synchronizeNow(userId,false,{current:()=>true,request:async(path,init)=>{
+      paths.push(path);
+      if(path==="/api/sync/push"){
+        assert.equal(JSON.parse(init.body).mutations[0].clientMutationId,row.clientMutationId);
+        return new Response(JSON.stringify({results:[{clientMutationId:row.clientMutationId,status:"APPLIED",data:{task:{id:"local_bg",title:"Background",userId,version:1}}}]}));
+      }
+      assert.match(path,/sharedAfter=3&sharedBootstrap=1&limit=25$/);
+      return new Response(JSON.stringify({serverTime:new Date().toISOString(),hasMore:false,nextCursor:"8",tasks:[],deletedTaskIds:[],sharedCursor:"5",sharedSnapshotIncluded:true}));
+    }});
+    assert.equal(paths.length,2);assert.equal(result.pendingCount,0);
+    assert.equal(await dbMod.getMeta(userId,"taskChangeCursor"),"8");
+    assert.equal(await dbMod.getMeta(userId,"sharedChangeCursor"),"3");
+    assert.equal(await dbMod.getMeta(userId,"sharedChangeBootstrappedV2"),null);
+    assert.equal(await dbMod.getMeta(userId,syncMod.BACKGROUND_PULL_REQUIRED),false);
+    assert.equal((await dbMod.getLocalTasks(userId))[0].id,"local_bg");
+  } finally {if(original)Object.defineProperty(globalThis,"navigator",original);else delete globalThis.navigator;}
+});
+
+test("lost pull response retains a durable catch-up marker after the mutation was acknowledged", async () => {
+  const userId="background_sync_lost_pull_test";
+  const original=Object.getOwnPropertyDescriptor(globalThis,"navigator");
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{onLine:true,locks:{request:async(name,options,callback)=>callback({name})}}});
+  try {
+    await dbMod.clearAccountData(userId);
+    const row=await syncMod.enqueueOfflineMutation(userId,"CREATE_TASK","TASK","local_bg_lost",{title:"Background",type:"DAILY",tier:"C"});
+    await assert.rejects(syncMod.synchronizeNow(userId,false,{current:()=>true,request:async(path)=>{
+      if(path==="/api/sync/push")return new Response(JSON.stringify({results:[{clientMutationId:row.clientMutationId,status:"APPLIED",data:{task:{id:"local_bg_lost",title:"Background",userId,version:1}}}]}));
+      throw Error("GitGud network request failed");
+    }}),/network request failed/);
+    assert.equal((await dbMod.getOutbox(userId)).length,0);
+    assert.equal(await dbMod.getMeta(userId,syncMod.BACKGROUND_PULL_REQUIRED),true);
+    await syncMod.synchronizeNow(userId,false,{current:()=>true,request:async(path)=>{assert.match(path,/^\/api\/sync\/pull/);return new Response(JSON.stringify({serverTime:new Date().toISOString(),hasMore:false,nextCursor:"1",tasks:[],deletedTaskIds:[]}));}});
+    assert.equal(await dbMod.getMeta(userId,syncMod.BACKGROUND_PULL_REQUIRED),false);
+  } finally {if(original)Object.defineProperty(globalThis,"navigator",original);else delete globalThis.navigator;}
+});

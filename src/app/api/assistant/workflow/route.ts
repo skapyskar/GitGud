@@ -1,8 +1,10 @@
+import { activeDeviceLostResponse, withActiveDeviceWrite } from "@/lib/activeDeviceRequest";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { getSavedAssistantWorkflowPlan, transitionAssistantWorkflow } from "@/lib/assistant/workflow";
 import { MAX_TIMETABLE_PERIODS, timetableTasks } from "@/lib/assistant/timetable";
+import { readBackgroundAnswer } from "@/lib/assistant/backgroundAnswerRecovery";
 import { CONFIRMED_ASSISTANT_ACTION_TOOLS } from "@/lib/assistant/operationReceipt";
 
 const COMMITTED_TOOLS = new Set<string>(CONFIRMED_ASSISTANT_ACTION_TOOLS);
@@ -49,9 +51,19 @@ export async function GET(req: NextRequest) {
   try {
     const workflow = await prisma.assistantWorkflow.findUnique({
       where: { userId_requestId: { userId: auth.user.id, requestId } },
-      select: { id: true, status: true, createdAt: true, updatedAt: true },
+      select: { id: true, status: true, createdAt: true, updatedAt: true, outcomeJson: true },
     });
-    if (!workflow) return NextResponse.json({ error: "No saved workflow exists for this request." }, { status: 404 });
+    if (!workflow) return NextResponse.json({ error: "No saved workflow exists for this request." }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+    if (req.nextUrl.searchParams.get("view") === "background-answer") {
+      const answer = readBackgroundAnswer(workflow.outcomeJson, workflow.status, requestId, Date.now());
+      return NextResponse.json(answer ? { ...answer, workflowId: workflow.id, status: "COMPLETED" } : { error: "No recoverable background text answer." },
+        { status: answer ? 200 : 404, headers: { "Cache-Control": "private, no-store" } });
+    }
+    if (req.nextUrl.searchParams.get("view") === "delivery") {
+      const summary = jsonRecord(workflow.outcomeJson);
+      const issue = typeof summary?.issue === "string" && /^[a-z0-9-]{1,80}$/.test(summary.issue) ? summary.issue : null;
+      return NextResponse.json({ workflowId: workflow.id, status: workflow.status, issue }, { headers: { "Cache-Control": "no-store" } });
+    }
     const operations = await prisma.assistantActionLog.findMany({ where: { userId: auth.user.id, workflowId: workflow.id },
       orderBy: { createdAt: "asc" }, select: { id: true, toolName: true, operationId: true, createdAt: true, argsJson: true, resultJson: true } });
     const steps = await prisma.assistantWorkflowStep.findMany({ where: { workflowId: workflow.id }, orderBy: { ordinal: "asc" },
@@ -72,12 +84,14 @@ export async function GET(req: NextRequest) {
         const errorCode = state === "OUTCOME_UNKNOWN" ? "outcome_unknown_after_timeout"
           : state === "WAITING_DEVICE" ? step.errorCode : null;
         if (step.state === state && step.receiptId === operation?.id && step.errorCode === errorCode) continue;
-        const changed = await prisma.assistantWorkflowStep.updateMany({
-          where: { id: step.id, workflowId: workflow.id, state: step.state },
-          data: { state, receiptId: operation?.id, errorCode, completedAt: new Date() },
+        await withActiveDeviceWrite(auth.user.id, async tx => {
+          const changed = await tx.assistantWorkflowStep.updateMany({
+            where: { id: step.id, workflowId: workflow.id, state: step.state, errorCode: step.errorCode, receiptId: step.receiptId },
+            data: { state, receiptId: operation?.id, errorCode, completedAt: new Date() },
+          });
+          if (changed.count) await tx.assistantWorkflowEvent.create({ data: { workflowId: workflow.id, state,
+            code: "recovered_stalled_workflow_step", detailsJson: { stepId: step.id, state } } });
         });
-        if (changed.count) await prisma.assistantWorkflowEvent.create({ data: { workflowId: workflow.id, state,
-          code: "recovered_stalled_workflow_step", detailsJson: { stepId: step.id, state } } });
       }
       const reconciledSteps = await prisma.assistantWorkflowStep.findMany({ where: { workflowId: workflow.id },
         select: { state: true, errorCode: true } });
@@ -139,7 +153,9 @@ export async function GET(req: NextRequest) {
       approvals,
       events: (current?.events ?? []).map(event => ({ state: event.state, code: event.code, createdAt: event.createdAt.toISOString() })),
     }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    const lost = activeDeviceLostResponse(error);
+    if (lost) return lost;
     return NextResponse.json({ error: "Assistant workflow status is temporarily unavailable." }, { status: 503 });
   }
 }

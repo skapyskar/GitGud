@@ -430,7 +430,7 @@ html[data-theme-switch="true"]::after { position:fixed; z-index:2147483000; inse
 .field-scene-banner > div { position:relative; z-index:1; max-width:51%; text-shadow:0 1px .7rem color-mix(in srgb,var(--field-paper) 78%,transparent); }
 .field-scene-banner strong { font-size:clamp(1.02rem,4.3vw,1.32rem); letter-spacing:-.035em; }
 .field-scene-banner small { color:var(--field-quiet); line-height:1.35; }
-.field-desktop-scene { min-height:5.8rem; overflow:hidden; border:1px solid var(--field-rule); border-radius:1.2rem; background-image:linear-gradient(90deg,color-mix(in srgb,var(--field-paper) 32%,transparent),color-mix(in srgb,var(--field-paper) 68%,transparent)),var(--field-scene); }
+.field-desktop-scene { background-size:cover; background-position:center 52%; background-repeat:no-repeat; min-height:5.8rem; overflow:hidden; border:1px solid var(--field-rule); border-radius:1.2rem; background-image:linear-gradient(90deg,color-mix(in srgb,var(--field-paper) 32%,transparent),color-mix(in srgb,var(--field-paper) 68%,transparent)),var(--field-scene); }
 .field-scene-banner > .field-theme-art {
   position:absolute; z-index:0; inset-block-end:-14%; inset-inline-end:-3%; width:74%; height:136%; object-fit:contain; object-position:right bottom;
   -webkit-mask-image:linear-gradient(90deg,transparent 0%,var(--field-mask-ink) 28%,var(--field-mask-ink) 100%); mask-image:linear-gradient(90deg,transparent 0%,var(--field-mask-ink) 28%,var(--field-mask-ink) 100%);
@@ -579,3 +579,22 @@ html[data-character-motion="off"] .field-eye-blink,html[data-character-motion="o
   .field-tasks-world .field-mascot { animation:field-companion-breathe 4.2s ease-in-out infinite; }
   @keyframes field-companion-breathe { 0%,100%{transform:translateY(0) rotate(0)} 50%{transform:translateY(-2px) rotate(-2deg)} }
 }
+
+/* Share the available height between timer and artwork before allowing overflow. */
+.mobile-screen[data-view="focus"] [data-focus-surface] { container-type: size; }
+.mobile-screen[data-view="focus"] .field-focus-content { display:flex; flex:1; flex-direction:column; gap:.5rem; min-height:0; }
+.mobile-screen[data-view="focus"] .field-focus-content > :not(.field-focus-stage) { flex-shrink:0; }
+.mobile-screen[data-view="focus"] .field-focus-stage { flex:1; min-height:10rem; max-height:22rem; grid-template-rows:minmax(0, 1.5fr) minmax(0, 1fr); align-content:stretch; }
+.mobile-screen[data-view="focus"] .field-focus-stage > .mobile-timer { grid-row:1; width:auto; height:100%; aspect-ratio:1; margin:0; }
+.mobile-screen[data-view="focus"] .field-focus-stage > .field-theme-art { grid-row:2; position:relative; inset:auto; width:100%; height:100%; min-height:0; object-fit:contain; }
+.mobile-screen[data-view="focus"] .field-focus-content > .chip { padding:.45rem .65rem; }
+@media (max-height:680px) {
+  .mobile-screen[data-view="focus"] .field-focus-stage { min-height:8rem; }
+  .mobile-screen[data-view="focus"] .mobile-display { font-size:1.5rem; }
+  .mobile-screen[data-view="focus"] .field-focus-content { gap:.35rem; }
+}
+.settings-categories { display:grid; gap:.75rem; }
+.settings-categories > button { display:flex; align-items:center; justify-content:space-between; text-align:left; padding:1rem; border:1px solid var(--field-rule); border-radius:1rem; background:var(--field-sheet); }
+.settings-categories > button::after { content:"›"; font-size:1.4rem; color:var(--field-action); }
+.settings-categories small { display:block; margin-top:.25rem; color:var(--field-muted); font-weight:400; }
+.mobile-screen[data-settings-page="themes"] .mobile-theme-picker { max-height:none; overflow:visible; }

@@ -12,16 +12,28 @@ def novaSherpaDir = project.findProperty('novaSherpaDir')
 def novaSherpaEnabled = novaSherpaDir != null
 // Local release-candidate packaging only; does not sign or publish anything.
 def novaSherpaRelease = project.findProperty('novaSherpaRelease') == 'true'
+// Explicit local preview only; normal probe and release defaults stay unchanged.
+def gitgudRc5Preview = project.findProperty('gitgudRc5Preview') == 'true'
+def gitgudRc5RecitePreview = project.findProperty('gitgudRc5RecitePreview') == 'true'
+def gitgudRc5IntegratedPreview = project.findProperty('gitgudRc5IntegratedPreview') == 'true'
+def gitgudRc5Preview3 = project.findProperty('gitgudRc5Preview3') == 'true'
+// Explicit integrated source checkpoint; never changes the legacy preview defaults.
+def gitgudRc5Preview6 = project.findProperty('gitgudRc5Preview6') == 'true'
+if ([gitgudRc5Preview, gitgudRc5RecitePreview, gitgudRc5IntegratedPreview, gitgudRc5Preview3, gitgudRc5Preview6].count { it } > 1) throw new GradleException('Choose one RC5 preview version')
+if ((gitgudRc5Preview || gitgudRc5RecitePreview || gitgudRc5IntegratedPreview || gitgudRc5Preview3 || gitgudRc5Preview6) && !novaSherpaRelease) throw new GradleException('RC5 preview requires the Sherpa release configuration')
 if (novaSherpaRelease && !novaSherpaEnabled) throw new GradleException('Sherpa release candidate requires novaSherpaDir')
 if (novaSherpaEnabled) {
     novaSherpaDir = file(novaSherpaDir)
     if (!new File(novaSherpaDir, 'sherpa-onnx-2.0.2.aar').isFile() ||
-        !new File(novaSherpaDir, 'gitgud-assets-v2/nova-kws/keywords-kivo-balanced.txt').isFile()) {
+        !new File(novaSherpaDir, 'gitgud-assets-v3/nova-kws/keywords-kivo-balanced.txt').isFile()) {
         throw new GradleException('Sherpa profiles not prepared; run scripts/prepare-wake-assets.py.')
     }
-    ['kivo', 'zuno', 'nova'].each { phrase ->
+    if (!new File(novaSherpaDir, 'gitgud-assets-v3/nova-kws/keywords-interrupt-sorry.txt').isFile()) {
+        throw new GradleException('Missing Sorry interruption profile; run the Preview 3 interruption integration script.')
+    }
+    ['kivo', 'zuno', 'nova', 'taviko', 'mavelo', 'taviro', 'paviko', 'zavelo', 'kavuno', 'raviko', 'temaro', 'naviko', 'maviko', 'tavuno', 'kevano'].each { phrase ->
         ['balanced', 'high', 'conservative'].each { sensitivity ->
-            if (!new File(novaSherpaDir, "gitgud-assets-v2/nova-kws/keywords-${phrase}-${sensitivity}.txt").isFile()) {
+            if (!new File(novaSherpaDir, "gitgud-assets-v3/nova-kws/keywords-${phrase}-${sensitivity}.txt").isFile()) {
                 throw new GradleException('Missing wake profile assets')
             }
         }
@@ -34,8 +46,8 @@ android {
     defaultConfig {
         applicationId "com.gitgud.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 9
-        versionName "3.1.0"
+        versionCode (gitgudRc5Preview6 ? 33 : (gitgudRc5Preview3 ? 32 : (gitgudRc5IntegratedPreview ? 25 : (gitgudRc5RecitePreview ? 24 : (gitgudRc5Preview ? 23 : 34)))))
+        versionName (gitgudRc5Preview6 ? "3.2.0-rc5-preview.6" : (gitgudRc5Preview3 ? "3.2.0-rc5-preview.5.1" : (gitgudRc5IntegratedPreview ? "3.2.0-rc5-preview.2" : (gitgudRc5RecitePreview ? "3.2.0-rc5-preview.2-recite.1" : (gitgudRc5Preview ? "3.2.0-rc5-preview.1" : "4.0.0")))))
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         def targetAbi = System.getenv('GITGUD_ANDROID_ABI')
         if (targetAbi) {
@@ -52,7 +64,15 @@ android {
     }
     buildTypes {
         debug {
-            if (project.hasProperty('gitgudPhysicalAcceptance')) {
+            if (project.hasProperty('gitgudRuntimeProbeAssets')) {
+                if (project.hasProperty('gitgudStorageProbe') || project.hasProperty('gitgudPhysicalAcceptance')) throw new GradleException('Choose only one isolated debug package')
+                applicationIdSuffix (project.hasProperty('gitgudChatProbe') ? '.rc5chatprobe' : project.hasProperty('gitgudDispatchProbe') ? '.rc5dispatchprobe' : project.hasProperty('gitgudCommandProbe') ? '.rc5commandprobe' : '.rc5runtimeprobe')
+                versionNameSuffix (project.hasProperty('gitgudChatProbe') ? '-chat-probe' : project.hasProperty('gitgudDispatchProbe') ? '-dispatch-probe' : project.hasProperty('gitgudCommandProbe') ? '-command-probe' : '-runtime-probe')
+            } else if (project.hasProperty('gitgudStorageProbe')) {
+                if (project.hasProperty('gitgudPhysicalAcceptance')) throw new GradleException('Choose only one isolated debug package')
+                applicationIdSuffix '.rc5storageprobe'
+                versionNameSuffix '-storage-probe'
+            } else if (project.hasProperty('gitgudPhysicalAcceptance')) {
                 applicationIdSuffix ".physicaltest"
                 versionNameSuffix "-physical-test"
             }
@@ -72,10 +92,11 @@ android {
     }
     sourceSets {
         debug.java.srcDir 'src/voskOnly/java'
+        if (project.hasProperty('gitgudRuntimeProbeAssets')) debug.assets.srcDir file(project.property('gitgudRuntimeProbeAssets'))
         release.java.srcDir(novaSherpaRelease ? 'src/sherpa/java' : 'src/voskOnly/java')
-        if (novaSherpaRelease) release.assets.srcDir new File(novaSherpaDir, 'gitgud-assets-v2')
+        if (novaSherpaRelease) release.assets.srcDir new File(novaSherpaDir, 'gitgud-assets-v3')
         remoteTest.java.srcDir(novaSherpaEnabled ? 'src/sherpa/java' : 'src/voskOnly/java')
-        if (novaSherpaEnabled) remoteTest.assets.srcDir new File(novaSherpaDir, 'gitgud-assets-v2')
+        if (novaSherpaEnabled) remoteTest.assets.srcDir new File(novaSherpaDir, 'gitgud-assets-v3')
     }
 }
 
@@ -93,11 +114,15 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation 'com.squareup.okhttp3:okhttp:4.12.1'
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
     implementation 'androidx.media3:media3-session:1.11.1'
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.1'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

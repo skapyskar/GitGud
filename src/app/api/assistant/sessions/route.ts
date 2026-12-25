@@ -5,6 +5,7 @@ import { readBoundedJson } from "@/lib/boundedJson";
 import { isSessionConsentVersion, matchesSessionConsentVersion } from "@/lib/assistant/sessionConsent";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { assertActiveDeviceTransaction, activeDeviceLostResponse, activeDeviceEnforced } from "@/lib/activeDeviceRequest";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { mergeAssistantSessions, normalizeAssistantSessions, type SyncedAssistantSession } from "@/lib/assistant/sessionSync";
 import { canWriteSession, getRevision, parseSessionRevisions, revisionInput } from "@/lib/assistant/sessionRevisions";
@@ -43,6 +44,7 @@ function authorizedToSync(userId: string) {
 async function lockSessionAccount(tx: Prisma.TransactionClient, userId: string) {
   const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   if (!rows.length) throw new Error("Session account no longer exists");
+  await assertActiveDeviceTransaction(tx, userId);
 }
 
 export async function GET(req: Request) {
@@ -50,8 +52,11 @@ export async function GET(req: Request) {
   if (typeof userId !== "string") return userId;
   if (!authorizedToSync(userId)) return json({ error: "Too many chat sync requests. Try again shortly." }, 429);
   try {
+    const enforced = activeDeviceEnforced();
     return await prisma.$transaction(async tx => {
-      await lockSessionAccount(tx, userId);
+      // In legacy mode this is a read snapshot, not a user-row write lock.
+      // Ownership mode retains the transaction fence on every account read.
+      if (enforced) await lockSessionAccount(tx, userId);
       const settings = await tx.assistantSettings.findUnique({ where: { userId }, select: { sessionSyncEnabled: true, sessionSyncVersion: true } });
       if (!settings?.sessionSyncEnabled) return json({ enabled: false, sessions: [], consentVersion: settings?.sessionSyncVersion ?? null });
       if (!settings.sessionSyncVersion) return json({ error: "Chat consent needs repair." }, 503);
@@ -59,9 +64,9 @@ export async function GET(req: Request) {
         select: { id: true, starred: true, updatedAt: true, messages: true } });
       const normalized = normalizeAssistantSessions(rows.map(row => ({ ...row, updatedAt: row.updatedAt.toISOString() })));
       if (normalized.error) return json({ error: "Saved chats need repair before they can sync." }, 503);
-      return json({ enabled: true, consentVersion: settings.sessionSyncVersion, sessions: normalized.sessions, revisions: revisionsFor(normalized.sessions) });
-    }, { isolationLevel: "ReadCommitted" });
-  } catch { return json({ error: "Saved chats are temporarily unavailable." }, 503); }
+      return json({ enabled: true, retention: "all-v1", consentVersion: settings.sessionSyncVersion, sessions: normalized.sessions, revisions: revisionsFor(normalized.sessions) });
+    }, { isolationLevel: enforced ? "ReadCommitted" : "RepeatableRead" });
+  } catch (error) { return activeDeviceLostResponse(error) ?? json({ error: "Saved chats are temporarily unavailable." }, 503); }
 }
 
 export async function PATCH(req: Request) {
@@ -88,7 +93,7 @@ export async function PATCH(req: Request) {
     }, { isolationLevel: "ReadCommitted" });
     if (!result) return json({ error: "Chat sync setting changed. Refresh before changing it again." }, 409);
     return json({ enabled: result.sessionSyncEnabled, consentVersion: result.sessionSyncVersion, deletedRemoteChats: !result.sessionSyncEnabled });
-  } catch { return json({ error: "Could not update the chat sync setting." }, 503); }
+  } catch (error) { return activeDeviceLostResponse(error) ?? json({ error: "Could not update the chat sync setting." }, 503); }
 }
 
 export async function PUT(req: Request) {
@@ -127,13 +132,13 @@ export async function PUT(req: Request) {
       const currentNormalized = normalizeAssistantSessions(current.map(row => ({ ...row, updatedAt: row.updatedAt.toISOString() })));
       if (currentNormalized.error) throw new Error("Stored assistant session is invalid");
       const merged = mergeAssistantSessions(currentNormalized.sessions);
-      const retained = new Set(merged.map(session => session.id));
-      const remove = current.filter(session => !retained.has(session.id) && !session.starred).map(session => session.id);
-      if (remove.length) await tx.assistantSession.deleteMany({ where: { userId, id: { in: remove }, starred: false } });
+      // No implicit chat deletion on upload. The bounded normalization above
+      // rolls back the transaction at capacity; explicit consent withdrawal
+      // remains the only whole-account remote-chat deletion path.
       return { sessions: merged, revisions: revisionsFor(merged), consentVersion: settings.sessionSyncVersion };
     }, { isolationLevel: "ReadCommitted" });
     if (!result) return json({ error: "Chat sync consent changed. Refresh before uploading saved sessions." }, 409);
     if ("conflicts" in result) return json({ error: "Chat changed on another device. Both copies were preserved.", conflicts: result.conflicts }, 409);
-    return json({ enabled: true, ...result });
-  } catch { return json({ error: "Could not sync saved chats." }, 503); }
+    return json({ enabled: true, retention: "all-v1", ...result });
+  } catch (error) { return activeDeviceLostResponse(error) ?? json({ error: "Could not sync saved chats." }, 503); }
 }

@@ -1,8 +1,13 @@
 "use client";
 
+import { createPortal } from "react-dom";
+import { createSyncRecovery } from "@/lib/offline/syncRecovery";
+import { shouldRetryPendingSync } from "@/lib/offline/pendingSync";
+import { createRealtimeSession } from "@/lib/offline/realtimeSession";
+import { getDeviceBootstrap, getDeviceRealtime } from "@/lib/activeDeviceClient";
+
 import React, { useEffect, useRef, useState } from "react";
 import { Cloud, CloudOff, RefreshCw, AlertTriangle, X, Copy, Bug } from "lucide-react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   canReapplyConflict,
   getSyncStatus,
@@ -14,9 +19,16 @@ import {
 import { buildSyncDiagnosticReport, syncFailureGuidance, type RealtimeDiagnostic } from "@/lib/offline/syncDiagnostics";
 import { setActiveOfflineUserId } from "./taskApi";
 
-export default function SyncStatusBadge({ userId, inline = false }: { userId: string; inline?: boolean }) {
+type BadgeProps = { userId: string; inline?: boolean; bootstrapSync?: Promise<SyncStatusSnapshot> };
+
+export default function SyncStatusBadge({ userId, inline = false, bootstrapSync }: BadgeProps) {
+  return <AccountSyncStatus key={userId} userId={userId} inline={inline} bootstrapSync={bootstrapSync} />;
+}
+
+function AccountSyncStatus({ userId, inline, bootstrapSync }: BadgeProps) {
   const [statusRecord, setStatusRecord] = useState<{ userId: string; snapshot: SyncStatusSnapshot } | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [syncing, setSyncing] = useState(true);
+  const [consecutiveFailures, setConsecutiveFailures] = useState(0);
   const [syncErrorCode, setSyncErrorCode] = useState<SyncFailureCode | null>(null);
   const [showConflicts, setShowConflicts] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -27,7 +39,8 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
   const [resolutionError, setResolutionError] = useState("");
   const announced = useRef(new Set<string>());
   const activeUserId = useRef(userId);
-  activeUserId.current = userId;
+  const recoveryRef = useRef<ReturnType<typeof createSyncRecovery> | null>(null);
+
   const status = statusRecord?.userId === userId ? statusRecord.snapshot : null;
   const storeStatus = (snapshot: SyncStatusSnapshot) => setStatusRecord({ userId, snapshot });
 
@@ -37,19 +50,24 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
       if (activeUserId.current !== userId) return;
       storeStatus(s);
       setSyncErrorCode(s.lastFailureCode);
+      return s;
     } catch {
       // IndexedDB unavailable in restricted contexts
     }
   };
 
-  const handleSync = async (requestFreshAfterCurrent = false) => {
-    if (syncing && !requestFreshAfterCurrent) return;
-    setSyncing(true);
+  const handleSync = async (requestFreshAfterCurrent = false, initial = false) => {
+    // synchronizeNow coalesces overlapping requests and queues subscription catch-up.
+    if (!initial) setSyncing(true);
     try {
-      const s = await synchronizeNow(userId, requestFreshAfterCurrent);
+      // A cold mobile launch already pulled this account to obtain its first profile.
+      const ownerBootstrap = getDeviceBootstrap(userId) as Promise<SyncStatusSnapshot> | undefined;
+      const s = await (initial && (ownerBootstrap || bootstrapSync) ? (ownerBootstrap || bootstrapSync)! : synchronizeNow(userId, requestFreshAfterCurrent));
       if (activeUserId.current !== userId) return false;
       storeStatus(s);
       setSyncErrorCode(null);
+      setConsecutiveFailures(0);
+      recoveryRef.current?.reset();
       if (s.conflicts.some(conflict => !announced.current.has(conflict.clientMutationId))) setShowConflicts(true);
       announced.current = new Set(s.conflicts.map(conflict => conflict.clientMutationId));
       return true;
@@ -63,6 +81,8 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
       } else {
         setSyncErrorCode("UNKNOWN");
       }
+      setConsecutiveFailures(count => Math.min(count + 1, 2));
+      recoveryRef.current?.failed(failedStatus?.lastFailureCode ?? "UNKNOWN");
       return false;
     } finally {
       if (activeUserId.current === userId) setSyncing(false);
@@ -88,138 +108,95 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
 
   useEffect(() => {
     setActiveOfflineUserId(userId);
-    setShowConflicts(false);
-    setShowDiagnostics(false);
-    setSyncing(false);
-    setResolving(false);
-    setResolutionError("");
-    announced.current.clear();
-    setSyncErrorCode(null);
-    setRealtimeDiagnostic({ state: "checking" });
-    void refresh();
-    void handleSync();
-    let realtime: SupabaseClient | null = null;
-    let realtimeChannel: ReturnType<SupabaseClient["channel"]> | null = null;
-    let tokenRefresh: number | undefined;
-    let reconnectTimer: number | undefined;
-    let fallbackTimer: number | undefined;
-    let coalesceTimer: number | undefined;
-    let realtimeReady = false;
+    activeUserId.current = userId;
+    const ownedRealtime = getDeviceRealtime(userId);
+    const realtime = ownedRealtime ?? createRealtimeSession(userId);
     let disposed = false;
-    let connectingRealtime = false;
-    let reconnectAttempt = 0;
-
-    const scheduleRealtimeReconnect = () => {
-      if (disposed || reconnectTimer !== undefined) return;
-      const delay = Math.min(60_000, 1000 * (2 ** Math.min(reconnectAttempt++, 6)));
-      reconnectTimer = window.setTimeout(() => {
-        reconnectTimer = undefined;
-        if (realtimeChannel && realtime) {
-          const oldChannel = realtimeChannel;
-          realtimeChannel = null;
-          void realtime.removeChannel(oldChannel);
-        }
-        void connectRealtime();
-      }, delay);
-    };
-
+    let initialFinished = false;
+    let checkingPending = false;
+    let pendingCheckTimer: number | undefined;
+    let coalesceTimer: number | undefined;
+    const recovery = createSyncRecovery((delay, run) => {
+      const timer = window.setTimeout(run, delay);
+      return () => window.clearTimeout(timer);
+    }, () => {
+      if (!disposed && navigator.onLine && document.visibilityState === "visible") void handleSync();
+    });
+    recoveryRef.current = recovery;
     const queueAuthoritativeSync = () => {
-      if (disposed || coalesceTimer !== undefined) return;
+      if (disposed || !initialFinished || !realtime.hasPending() || !navigator.onLine || coalesceTimer !== undefined) return;
       coalesceTimer = window.setTimeout(() => {
         coalesceTimer = undefined;
-        void handleSync(true);
+        if (!disposed && navigator.onLine && realtime.takePending()) void handleSync(true);
       }, 125);
     };
-
-    const setRealtimeReady = (ready: boolean) => {
-      if (realtimeReady === ready || disposed) return;
-      realtimeReady = ready;
-      if (fallbackTimer !== undefined) window.clearInterval(fallbackTimer);
-      // Retain a slow reconciliation fallback for missed events and SDK outages.
-      // A connected private channel reduces that safety poll to once every five minutes.
-      fallbackTimer = window.setInterval(() => {
-        if (document.visibilityState === "visible" && navigator.onLine) void handleSync();
-        else void refresh();
-      }, realtimeReady ? 5 * 60_000 : 60_000);
-    };
-
-    const connectRealtime = async () => {
-      if (disposed || connectingRealtime) return;
-      connectingRealtime = true;
-      setRealtimeDiagnostic({ state: realtimeReady ? "reconnecting" : "checking" });
-      try {
-        const response = await fetch("/api/sync/realtime-token", {
-          headers: { "X-GitGud-Account": userId }, cache: "no-store",
-        });
+    const unobserve = realtime.observe(() => {
+      if (disposed) return;
+      setRealtimeDiagnostic(realtime.diagnostic());
+      queueAuthoritativeSync();
+    });
+    if (!ownedRealtime) realtime.start();
+    // The gated client already began its baseline before mounting. Legacy
+    // clients retain their existing startup pull and subscription catch-up.
+    void getSyncStatus(userId).then(snapshot => {
+      if (!disposed) { storeStatus(snapshot); armPendingCheck(snapshot); }
+    }).catch(() => {}).then(() => {
+      if (disposed) return;
+      if (!ownedRealtime && !bootstrapSync) realtime.beginBaseline();
+      void handleSync(false, true).then(ok => {
         if (disposed) return;
-        if (!response.ok) {
-          const failureCode: SyncFailureCode = response.status === 401 ? "AUTHENTICATION"
-            : response.status === 403 ? "ACCESS_DENIED"
-              : response.status === 429 || response.status >= 500 ? "TEMPORARY_SERVER" : "UNKNOWN";
-          setRealtimeDiagnostic({ state: "reconnecting", failureCode });
-          scheduleRealtimeReconnect();
-          return;
-        }
-        const config = await response.json() as { enabled?: boolean; url?: string; anonKey?: string; token?: string; expiresAt?: number };
-        if (disposed) return;
-        if (config.enabled === false) {
-          setRealtimeDiagnostic({ state: "disabled" });
-          return;
-        }
-        if (!config.url || !config.anonKey || !config.token || !config.expiresAt) {
-          setRealtimeDiagnostic({ state: "unavailable", failureCode: "INVALID_RESPONSE" });
-          return;
-        }
-        if (!realtime) realtime = createClient(config.url, config.anonKey, {
-          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-        });
-        await realtime.realtime.setAuth(config.token);
-        if (disposed) return;
-        if (!realtimeChannel) {
-          realtimeChannel = realtime.channel(`user:${userId}`, {
-            config: { private: true, broadcast: { ack: false, self: false } },
-          }).on("broadcast", { event: "sync-invalidate" }, queueAuthoritativeSync);
-          realtimeChannel.subscribe((status) => {
-            if (status === "SUBSCRIBED") {
-              if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-              reconnectTimer = undefined;
-              reconnectAttempt = 0;
-              setRealtimeReady(true);
-              setRealtimeDiagnostic({ state: "connected" });
-              // Catch changes committed between the first pull and subscription.
-              queueAuthoritativeSync();
-            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-              setRealtimeReady(false);
-              setRealtimeDiagnostic({ state: "reconnecting", failureCode: "UNKNOWN" });
-              scheduleRealtimeReconnect();
-            }
-          });
-        }
-        if (tokenRefresh !== undefined) window.clearTimeout(tokenRefresh);
-        tokenRefresh = window.setTimeout(() => { void connectRealtime(); }, Math.max(15_000, config.expiresAt - Date.now() - 60_000));
-      } catch {
-        // Realtime is an optimization. Existing authenticated pull/reconnect paths remain authoritative.
-        if (!disposed) {
-          setRealtimeDiagnostic({ state: "reconnecting", failureCode: "UNKNOWN" });
-          scheduleRealtimeReconnect();
-        }
-      } finally {
-        connectingRealtime = false;
+        initialFinished = true;
+        if (ok) window.dispatchEvent(new CustomEvent("gitgud:account-snapshot-synced", { detail: { userId } }));
+        queueAuthoritativeSync();
+      });
+    });
+    // Arm slow recovery only while a durable, retryable mutation exists.
+    // An empty outbox has no recurring timer or network pull.
+    const armPendingCheck = (snapshot: SyncStatusSnapshot | undefined) => {
+      if (disposed) return;
+      if (!snapshot || !shouldRetryPendingSync(snapshot, navigator.onLine, document.visibilityState === "visible")) {
+        window.clearTimeout(pendingCheckTimer);
+        pendingCheckTimer = undefined;
+        return;
+      }
+      if (pendingCheckTimer === undefined && !checkingPending) {
+        pendingCheckTimer = window.setTimeout(() => {
+          pendingCheckTimer = undefined;
+          void checkPending();
+        }, 60_000);
       }
     };
-    void connectRealtime();
-    fallbackTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine) void handleSync();
-      else void refresh();
-    }, 60_000);
+    const checkPending = async () => {
+      if (disposed || checkingPending) return;
+      checkingPending = true;
+      try {
+        const snapshot = await getSyncStatus(userId);
+        if (disposed || activeUserId.current !== userId) return;
+        storeStatus(snapshot);
+        if (shouldRetryPendingSync(snapshot, navigator.onLine, document.visibilityState === "visible")) await handleSync();
+      } catch { /* A local read failure must not cause a network pull. */ }
+      finally {
+        checkingPending = false;
+        if (!disposed) armPendingCheck(await getSyncStatus(userId).catch(() => undefined));
+      }
+    };
 
-    const onOnline = () => { void handleSync(); if (!realtimeReady) void connectRealtime(); };
-    const onOffline = () => void refresh();
-    const onSyncUpdated = () => void refresh();
+    const onOnline = () => { recovery.reset(); void handleSync(); realtime.retry(); queueAuthoritativeSync(); };
+    const onOffline = () => { void refresh().then(armPendingCheck); };
+    const onSyncUpdated = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.userId && detail.userId !== userId) return;
+      void refresh().then(armPendingCheck);
+    };
     const onVisibility = () => {
       if (document.visibilityState === "visible" && navigator.onLine) {
         void handleSync();
-        if (!realtimeReady) void connectRealtime();
+        realtime.retry();
+        queueAuthoritativeSync();
+        void refresh().then(armPendingCheck);
+      } else {
+        window.clearTimeout(pendingCheckTimer);
+        pendingCheckTimer = undefined;
       }
     };
 
@@ -227,19 +204,20 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
     window.addEventListener("offline", onOffline);
     window.addEventListener("gitgud:sync-updated", onSyncUpdated);
     document.addEventListener("visibilitychange", onVisibility);
-    // One bounded polling fallback remains for missed events and disabled Realtime.
+    // Reconcile on startup, invalidation, reconnect, foreground return or explicit action.
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("gitgud:sync-updated", onSyncUpdated);
       document.removeEventListener("visibilitychange", onVisibility);
+      activeUserId.current = "";
       disposed = true;
-      if (tokenRefresh !== undefined) window.clearTimeout(tokenRefresh);
-      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-      if (fallbackTimer !== undefined) window.clearInterval(fallbackTimer);
+      recovery.reset();
+      if (recoveryRef.current === recovery) recoveryRef.current = null;
+      window.clearTimeout(pendingCheckTimer);
       if (coalesceTimer !== undefined) window.clearTimeout(coalesceTimer);
-      if (realtimeChannel && realtime) void realtime.removeChannel(realtimeChannel);
-      if (realtime) void realtime.removeAllChannels();
+      unobserve();
+      if (!ownedRealtime) realtime.stop();
       setActiveOfflineUserId(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,6 +229,13 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
   const hasConflict = status.state === "conflict";
   const effectiveFailureCode = syncErrorCode ?? status.lastFailureCode;
   const hasSyncFailure = !!effectiveFailureCode;
+  // Keep a first transient failure quiet only after a known successful sync.
+  // Repeated or non-transient failures remain actionable warnings.
+  const transientDelay = !!status.lastSyncAt && consecutiveFailures === 1
+    && (effectiveFailureCode === "NETWORK" || effectiveFailureCode === "TEMPORARY_SERVER")
+    && !isOffline && !hasConflict && !status.delayedWarning;
+  const showSyncing = syncing && !hasSyncFailure && !hasConflict && !isOffline
+    && (!status.lastSyncAt || status.pendingCount > 0);
   const diagnosticReport = buildSyncDiagnosticReport(
     status,
     typeof navigator === "undefined" || navigator.onLine,
@@ -262,24 +247,24 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
     <>
       <button
         type="button"
-        onClick={() => (hasConflict ? setShowConflicts(true) : hasSyncFailure ? setShowDiagnostics(true) : void handleSync())}
-        aria-expanded={hasSyncFailure ? showDiagnostics : undefined}
-        aria-controls={hasSyncFailure ? "sync-diagnostics" : undefined}
+        onClick={() => (hasConflict ? setShowConflicts(true) : setShowDiagnostics(open => !open))}
+        aria-expanded={hasConflict ? showConflicts : showDiagnostics}
+        aria-controls={hasConflict || !showDiagnostics ? undefined : "sync-diagnostics"}
         title={hasSyncFailure
-          ? "Sync failed. Tap to view safe diagnostics and retry."
+          ? (transientDelay ? "Sync delayed. Tap for status and retry options." : "Sync failed. Tap to view safe diagnostics and retry.")
           : status.delayedWarning
             ? "Changes are saved on this device and will sync when you reconnect."
             : hasConflict
               ? "Click to resolve sync conflicts"
               : status.lastSyncAt
-                ? `Last synced: ${new Date(status.lastSyncAt).toLocaleTimeString()}`
-                : "Click to synchronize"}
+                ? `Last synced: ${new Date(status.lastSyncAt).toLocaleTimeString()}. Tap for sync status.`
+                : "Tap for sync status"}
         className={(inline ? "" : "fixed top-[calc(env(safe-area-inset-top)+0.75rem)] right-3 z-40 ") + "field-sync-badge flex items-center gap-1.5 min-h-11 rounded-full border border-line px-3 py-1.5 text-xs font-medium text-ink"}
       >
-        {syncing ? (
+        {showSyncing ? (
           <RefreshCw className="h-3.5 w-3.5 motion-safe:animate-spin text-hab" />
         ) : hasSyncFailure ? (
-          <AlertTriangle className="h-3.5 w-3.5 text-rosy" />
+          <AlertTriangle className={`h-3.5 w-3.5 ${transientDelay ? "text-gold" : "text-rosy"}`} />
         ) : hasConflict || status.delayedWarning ? (
           <AlertTriangle className="h-3.5 w-3.5 text-gold" />
         ) : isOffline ? (
@@ -288,9 +273,9 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
           <Cloud className={`h-3.5 w-3.5 ${status.pendingCount > 0 ? "text-hab" : "text-acc"}`} />
         )}
         <span>
-          {syncing
+          {showSyncing
             ? "Syncing..."
-            : hasSyncFailure ? "Sync failed" : hasConflict
+            : hasSyncFailure ? (transientDelay ? "Sync delayed" : "Sync failed") : hasConflict
               ? `Conflict (${status.conflicts.length})`
               : status.delayedWarning
                 ? `Saved offline (${status.pendingCount})`
@@ -302,23 +287,32 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
         </span>
       </button>
 
-      {showDiagnostics && hasSyncFailure && (
-        <section
+      {showDiagnostics && !showConflicts && createPortal(
+        <dialog
           id="sync-diagnostics"
-          role="region"
+          aria-modal="true"
           aria-labelledby="sync-diagnostics-heading"
-          className="field-sync-dialog fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 mx-auto max-h-[min(70dvh,34rem)] max-w-lg overflow-y-auto r-lg border p-4 shadow-xl"
+          ref={node => { if (node && !node.open) node.showModal(); }}
+          onCancel={event => { event.preventDefault(); setShowDiagnostics(false); }}
+          onClose={() => setShowDiagnostics(false)}
+          style={{ width: "calc(100% - 1.5rem)", margin: "0 auto", bottom: "auto",
+            background: "linear-gradient(var(--field-sheet, Canvas), var(--field-sheet, Canvas)), Canvas" }}
+          className="field-sync-dialog fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-[1000] mx-auto max-h-[min(75dvh,34rem)] max-w-lg overflow-y-auto overscroll-contain r-lg border p-4 shadow-xl backdrop:bg-black/40"
         >
           <div className="mb-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Bug className="h-4 w-4 text-rosy" aria-hidden="true" />
-              <h3 id="sync-diagnostics-heading" className="text-base font-semibold">Sync needs attention</h3>
+              <Bug className={`h-4 w-4 ${hasSyncFailure && !transientDelay ? "text-rosy" : "text-ink2"}`} aria-hidden="true" />
+              <h3 id="sync-diagnostics-heading" className="text-base font-semibold">{hasSyncFailure ? "Sync needs attention" : "Synchronization status"}</h3>
             </div>
             <button type="button" onClick={() => setShowDiagnostics(false)} aria-label="Close sync diagnostics" className="grid h-11 w-11 shrink-0 place-items-center r-md text-ink2 hover:text-ink">
               <X className="h-4 w-4" />
             </button>
           </div>
-          <p className="mb-3 text-sm text-ink2">{syncFailureGuidance(effectiveFailureCode)}</p>
+          <p className="mb-3 text-sm text-ink2">{hasSyncFailure ? syncFailureGuidance(effectiveFailureCode)
+            : isOffline ? "Changes are saved on this device and will sync when you reconnect."
+              : syncing ? "Checking for updates in the background."
+                : status.pendingCount > 0 ? "Local changes are queued for synchronization."
+                  : "No queued changes or sync failures recorded."}</p>
           <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
             <div><dt className="text-ink3">Network</dt><dd>{typeof navigator === "undefined" || navigator.onLine ? "Online" : "Offline"}</dd></div>
             <div><dt className="text-ink3">Queued changes</dt><dd>{status.pendingCount}</dd></div>
@@ -358,14 +352,14 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
               className="grad-primary inline-flex min-h-11 items-center gap-2 r-md px-4 font-semibold disabled:opacity-50"
             >
               <RefreshCw className={`h-4 w-4 ${syncing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
-              {syncing ? "Retrying…" : "Retry sync"}
+              {syncing ? "Syncing…" : hasSyncFailure ? "Retry sync" : "Sync now"}
             </button>
           </div>
-        </section>
+        </dialog>, document.body
       )}
 
-      {showConflicts && (
-        <div className="field-overlay fixed inset-0 z-50 flex items-center justify-center p-4">
+      {showConflicts && createPortal(
+        <div className="field-overlay fixed inset-0 z-[1000] flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="sync-heading" className="field-sync-dialog w-full max-w-md r-lg border p-4">
             <div className="mb-3 flex items-center justify-between">
               <h3 id="sync-heading" className="text-base font-semibold">Review sync changes</h3>
@@ -402,7 +396,7 @@ export default function SyncStatusBadge({ userId, inline = false }: { userId: st
               ))}
             </div>
           </div>
-        </div>
+        </div>, document.body
       )}
     </>
   );

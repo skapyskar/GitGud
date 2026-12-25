@@ -1095,7 +1095,7 @@ export type TaskTombstoneFindManyArgs<ExtArgs extends runtime.Types.Extensions.I
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of TaskTombstones.
    */
   distinct?: Prisma.TaskTombstoneScalarFieldEnum | Prisma.TaskTombstoneScalarFieldEnum[]

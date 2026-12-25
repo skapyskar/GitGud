@@ -38,6 +38,13 @@ final class WakeRecoveryPolicy {
         return !("handoff".equals(status) && micHandoffPending);
     }
 
+    /** Ordinary handoff rearm must never acquire a second recorder or replace a pending wake. */
+    static boolean shouldResumeRetainedService(String status, boolean enabled, boolean selected,
+        boolean wakePending, boolean micHandoffPending, boolean releaseConfirmed) {
+        return "handoff".equals(status) && releaseConfirmed &&
+            shouldStart(status, enabled, selected, wakePending, micHandoffPending);
+    }
+
     static long delayMillis(int retryNumber) {
         if (retryNumber < 1 || retryNumber > MAX_RETRIES) throw new IllegalArgumentException("Invalid wake retry number");
         return 1000L << (retryNumber - 1);

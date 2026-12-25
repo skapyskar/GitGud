@@ -1,38 +1,63 @@
 "use client";
+import { taskGraphCommand, reservedTaskGraph, TASK_GRAPH_GUIDANCE } from "@/lib/assistant/localTaskGraph";
+import { inventoryGraphCommand, reservedInventoryGraph, INVENTORY_GRAPH_GUIDANCE } from "@/lib/assistant/localInventoryGraph";
+import { reservedReviewedRoutine, reviewedRoutineCommand, REVIEWED_ROUTINE_GUIDANCE } from "@/lib/assistant/reviewedRoutineHandoff";
+import { explicitReminderSchedule, explicitReminderScheduleRecovery, scheduleReviewedReminder, reconcileReviewedReminderSchedule } from "@/lib/assistant/reminderScheduleHandoff";
+import { explicitReminderHandoff, reservedReminderHandoff, saveReviewedReminder, explicitReminderReconciliation, reconcileReviewedReminder, REMINDER_HANDOFF_GUIDANCE } from "@/lib/assistant/reminderWorkflowHandoff";
+import { explicitInventoryHandoff, INVENTORY_HANDOFF_GUIDANCE, readReviewedInventory, reservedInventoryHandoff } from "@/lib/assistant/inventoryWorkflowHandoff";
+import { AUDIO_HANDOFF_GUIDANCE, continueReviewedAudio, explicitAudioHandoff, reservedAudioHandoff } from "@/lib/assistant/audioWorkflowHandoff";
+import { dispatchAudioCommandVerified } from "@/lib/assistant/audioCommands";
 
+import { cancelReviewedContinuation, explicitWorkflowCancellation, reservedWorkflowCancellation, WORKFLOW_CANCELLATION_GUIDANCE } from "@/lib/assistant/workflowCancellation";
+
+import { notificationSnapshot, notificationBridge, supportsAssistantNotification, type NotificationAction, type NativeDiagnosticEvent, type NativeDiagnosticStatus } from "@/lib/assistant/notificationSurface";
 import { canDismissCompactSurface } from "@/lib/assistant/compactSurface";
+import { assistantInlineParts } from "@/lib/assistant/inlineFormatting";
 
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { createTask, getActiveOfflineUserId, setHabitOccurrenceSkipped } from "./taskApi";
+import { createTask, queueReviewedWorkflow, notifyReviewedGraphQueued, getActiveOfflineUserId, getOfflineAccountEpoch, setHabitOccurrenceSkipped } from "./taskApi";
+import { parseNamedCompletion, explicitAIQuestion, isCompletionConfirmation } from "@/lib/assistant/namedCompletion";
+import { parseNamedEdit, parseNamedAction, reviewActionRequest, actionLocalCommand, resolveNamedAction, type NamedAction } from "@/lib/assistant/namedAction";
+import { isWorkflowEnvelope, localWorkflowCandidate, parseLocalWorkflow, resolveLocalWorkflow } from "@/lib/assistant/localWorkflow";
+import { executeForegroundAlarmFocus } from "@/lib/assistant/focusAlarmForeground";
+import { continueReviewedFocus, reservedFocusHandoff, reviewedFocusRequest } from "@/lib/assistant/focusWorkflowHandoff";
+import { workflowQueuedReply } from "@/lib/assistant/localWorkflowCommit";
+import { completionControl, completionDrafts, describeCompletionDraft, type CompletionDraft } from "@/lib/assistant/durableCompletion";
+import { batchCommand, parseReviewedBatch, reviewedBatchCandidate } from "@/lib/assistant/compoundEdit";
+import { ACTION_PLAN_PROTOCOL, actionPlannerQuestion, backgroundActionToProposal, compoundActionCandidate } from "@/lib/assistant/backgroundActionPlan";
+import { isBackgroundCompletionRequest, parseBackgroundCompletionPlan } from "@/lib/assistant/backgroundCompletionPlan";
 import { getOfflineSnapshot, synchronizeNow, getSyncStatus } from "@/lib/offline/syncEngine";
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Star, Trash2, Copy, ClipboardPaste, Share2, Mic, MicOff, Send, Sparkles, Volume2, X, Play, Paperclip } from "lucide-react";
-import { assistantCancellationOutcome } from "@/lib/assistant/cancellation";
 import { taskSyncBlocksOnlinePlanning } from "@/lib/assistant/effectiveState";
 import { sendOnlineAssistantRequest } from "@/lib/assistant/onlineRuntime";
 import { decodeOnlineAssistantReply } from "@/lib/assistant/onlineReply";
 import { isContextualTaskTitleQuery, parseRoutineDraftFollowUp } from "@/lib/assistant/contextPolicy";
 import { learnAutomaticPreference } from "@/lib/assistant/automaticMemory";
 import { prepareAssistantTurn, supersedeAssistantPreviews } from "@/lib/assistant/turnRuntime";
+import { recoverAssistantDelivery, describeAssistantDelivery } from "@/lib/assistant/deliveryRecovery";
 import { fetchActionReceipt, fetchAssistantWorkflow } from "@/lib/assistant/receiptClient";
 import { VoiceSessionController } from "@/lib/voice/voiceSession";
 import { cleanSpokenText, spokenOutcomeSummary } from "@/lib/voice/spokenSummary";
+import { isRecitationCommand, latestRecitableReply } from "@/lib/voice/recitation";
 import { reviewablePartialTranscript } from "@/lib/voice/speechEndpoint";
 import { speechRecognitionErrorMessage } from "@/lib/voice/speechErrors";
 import { isPreferenceManagementMutation, localCommandRoute, mayExecuteLocalAction } from "@/lib/assistant/localRoutingPolicy";
 import { parseDeviceControl } from "@/lib/assistant/deviceRuntime";
-import { androidWake, isSpeechRecognitionSupported, pauseSpeaking, resumeSpeaking, speakText, startListening, stopSpeaking, type VoiceState } from "@/lib/voice/speech";
+import { androidWake, isSpeechRecognitionSupported, pauseSpeaking, resumeSpeaking, speakText, playAnswerReadyCue, playVoicePrompt, startListening, stopSpeaking, type VoiceState } from "@/lib/voice/speech";
 import type { WakePhrase, WakeSensitivity } from "@/lib/voice/speech";
 import { getWakeSessionNonce } from "@/lib/voice/wakeSessionNonce";
 import { shouldRearmWake, wakeFailureMessage } from "@/lib/voice/wakeDiagnostics";
-import { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseCurrentTierChoice, parseLocalCommand, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
+import { createVisibleWakePoll } from "@/lib/voice/visibleWakePoll";
+import { classifyLocalFollowUp, formatLocalChangeFollowUp, interpretLocalRequest, isContinueSpeakingRequest, isReminderListRequest, isReminderRequest, isRepeatResponseRequest, isStopSpeakingRequest, isWaitRequest, normalizeUtterance, parseAppearanceCommand, parseCurrentTierChoice, parseNavigationCommand, parseReminderCancellation, parseThemeCommand, reservedOfflineTaskCommand, taskReference, type LocalCommand, type NavigationDestination, type TaskCommand } from "@/lib/assistant/localCommands";
 import { parseAssistantRuleCommand } from "@/lib/assistant/ruleCommands";
 import { parseHabitReminderWorkflow, type HabitReminderWorkflowDraft } from "@/lib/assistant/habitReminderWorkflow";
 import { ASSISTANT_MESSAGE_MAX_LENGTH } from "@/lib/assistant/chatLimits";
 import { approveLocalDelete, referencesFromTaskSearchResults, runLocalTaskCommand, runLocalTaskTitleFollowUp, type DeleteProposal, type FollowUpOffer, type LocalReferences, type TaskChoice } from "./localAssistant";
 import OpenRouterSettings from "./OpenRouterSettings";
 import WakeCalibrationPanel from "./WakeCalibrationPanel";
+import VoicePermissionPanel from "./VoicePermissionPanel";
 import QualityReportPanel from "./QualityReportPanel";
 import { runAssistantWorkflowWithDeviceActions, runRoutineWithDeviceActions } from "@/lib/assistant/routineDeviceClient";
 import { habitWeekdayLabel, weekdayOrder } from "@/lib/dates";
@@ -44,13 +69,15 @@ import { normalizeRecognitionTimeout, normalizeSilenceTimeout, RECOGNITION_TIMEO
 import { explicitPreferenceFromUtterance, isContextualPreferenceTarget, parsePreferenceCommand } from "@/lib/assistant/memoryPolicy";
 import { unsupportedSensitiveActionReply } from "@/lib/assistant/securityPolicy";
 import { parseReminderRequest } from "@/lib/assistant/reminderPolicy";
-import { cancelDeviceReminder, reminderDeviceId, scheduleDeviceReminder, supportsDeviceReminders } from "@/lib/assistant/reminderDevice";
-import { updateLocalChatMessages } from "@/lib/assistant/localChatState";
+import { cancelDeviceReminder, reminderDeviceId, scheduleDeviceReminder, supportsDeviceReminders, reviewedReminderSchedulePort } from "@/lib/assistant/reminderDevice";
+import { BACKGROUND_CHAT_SIGNAL, markBackgroundChatsImported, planBackgroundImport, readBackgroundInbox } from "@/lib/assistant/backgroundChatJournal";
+import { backgroundChatGroups, isVoiceStopCommand, startLocalChatSession, updateLocalChatMessages } from "@/lib/assistant/localChatState";
 import { normalizeAssistantSessions, type SyncedAssistantSession } from "@/lib/assistant/sessionSync";
 import { isSessionConsentVersion } from "@/lib/assistant/sessionConsent";
-import { browserSessionRevisions, getRevision, parseSessionRevisions, reconcileRevision, type SessionRevisions } from "@/lib/assistant/sessionRevisions";
+import { confirmedChatPrefix, browserSessionRevisions, getRevision, parseSessionRevisions, reconcileRevision, chatSyncContentKey, equalSessionRevisions, type SessionRevisions } from "@/lib/assistant/sessionRevisions";
 import { THEME_CATALOG, useTheme } from "@/app/components/theme";
 import { extractTimetableDocument, type ExtractedTimetableDocument } from "@/lib/assistant/documentExtractor";
+import { readCopyCheckpoints, saveCopyCheckpoints, resetCopyCheckpoints, selectDiagnosticCopy } from "@/lib/voice/diagnosticCopy";
 import { createSkarDiagnostics, type SkarDiagnosticCode, type SkarDiagnosticEvent } from "@/lib/voice/diagnostics";
 import { approvalChangesForDisplay, approvalPreviewsForDisplay } from "@/lib/assistant/approvalPresentation";
 
@@ -93,7 +120,7 @@ interface FamGoalContributionProposal { goalId: string; operationId: string; fam
 interface FamChallengeProposal { famId: string; famName: string; opponentId: string; opponentName: string; metric: string; target: number; status?: "sent" | "failed" | "unknown" }
 interface FamChallengeResponseProposal { challengeId: string; famName: string; challengerName: string; metric: string; target: number; action: "accept" | "decline"; status?: "resolved" | "failed" | "unknown" }
 interface FamChallengeContributionProposal { challengeId: string; operationId: string; famName: string; metric: string; target: number; currentValue: number; otherValue: number; amount: number; projectedValue: number; userName: string; userIsChallenger: boolean; status?: "submitted" | "failed" | "unknown"; completed?: boolean }
-interface ChatSession { id: string; starred: boolean; messages: Message[]; updatedAt: string }
+interface ChatSession { id: string; starred: boolean; messages: Message[]; updatedAt: string; backgroundSessionId?: string; backgroundRecordedAt?: string }
 
 interface Message {
   role: "user" | "assistant";
@@ -596,8 +623,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         ? [{ approvalId: row.approvalId, changes: row.changes as Approval["changes"] }] : [];
     }) : [];
     setMessages(previous => previous.map(item => item === message ? { ...item, workflowId: typeof workflow.workflowId === "string" ? workflow.workflowId : item.workflowId,
-      workflowStatus: workflow.status as string, outcomeUnknown: workflow.status === "OUTCOME_UNKNOWN" || workflow.status === "PARTIALLY_COMMITTED",
-      approvals: approvals.length ? approvals : item.approvals,
+      workflowStatus: workflow.status as string, outcomeUnknown: describeAssistantDelivery({workflowId: "", status: workflow.status as string, issue: null}).uncertain,
+      approvals: ["AWAITING_APPROVAL", "PARTIALLY_COMMITTED"].includes(String(workflow.status)) && approvals.length ? approvals : item.approvals?.map(approval => approval.applied ? approval : { ...approval, stale: true }),
       text: `${item.text}\nSaved workflow status: ${String(workflow.status).toLowerCase().replaceAll("_", " ")}.${detail}` } : item));
   };
   const [open, setOpen] = useState(false);
@@ -613,8 +640,13 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
   const [diagnosticsAccountId, setDiagnosticsAccountId] = useState(userId);
   const [diagnosticEvents, setDiagnosticEvents] = useState<SkarDiagnosticEvent[]>([]);
+  const [nativeDiagnosticEvents, setNativeDiagnosticEvents] = useState<NativeDiagnosticEvent[]>([]);
+  const [nativeDiagnosticStatus, setNativeDiagnosticStatus] = useState<NativeDiagnosticStatus | null>(null);
+  const [diagnosticConsentChanging, setDiagnosticConsentChanging] = useState(false);
   const [diagnosticSyncState, setDiagnosticSyncState] = useState<string | null>(null);
   const [diagnosticExportNotice, setDiagnosticExportNotice] = useState("");
+  const diagnosticCopyBusy = useRef(false);
+  const [diagnosticCopyPending, setDiagnosticCopyPending] = useState(false);
   const [lastWakeOutcome, setLastWakeOutcome] = useState("not observed");
   const [lastRecognitionFailure, setLastRecognitionFailure] = useState<string | null>(null);
   const pendingWakeCorrelationId = useRef<string | null>(null);
@@ -623,7 +655,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     catch { return null; }
   })();
   const logDiagnostic = (event: Omit<SkarDiagnosticEvent, "at">) => {
-    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics ||
+      (embedded && supportsAssistantNotification() && getActiveOfflineUserId() !== userId)) return;
     try {
       diagnostics.record(event);
       setDiagnosticEvents(diagnostics.read());
@@ -632,6 +665,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   useEffect(() => {
     setDiagnosticsEnabled(false);
     setDiagnosticEvents([]);
+    setNativeDiagnosticEvents([]);
+    setNativeDiagnosticStatus(null);
     setDiagnosticsAccountId(userId);
     setDiagnosticSyncState(null);
     setDiagnosticExportNotice("");
@@ -644,14 +679,29 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       setDiagnosticEvents(scoped.read());
     } catch { /* Diagnostics are optional and must not affect app startup. */ }
   }, [userId]);
-  const setDiagnosticConsent = (enabled: boolean) => {
+  const readNativeDiagnostics = async (operation: "read" | "consent" | "clear" = "read", enabled?: boolean) => {
+    if (!embedded || !supportsAssistantNotification()) return { events: [], status: null, journal: null };
+    const owner = { accountId: userId, sessionNonce: wakeSessionNonce };
+    const result = await notificationBridge.diagnostics(owner, operation, enabled);
+    if (getActiveOfflineUserId() !== userId || getWakeSessionNonce() !== wakeSessionNonce) return { events: [], status: null, journal: null };
+    setNativeDiagnosticEvents(result.events);
+    setNativeDiagnosticStatus(result.status);
+    setNotificationVisible(result.status.conversationVisible);
+    return result;
+  };
+  const setDiagnosticConsent = async (enabled: boolean) => {
+    setDiagnosticConsentChanging(true);
     try {
       const scoped = createSkarDiagnostics(window.localStorage, userId);
+      // Enable/disable the native journal first; never silently claim that native consent changed.
+      await readNativeDiagnostics("consent", enabled);
+      if (embedded && supportsAssistantNotification() && (getActiveOfflineUserId() !== userId || getWakeSessionNonce() !== wakeSessionNonce)) return;
       scoped.setEnabled(enabled);
       setDiagnosticsAccountId(userId);
       setDiagnosticsEnabled(enabled);
       setDiagnosticEvents(scoped.read());
-    } catch { setDiagnosticsEnabled(false); }
+    } catch { setDiagnosticExportNotice("Could not change diagnostic consent. Reopen GitGud and retry."); }
+    finally { setDiagnosticConsentChanging(false); }
   };
   const refreshDiagnosticStatus = async () => {
     try {
@@ -666,26 +716,44 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         ...(diagnosticCode && { code: diagnosticCode }) });
     } catch { setDiagnosticSyncState("unavailable"); logDiagnostic({ kind: "sync", outcome: "unknown" }); }
   };
-  const exportDiagnostics = async (copy = false) => {
-    if (!diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+  const exportDiagnostics = async (copy = false, incremental = false) => {
+    if (diagnosticCopyBusy.current || !diagnosticsEnabled || diagnosticsAccountId !== userId || !diagnostics) return;
+    diagnosticCopyBusy.current = true;
+    setDiagnosticCopyPending(true);
     setDiagnosticExportNotice("");
+    const sameOwner = () => !embedded || !supportsAssistantNotification() || (getActiveOfflineUserId() === userId && getWakeSessionNonce() === wakeSessionNonce);
     try {
       if (!diagnostics.enabled()) return;
-      const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), events: diagnostics.read() }, null, 2);
+      const native = await readNativeDiagnostics().catch(() => ({ events: [], status: null, journal: null }));
+      if (!sameOwner() || !diagnostics.enabled()) return;
+      const checkpoints = readCopyCheckpoints(window.localStorage, userId);
+      const app = selectDiagnosticCopy(diagnostics.snapshot(), checkpoints.application, incremental);
+      const nat = native.journal ? selectDiagnosticCopy({ ...native.journal, events: native.events }, checkpoints.native, incremental) : null;
+      const nativeUnavailable = embedded && supportsAssistantNotification() && !nat;
+      const payload = JSON.stringify({ version: 3, exportedAt: new Date().toISOString(), mode: incremental ? "incremental" : "full",
+        events: app.events, nativeEvents: nat?.events ?? [], nativeStatus: native.status,
+        copy: { application: { ...app.cursor, after: app.after, missing: app.missing, reset: app.reset },
+          native: nat ? { ...nat.cursor, after: nat.after, missing: nat.missing, reset: nat.reset } : null, nativeUnavailable } }, null, 2);
       if (copy) {
         await writeClipboard(payload);
-        setDiagnosticExportNotice("Safe log copied.");
+        if (!sameOwner() || !diagnostics.enabled()) return;
+        try {
+          saveCopyCheckpoints(window.localStorage, userId, { ...checkpoints, application: app.cursor, ...(nat ? { native: nat.cursor } : {}) });
+        } catch { setDiagnosticExportNotice("Log copied, but the copy checkpoint could not be saved. The next copy may repeat events."); return; }
+        const warning = app.missing || nat?.missing || app.reset || nat?.reset ? " Some earlier events expired or the journal changed; see copy metadata." : "";
+        setDiagnosticExportNotice(`${app.events.length} application and ${nat?.events.length ?? 0} native events copied.${nativeUnavailable ? " Native journal unavailable; its checkpoint was not advanced." : ""}${warning}`);
       } else {
-        // Use the existing Android FileProvider/share bridge, not a WebView blob download.
         await shareChatMarkdown("# GitGud safe diagnostics\n\n```json\n" + payload + "\n```\n");
         setDiagnosticExportNotice("Export opened. Choose where to share or save the log.");
       }
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
-      setDiagnosticExportNotice(copy ? "Could not copy the safe log." : "Could not export the safe log. Try Copy safe log instead.");
-    }
+      setDiagnosticExportNotice(copy ? "Could not copy the safe log." : "Could not export the safe log. Try Copy full log instead.");
+    } finally { diagnosticCopyBusy.current = false; setDiagnosticCopyPending(false); }
   };
   const [followUp, setFollowUp] = useState(true);
+  const [alwaysRecite, setAlwaysRecite] = useState(false);
+  const [voicePreferenceChanging, setVoicePreferenceChanging] = useState(false);
   const [followUpTimeout, setFollowUpTimeout] = useState(DEFAULT_FOLLOW_UP_TIMEOUT);
   const [recognitionTimeoutMs, setRecognitionTimeoutMs] = useState(30_000);
   const [silenceTimeoutMs, setSilenceTimeoutMs] = useState(2_000);
@@ -697,12 +765,13 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const [sherpaAvailable, setSherpaAvailable] = useState(false);
   const [wakeProfileSaving, setWakeProfileSaving] = useState(false);
   const wakeProfileBusy = useRef(false);
-  const wakePhraseLabel = wakePhrase ? ({ kivo: "Hey Kivo", zuno: "Hey Zuno", nova: "Hey Nova" } as const)[wakePhrase] : "Wake phrase";
+  const wakePhraseLabel = wakePhrase ? `Hey ${wakePhrase[0].toUpperCase()}${wakePhrase.slice(1)}` : "Wake phrase";
   const [wakeError, setWakeError] = useState("");
   const [wakeRequested, setWakeRequested] = useState(false);
   const [wakeCommand, setWakeCommand] = useState("");
   const [wakeConfidence, setWakeConfidence] = useState<number | undefined>();
   const acceptedWakeCorrelation = useRef<string | null>(null);
+  const wakeAdmission = useRef<string | null>(null);
   const [availableFrom, setAvailableFrom] = useState("09:00");
   const [availableUntil, setAvailableUntil] = useState("18:00");
   const [input, setInput] = useState("");
@@ -710,17 +779,26 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const [extractingDocument, setExtractingDocument] = useState(false);
   const documentInput = useRef<HTMLInputElement>(null);
   const [chatNotice, setChatNotice] = useState("");
+  const [backgroundChatIds, setBackgroundChatIds] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
   const [sessionSyncEnabled, setSessionSyncEnabled] = useState(false);
   const [sessionSyncLoaded, setSessionSyncLoaded] = useState(false);
+  const [confirmedChats, setConfirmedChats] = useState<{ accountId: string; sessions: SyncedAssistantSession[] } | null>(null);
   const [chatConflictIds, setChatConflictIds] = useState<string[]>([]);
   const [syncRefresh, setSyncRefresh] = useState(0);
+  const refreshCounter = useRef(0);
+  const lastFollowUpKey = useRef<string | null>(null);
+  const bumpChatRefresh = useCallback((external = true) => {
+    if (external) lastFollowUpKey.current = null;
+    setSyncRefresh(++refreshCounter.current);
+  }, []);
   const syncGeneration = useRef(0);
   const syncInFlight = useRef(false);
   const syncQueued = useRef(false);
   const syncConsentChanging = useRef(false);
   const knownSyncConsent = useRef<{ userId: string; version: string | null } | null>(null);
   const lastSyncRefresh = useRef(0);
+  const lastChatReconciled = useRef<{ userId: string; key: string; refresh: number } | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const followUpExpiry = useRef<number | null>(null);
   const followUpTimer = useRef<number | null>(null);
@@ -779,7 +857,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     if (exporting || !messages.length) return;
     setExporting(true);
     setChatNotice("");
-    try { await shareChatMarkdown(chatMarkdown(messages)); }
+    try { await shareChatMarkdown(viewingBackground ? backgroundGroups.map(group => `# Background voice session · ${new Date(group[0].backgroundRecordedAt ?? group[0].updatedAt).toLocaleString()}\n\n${chatMarkdown(group.flatMap(chat => chat.messages))}`).join("\n\n---\n\n") : chatMarkdown(messages)); }
     catch (error) {
       if (!(error instanceof Error && error.name === "AbortError")) setChatNotice("Couldn’t share the chat. Try exporting again.");
     } finally { setExporting(false); }
@@ -819,6 +897,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     setSessionsState(next);
   }, [storageKey]);
   const messages = useMemo(() => sessions.find(session => session.id === sessionId)?.messages ?? [], [sessions, sessionId]);
+  const backgroundGroups = useMemo(() => backgroundChatGroups<Message, ChatSession>(sessions, backgroundChatIds), [sessions, backgroundChatIds]);
+  const backgroundIds = useMemo(() => new Set(backgroundGroups.flat().map(chat => chat.id)), [backgroundGroups]);
+  const latestBackgroundChat = backgroundGroups.flat().at(-1);
+  const viewingBackground = backgroundIds.has(sessionId);
+  const displayedMessages = useMemo(() => viewingBackground ? backgroundGroups.flatMap(group => group.flatMap((chat, chatIndex) =>
+    chat.messages.map((message, index) => ({ message, index, chatId: chat.id, archived: chat.id !== sessionId,
+      divider: chatIndex === 0 && index === 0 ? new Date(chat.backgroundRecordedAt ?? chat.updatedAt).toLocaleString() : null })))) :
+    messages.map((message, index) => ({ message, index, chatId: sessionId, archived: false, divider: null })), [viewingBackground, backgroundGroups, messages, sessionId]);
   const setMessages = useCallback((update: Message[] | ((previous: Message[]) => Message[])) => {
     setSessions(previous => updateLocalChatMessages(previous, sessionId, update));
   }, [sessionId, setSessions]);
@@ -829,12 +915,22 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     setTimetableDocument(null);
     setChatNotice("");
   }, [sessionId]);
+  const confirmedPrefix = useMemo(() => {
+    if (!sessionSyncEnabled || confirmedChats?.accountId !== userId) return 0;
+    const remote = confirmedChats.sessions.find(session => session.id === sessionId);
+    const local = sessions.find(session => session.id === sessionId);
+    if (!remote || !local) return 0;
+    const normalized = normalizeAssistantSessions(syncableSessions([local]));
+    return normalized.error ? 0 : confirmedChatPrefix(normalized.sessions[0].messages, remote.messages);
+  }, [confirmedChats, sessionSyncEnabled, sessions, sessionId, userId]);
   const revisionKey = `${storageKey}:remote-revisions-v3`;
   const synchronizeChats = useEffectEvent(async () => {
     if (syncConsentChanging.current || busy.current || approving || savingRoutine || runningRoutine || runningHabitWorkflow) return;
     if (syncInFlight.current) { syncQueued.current = true; return; }
     syncInFlight.current = true;
     const generation = syncGeneration.current;
+    const refreshAtStart = syncRefresh;
+    const markReconciled = (key: string) => { lastChatReconciled.current = { userId, key, refresh: refreshAtStart }; };
     const valid = () => generation === syncGeneration.current;
     const headers = { "X-GitGud-Account": userId, "Content-Type": "application/json" };
     const readBase = (version: string): SessionRevisions => {
@@ -859,13 +955,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       const version = data.consentVersion;
       knownSyncConsent.current = { userId, version };
       setSessionSyncEnabled(data.enabled);
-      if (!data.enabled) { saveBase(version, {}); setChatConflictIds([]); return; }
+      if (!data.enabled) { setConfirmedChats(null); saveBase(version, {}); setChatConflictIds([]); markReconciled(chatSyncContentKey(syncableSessions(sessionsRef.current))); return; }
       if (version === null) throw new Error();
       const remote = normalizeAssistantSessions(data.sessions);
       const remoteRevisions = parseSessionRevisions(data.revisions);
       const latest = sessionsRef.current;
       const local = normalizeAssistantSessions(syncableSessions(latest));
       if (local.error || remote.error || !remoteRevisions) throw new Error();
+      setConfirmedChats({ accountId: userId, sessions: remote.sessions });
       const localRevisions = await browserSessionRevisions(local.sessions);
       if (!valid()) return;
       if (busy.current) return;
@@ -880,7 +977,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         const decision = reconcileRevision(getRevision(localRevisions, id), getRevision(remoteRevisions, id), getRevision(base, id));
         if (decision === "conflict") conflicts.push(id);
         else if (decision === "local" && localById.has(id)) next.push(localById.get(id)!);
-        else if (decision === "remote" && remoteById.has(id)) next.push(remoteById.get(id)!);
+        else if (decision === "remote" && remoteById.has(id)) {
+          const localChat = localById.get(id);
+          next.push({ ...remoteById.get(id)!, ...(localChat?.backgroundSessionId && { backgroundSessionId: localChat.backgroundSessionId, backgroundRecordedAt: localChat.backgroundRecordedAt }) });
+        }
       }
       if (conflicts.length) {
         setChatConflictIds(conflicts);
@@ -900,7 +1000,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       // The snapshot must still be current before upload; never upload a stale local snapshot.
       if (JSON.stringify(sessionsRef.current) !== JSON.stringify(next)) { syncQueued.current = true; return; }
       const dirty = outgoing.sessions.filter(session => getRevision(outgoingRevisions, session.id) !== getRevision(remoteRevisions, session.id));
-      if (!dirty.length) return;
+      if (!dirty.length) { markReconciled(chatSyncContentKey(outgoing.sessions)); setChatNotice(previous => previous.startsWith("Saved chats could not sync") ? "" : previous); return; }
+      if (data.retention !== "all-v1") {
+        // Legacy servers silently prune all but two working chats. Preserve local
+        // edits and defer uploads until the compatible backend is available.
+        markReconciled(chatSyncContentKey(outgoing.sessions));
+        setChatNotice("Chats saved locally. Uploads paused until the server supports full history.");
+        return;
+      }
       const put = await fetch("/api/assistant/sessions", { method: "PUT", headers,
         body: JSON.stringify({ sessions: dirty, baseRevisions: remoteRevisions, consentVersion: version }) });
       const result = jsonObject(await put.json().catch(() => null));
@@ -908,18 +1015,45 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       if (put.status === 409) { syncQueued.current = true; return; }
       const acknowledged = parseSessionRevisions(result?.revisions);
       if (!put.ok || !acknowledged || result?.consentVersion !== version) throw new Error();
+      setConfirmedChats({ accountId: userId, sessions: outgoing.sessions.filter(session =>
+        getRevision(acknowledged, session.id) === getRevision(outgoingRevisions, session.id)) });
       // Advance only revisions of acknowledged writes. Local edits made during PUT are descendants
       // of the uploaded snapshot; unrelated remote writes must be reconciled on the next GET.
       const accepted = { ...remoteRevisions };
-      for (const session of dirty) accepted[session.id] = getRevision(outgoingRevisions, session.id)!;
+      for (const session of dirty) {
+        const revision = getRevision(outgoingRevisions, session.id);
+        if (revision && getRevision(acknowledged, session.id) === revision) accepted[session.id] = revision;
+        else delete accepted[session.id];
+      }
       saveBase(version, accepted);
-      syncQueued.current = true;
+      // The server returns the whole acknowledged revision map. When every
+      // revision matches our exact snapshot there is nothing to fetch again.
+      if (equalSessionRevisions(acknowledged, outgoingRevisions) &&
+          chatSyncContentKey(syncableSessions(sessionsRef.current)) === chatSyncContentKey(outgoing.sessions)) {
+        saveBase(version, acknowledged);
+        markReconciled(chatSyncContentKey(outgoing.sessions));
+        setChatNotice(previous => previous.startsWith("Saved chats could not sync") ? "" : previous);
+      } else if (outgoing.sessions.some(session => !getRevision(acknowledged, session.id))) {
+        // Legacy backend retention removed a just-uploaded chat. Do not retry-loop
+        // or erase the local history. Reconcile on a later external refresh.
+        markReconciled(chatSyncContentKey(outgoing.sessions));
+        setChatNotice("Some chats are saved only on this device until the server supports full history.");
+      } else syncQueued.current = true;
     } catch {
       if (valid()) setChatNotice("Saved chats could not sync. This device still has its local copy.");
     } finally {
       syncInFlight.current = false;
       if (valid()) setSessionSyncLoaded(true);
-      if (syncQueued.current && !syncConsentChanging.current) { syncQueued.current = false; setSyncRefresh(value => value + 1); }
+      if (syncQueued.current && !syncConsentChanging.current) {
+        syncQueued.current = false;
+        const latest = lastChatReconciled.current;
+        const key = chatSyncContentKey(syncableSessions(sessionsRef.current));
+        if (valid() && (!latest || latest.userId !== userId || latest.refresh !== refreshCounter.current || latest.key !== key)) {
+          if (refreshAtStart !== refreshCounter.current || lastFollowUpKey.current !== key) {
+            lastFollowUpKey.current = key; bumpChatRefresh(false);
+          }
+        }
+      }
     }
   });
   useEffect(() => {
@@ -927,6 +1061,9 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   }, [userId]);
   useEffect(() => {
     const refreshRequested = lastSyncRefresh.current !== syncRefresh;
+    const previous = lastChatReconciled.current;
+    if (previous?.userId === userId && previous.refresh === syncRefresh &&
+        previous.key === chatSyncContentKey(syncableSessions(sessions))) return;
     if (sessionSyncLoaded && !sessionSyncEnabled && !refreshRequested) return;
     if (voiceState === "thinking" || approving || savingRoutine || runningRoutine || runningHabitWorkflow) return;
     const timer = window.setTimeout(() => {
@@ -938,17 +1075,19 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   useEffect(() => {
     const onInvalidated = (event: Event) => {
       const kinds = (event as CustomEvent<{ kinds?: unknown }>).detail?.kinds;
-      if (!Array.isArray(kinds) || kinds.some(kind => kind === "*" || kind === "AssistantSession" || kind === "AssistantSettings")) setSyncRefresh(value => value + 1);
+      if (!Array.isArray(kinds) || kinds.some(kind => kind === "*" || kind === "AssistantSession" || kind === "AssistantSettings")) bumpChatRefresh();
     };
+    const onOnline = () => bumpChatRefresh();
     window.addEventListener("gitgud:shared-state-invalidated", onInvalidated);
-    return () => window.removeEventListener("gitgud:shared-state-invalidated", onInvalidated);
-  }, [userId]);
+    window.addEventListener("online", onOnline);
+    return () => { window.removeEventListener("gitgud:shared-state-invalidated", onInvalidated); window.removeEventListener("online", onOnline); };
+  }, [userId, bumpChatRefresh]);
   async function changeSessionSync(enabled: boolean) {
     if (syncConsentChanging.current) return;
     const known = knownSyncConsent.current;
     if (!known || known.userId !== userId) {
       setChatNotice("Refresh chat sync before changing this setting.");
-      setSyncRefresh(value => value + 1);
+      bumpChatRefresh();
       return;
     }
     syncConsentChanging.current = true;
@@ -966,10 +1105,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         localStorage.removeItem(`${storageKey}:remote-revisions-v2`);
       } catch { /* ignore */ } }
       setChatConflictIds([]);
+      setConfirmedChats(null);
       setSessionSyncEnabled(enabled);
       setChatNotice(enabled ? "Chat sync is on. Saved conversations will sync across your signed-in devices." : "Chat sync is off. Server copies were deleted; this device keeps its local chats.");
     } catch (error) { setChatNotice(error instanceof Error ? error.message : "Could not change chat sync."); }
-    finally { syncConsentChanging.current = false; setSessionSyncLoaded(true); setSyncRefresh(value => value + 1); }
+    finally { syncConsentChanging.current = false; setSessionSyncLoaded(true); bumpChatRefresh(); }
   }
   function preserveConflictingChats() {
     if (busy.current || approving || syncConsentChanging.current || !chatConflictIds.length) return;
@@ -988,7 +1128,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     conversation.current = {};
     setChatConflictIds([]);
     setChatNotice("Local copies saved as starred, text-only transcripts. Sync will restore the server versions separately.");
-    setSyncRefresh(value => value + 1);
+    bumpChatRefresh();
   }
   function switchSession(id: string) {
     if (busy.current || approving) return;
@@ -1002,8 +1142,12 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     if (busy.current || approving) return;
     stopVoiceTurn();
     conversation.current = {};
-    const next = { id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() };
-    setSessions(previous => [next, ...previous.filter(session => session.starred || session.id === sessionId || chatConflictIds.includes(session.id))]);
+    const latest = sessionsRef.current;
+    if (!latest.find(session => session.id === sessionId)?.messages.length) return;
+    const next: ChatSession = { id: crypto.randomUUID(), starred: false, messages: [], updatedAt: new Date().toISOString() };
+    const retained = startLocalChatSession(latest, next);
+    if (!retained) { setChatNotice("Chat history is full (100 conversations). Your existing chats are retained."); return; }
+    setSessions(retained);
     setSessionId(next.id);
   }
   const messageList = useRef<HTMLDivElement>(null);
@@ -1013,6 +1157,85 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
   const voiceView = useRef({ visible, followUp });
   useEffect(() => { voiceView.current = { visible, followUp }; }, [visible, followUp]);
   const busy = useRef(false);
+  const completionPreview = useRef<{ account: string; epoch: number; session: string; nonce: string; draft: CompletionDraft; expires: number } | null>(null);
+  useEffect(() => {
+    completionPreview.current = null;
+    const clearWhenHidden = () => { if (document.hidden) completionPreview.current = null; };
+    document.addEventListener("visibilitychange", clearWhenHidden);
+    return () => document.removeEventListener("visibilitychange", clearWhenHidden);
+  }, [userId, sessionId, wakeSessionNonce]);
+  // The worker never overwrites the UI's chat list. Import committed turns by
+  // stable session ID, then acknowledge only after the local write succeeds.
+  const importBackgroundChats = useEffectEvent(async (live: () => boolean) => {
+    const account = userId, nonce = wakeSessionNonce;
+    const current = () => live() && !!nonce &&
+      localStorage.getItem("gitgud.mobile.account") === account &&
+      localStorage.getItem("gitgud-wake-session-v1") === nonce;
+    try {
+      if (!current()) return;
+      const inbox = await readBackgroundInbox(userId);
+      if (!current()) return;
+      const pending = inbox.pending;
+      setBackgroundChatIds([...inbox.seen, ...pending.map(chat => chat.id)]);
+      const plan = planBackgroundImport(sessionsRef.current, pending);
+      const knownBackground = new Set([...inbox.seen, ...pending.map(chat => chat.id)]);
+      const next: ChatSession[] = [...plan.additions, ...sessionsRef.current].map(chat =>
+        knownBackground.has(chat.id) && !chat.backgroundSessionId
+          ? { ...chat, backgroundSessionId: chat.id, backgroundRecordedAt: chat.updatedAt } : chat
+      ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      const changed = next.some((chat, index) => chat !== sessionsRef.current[index]);
+      if (plan.acknowledged.length || changed) {
+        // Synchronous UI-owned write: an IDB receipt must not discard a turn
+        // when localStorage is full or unavailable. A retry is idempotent.
+        const encoded = JSON.stringify(next);
+        localStorage.setItem(storageKey, encoded);
+        if (localStorage.getItem(storageKey) !== encoded) throw new Error("Chat save failed");
+        if (changed) {
+          sessionsRef.current = next;
+          setSessionsState(next);
+        }
+        if (plan.additions.length) {
+          // Bring the newest committed background turn into view, not just the dropdown.
+          // Never interrupt a draft, active recognition, approval or running workflow.
+          if (!busy.current && !stopListenRef.current && !input.trim() && !approving &&
+              !savingRoutine && !runningRoutine && !runningHabitWorkflow) {
+            const latest = [...plan.additions].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+            setSessionId(latest.id);
+          }
+        }
+        if (plan.acknowledged.length) await markBackgroundChatsImported(userId, current, plan.acknowledged);
+        if (!current()) return;
+        logDiagnostic({ kind: "background-chat", outcome: "succeeded" });
+      }
+      if (plan.blocked) {
+        setChatNotice("Some background chats are still saved in the device inbox. Free chat space or resolve conflicting conversations to import them.");
+        logDiagnostic({ kind: "background-chat", outcome: "pending" });
+      } else if (plan.additions.length) setChatNotice("Background conversation saved in chat history.");
+    } catch {
+      if (live()) { setChatNotice("Could not import background chats. Saved turns remain in the device inbox."); logDiagnostic({ kind: "background-chat", outcome: "failed", code: "other" }); }
+    }
+  });
+  useEffect(() => {
+    if (!embedded || !supportsAssistantNotification() || !wakeSessionNonce) return;
+    let live = true, running = false, again = false;
+    const refresh = () => {
+      if (!live) return;
+      if (running) { again = true; return; }
+      running = true;
+      void importBackgroundChats(() => live).finally(() => {
+        running = false;
+        if (again && live) { again = false; refresh(); }
+      });
+    };
+    const onStorage = (event: StorageEvent) => { if (event.key === BACKGROUND_CHAT_SIGNAL) refresh(); };
+    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    refresh();
+    return () => { live = false; window.removeEventListener("storage", onStorage); window.removeEventListener("focus", refresh); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", onVisible); };
+  }, [embedded, userId, wakeSessionNonce, visible, open]);
   const onlineRequest = useRef<AbortController | null>(null);
   const activeRequestId = useRef<string | null>(null);
   async function setOnlineAIEnabled(enabled: boolean) {
@@ -1057,6 +1280,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       // A follow-up window limits how long Nova waits between turns. It must
       // not truncate a recognizer that is already capturing the user's turn.
       if (stopListenRef.current) return;
+      notificationVoice.current = false;
       setVoiceState(current => current === "listening" ? "idle" : current);
     };
     followUpTimer.current = window.setTimeout(expireWhenIdle, Math.max(0, expiresAt - Date.now()));
@@ -1072,7 +1296,17 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     followUpExpiry.current = followUpExpiresAt(Date.now(), followUpTimeout);
     scheduleFollowUpExpiry();
   }
-  function setFollowUpEnabled(enabled: boolean) {
+  async function setFollowUpEnabled(enabled: boolean) {
+    if (embedded && supportsAssistantNotification()) {
+      if (!notificationReady || voicePreferenceChanging) return;
+      setVoicePreferenceChanging(true);
+      try {
+        const result = await notificationBridge.setVoicePreference({ accountId: userId, sessionNonce: wakeSessionNonce }, "followUp", enabled);
+        if (getActiveOfflineUserId() !== userId || getWakeSessionNonce() !== wakeSessionNonce) return;
+        enabled = result.enabled;
+      } catch { setChatNotice("Could not save the follow-up setting."); return; }
+      finally { setVoicePreferenceChanging(false); }
+    }
     if (!enabled) {
       endFollowUpSession();
       stopListenRef.current?.();
@@ -1082,71 +1316,105 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
     setFollowUp(enabled);
   }
+  const [notificationReady, setNotificationReady] = useState(false);
+  const [notificationVisible, setNotificationVisible] = useState(false);
+  const [notificationPreference, setNotificationPreference] = useState(true);
+  const [notificationChanging, setNotificationChanging] = useState(false);
+  const notificationScope = useRef("");
+  const notificationVoice = useRef(false);
+  // One audio acknowledgement per user-initiated voice/notification turn.
+  const turnFeedback = useRef<{ notification: boolean; announced: boolean } | null>(null);
   const conversation = useRef<{ accountId?: string; taskId?: string; taskIds?: string[]; references?: LocalReferences; recentList?: boolean; request?: TaskCommand; choices?: TaskChoice[];
     lastLocalAction?: string;
     lastLocalResponse?: string;
     moveTarget?: string; offer?: FollowUpOffer; reason?: string; ephemeralPreferences?: Array<{ content: string; scope: string }> }>({});
   const wakeAvailable = embedded && androidWake.supported();
   const rearmWake = useEffectEvent(() => {
-    if ((voiceState === "idle" || voiceState === "error") && !wakeRequested && !busy.current && !stopListenRef.current) {
-      void androidWake.resume().catch(() => {});
+    if ((voiceState === "idle" || voiceState === "error") && !wakeAdmission.current && !wakeRequested && !wakeCommand && !busy.current && !stopListenRef.current) {
+      void androidWake.resume().catch(() => setWakeError("Wake recovery could not reach Android. Open GitGud and retry."));
     }
   });
-  const landedFromWake = useEffectEvent((command?: string, confidence?: number, correlationId?: string) => {
-    if (correlationId && acceptedWakeCorrelation.current === correlationId) {
-      void androidWake.acknowledge(correlationId, userId, wakeSessionNonce).catch(() => {});
+  const landedFromWake = useEffectEvent(async (command?: string, confidence?: number, correlationId?: string) => {
+    if (!correlationId || acceptedWakeCorrelation.current === correlationId || wakeAdmission.current) return;
+    wakeAdmission.current = correlationId;
+    const ownerAtAdmission = getActiveOfflineUserId();
+    const wasBusy = busy.current || !!stopListenRef.current;
+    let claimed = false;
+    try {
+      claimed = (await androidWake.acknowledge(correlationId, userId, wakeSessionNonce)).acknowledged;
+    } catch { /* Fail closed: a missing native claim cannot authorize a new turn. */ }
+    if (wakeAdmission.current !== correlationId) return;
+    if (!claimed || ownerAtAdmission !== userId || getActiveOfflineUserId() !== userId ||
+      getWakeSessionNonce() !== wakeSessionNonce || wasBusy || busy.current || stopListenRef.current) {
+      wakeAdmission.current = null;
+      notificationVoice.current = false;
+      setLastWakeOutcome(claimed ? "wake rejected: assistant busy or account changed" : "wake rejected: native ticket unavailable");
+      if (getActiveOfflineUserId() === userId) {
+        logDiagnostic({ kind: "wake", outcome: "failed", code: "other", correlationId });
+        setChatNotice("Wake command was not submitted. Try Hey Nova again when the assistant is idle.");
+        rearmWake();
+      }
       return;
     }
+    completionPreview.current = null;
+    acceptedWakeCorrelation.current = correlationId;
     onWake?.();
-    pendingWakeCorrelationId.current = correlationId ?? null;
+    pendingWakeCorrelationId.current = correlationId;
     setLastWakeOutcome(command?.trim() ? "wake phrase and command captured" : "wake phrase opened assistant");
     logDiagnostic({ kind: "wake", outcome: command?.trim() ? "succeeded" : "pending", correlationId });
     if (command?.trim()) { setWakeConfidence(confidence); setWakeCommand(command.trim()); }
     else setWakeRequested(true);
-    if (correlationId) {
-      acceptedWakeCorrelation.current = correlationId;
-      void androidWake.acknowledge(correlationId, userId, wakeSessionNonce).catch(() => {});
-    }
-  });
-  const listenFromWake = useEffectEvent(async () => {
-    setWakeRequested(false);
-    if (busy.current || stopListenRef.current) return;
-    beginFollowUpSession();
-    const run = ++speechRun.current;
-    setVoiceState("speaking");
-    await speakText("What can I help you with?").catch(() => {});
-    if (speechRun.current === run && voiceView.current.visible && !document.hidden) beginListening();
   });
   useEffect(() => {
-    if (!wakeRequested || !visible) return;
-    const timer = window.setTimeout(() => listenFromWake(), 300);
-    return () => window.clearTimeout(timer);
-  }, [wakeRequested, visible]);
+    // Notification turns finish while the activity is hidden, so visibility polling cannot rearm them.
+    if (notificationReady && document.hidden) rearmWake();
+  }, [notificationReady, voiceState, wakeCommand, wakeRequested]);
+  const listenFromWake = useEffectEvent(() => {
+    setWakeRequested(false);
+    if (!wakeAdmission.current) return;
+    wakeAdmission.current = null;
+    if (busy.current || stopListenRef.current || getActiveOfflineUserId() !== userId) {
+      pendingWakeCorrelationId.current = null;
+      setChatNotice("Wake command was not submitted. Try again when the assistant is idle.");
+      return;
+    }
+    // Native greeting finishes before the command recognizer opens its microphone.
+    beginFollowUpSession();
+    beginListening();
+  });
+  useEffect(() => {
+    if (!wakeRequested || (!visible && !notificationReady)) return;
+    listenFromWake();
+  }, [wakeRequested, visible, notificationReady]);
 
   useEffect(() => {
     if (!wakeAvailable) return;
-    let mounted = true;
-    const refresh = async () => {
-      if (document.hidden) return;
-      const status = await androidWake.state(userId, wakeSessionNonce).catch(() => null);
-      if (!mounted || !status) return;
-      setWakeState(status.status);
-      setWakeEnabled(status.enabled);
-      if (!wakeProfileBusy.current) {
-        setWakePhrase(status.phrase ?? null);
-        setWakeSensitivity(status.sensitivity ?? "balanced");
-        setSherpaAvailable(status.sherpaAvailable === true);
-      }
-      setWakeFailureReason(status.failureReason ?? "");
-      if (status.openedFromWake) landedFromWake(status.wakeCommand, status.wakeConfidence, status.wakeCorrelationId);
-      else if (shouldRearmWake(status.status, status.enabled)) rearmWake();
-    };
-    void refresh();
-    const timer = window.setInterval(refresh, 1000);
+    const poll = createVisibleWakePoll({
+      visible: () => !document.hidden,
+      read: () => androidWake.state(userId, wakeSessionNonce),
+      receive: status => {
+        if (getActiveOfflineUserId() !== userId || getWakeSessionNonce() !== wakeSessionNonce) return;
+        setWakeState(status.status);
+        setWakeEnabled(status.enabled);
+        if (!wakeProfileBusy.current) {
+          setWakePhrase(status.phrase ?? null);
+          setWakeSensitivity(status.sensitivity ?? "balanced");
+          setSherpaAvailable(status.sherpaAvailable === true);
+        }
+        setWakeFailureReason(status.failureReason ?? "");
+        if (status.openedFromWake) landedFromWake(status.wakeCommand, status.wakeConfidence, status.wakeCorrelationId);
+        else if (shouldRearmWake(status.status, status.enabled)) rearmWake();
+      },
+      schedule: (run, delay) => {
+        const timer = window.setTimeout(run, delay);
+        return () => window.clearTimeout(timer);
+      },
+    });
+    const refresh = () => poll.visibilityChanged();
+    refresh();
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      mounted = false;
-      window.clearInterval(timer);
+      poll.stop();
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [wakeAvailable, userId, wakeSessionNonce]);
@@ -1193,7 +1461,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
 
   useEffect(() => {
     if (visible && messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
-  }, [visible, messages]);
+  }, [visible, displayedMessages]);
 
   useEffect(() => {
     function endListening() {
@@ -1207,16 +1475,17 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       setLiveTranscript("");
       setVoiceState(current => current === "listening" || current === "speaking" ? "idle" : current);
     }
-    function onVisibilityChange() { if (document.hidden) endListening(); }
-    if (!visible) endListening();
+    function onVisibilityChange() { if (document.hidden && !notificationVoice.current) endListening(); }
+    if (!visible && !notificationVoice.current) endListening();
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      endListening();
+      if (!notificationVoice.current) endListening();
     };
   }, [visible]);
 
   const clearAssistantStateOnUnmount = useEffectEvent(() => {
+    stopVoiceTurn();
     conversation.current = {};
     if (onlineRequest.current && activeRequestId.current) void cancelOnlineRequest();
   });
@@ -1238,30 +1507,68 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
   }
 
-  function speakReply(reply: string, spoken: boolean, allowFollowUp = true) {
+  function speakReply(reply: string, spoken: boolean, allowFollowUp = true, recite = false, recitationId?: string, automaticReply?: string, onSpoken?: () => void) {
     const run = ++speechRun.current;
     const turn = voiceSession.current.activeId;
+    const android = embedded && androidWake.supported();
+    const feedback = turnFeedback.current;
+    const audio = spoken || (android && feedback?.notification === true);
+    if (android && audio && feedback) feedback.announced = true;
     setSpeechPaused(false);
-    setVoiceState(spoken ? "speaking" : "idle");
-    if (!spoken) {
+    setVoiceState(audio ? "speaking" : "idle");
+    if (!audio) {
       voiceSession.current.transition("idle");
       return;
     }
-    if (spoken) {
+    if (audio) {
       voiceSession.current.transition("speaking");
-      void speakText(cleanSpokenText(reply)).then(() => {
-        if (speechRun.current !== run) return;
-        const continueListening = allowFollowUp && voiceView.current.followUp && voiceView.current.visible && !document.hidden && !busy.current;
+      const autoSpeech = android && spoken && notificationReady && alwaysRecite && !recite && getActiveOfflineUserId() === userId && getWakeSessionNonce() === wakeSessionNonce ? cleanSpokenText(automaticReply ?? reply, Infinity) : "";
+      const output = onSpoken ? speakText(cleanSpokenText(reply, Infinity), true) : autoSpeech ? speakText(autoSpeech, true) : android && !recite ? playAnswerReadyCue() : speakText(cleanSpokenText(reply, recite ? Infinity : 600), recite);
+      void output.then(() => {
+        if (speechRun.current !== run) {
+          if (recite && getActiveOfflineUserId() === userId) logDiagnostic({ kind: "recitation", outcome: "cancelled", code: "speech-cancelled", correlationId: recitationId });
+          return;
+        }
+        if (recite && getActiveOfflineUserId() === userId) {
+          logDiagnostic({ kind: "recitation", outcome: "succeeded", correlationId: recitationId });
+          setChatNotice("Recitation finished.");
+        }
+        onSpoken?.();
+        const continueListening = spoken && allowFollowUp && voiceView.current.followUp && (notificationVoice.current || voiceView.current.visible && !document.hidden) && !busy.current;
         voiceSession.current.transition(continueListening ? "follow-up" : "idle", turn);
         setVoiceState("idle");
+        if (!continueListening) notificationVoice.current = false;
         if (continueListening) {
           beginFollowUpSession();
-          beginListening();
+          beginListening("followup");
         }
-      }).catch(() => {
-        if (speechRun.current !== run) return;
+      }).catch((error: unknown) => {
+        if (speechRun.current !== run) {
+          if (recite && getActiveOfflineUserId() === userId) logDiagnostic({ kind: "recitation", outcome: "cancelled", code: "speech-cancelled", correlationId: recitationId });
+          return;
+        }
+        const message = error instanceof Error ? error.message : (typeof error === "object" && error !== null && "message" in error ? String(error.message) : "");
+        if (message === "Speech interrupted by Stop" && android && spoken) { announceVoiceStop(); return; }
+        if (message === "Speech interrupted by Sorry" && android && spoken && getActiveOfflineUserId() === userId && getWakeSessionNonce() === wakeSessionNonce) {
+          if (recite) logDiagnostic({ kind: "recitation", outcome: "cancelled", code: "speech-cancelled", correlationId: recitationId });
+          const continueListening = voiceView.current.followUp && (notificationVoice.current || voiceView.current.visible && !document.hidden) && !busy.current;
+          voiceSession.current.transition(continueListening ? "follow-up" : "idle", turn);
+          setVoiceState("idle");
+          if (continueListening) { beginFollowUpSession(); beginListening("sorry"); }
+          else { endFollowUpSession(); notificationVoice.current = false; }
+          return;
+        }
+        if (recite && getActiveOfflineUserId() === userId) {
+          const notice = message.startsWith("No installed offline English") ? "Install an offline English voice in Android text-to-speech settings, then try Recite again." :
+            message.startsWith("Audio focus is unavailable") ? "Recitation could not acquire audio focus. Pause other audio and retry." :
+            message.startsWith("Unlock GitGud") ? "Unlock your phone before reciting a private reply." :
+            message === "Speech stopped" ? "Recitation was interrupted." : "Recitation failed. Check the Nova diagnostics log for the speech output reason.";
+          logDiagnostic({ kind: "recitation", outcome: "failed", code: message === "Speech stopped" ? "speech-cancelled" : message.startsWith("Unlock GitGud") ? "permission" : "tts-unavailable", correlationId: recitationId });
+          setChatNotice(notice);
+        }
         voiceSession.current.transition("error", turn);
         endFollowUpSession();
+        notificationVoice.current = false;
         setVoiceState(current => current === "speaking" ? "idle" : current);
       });
     }
@@ -1562,10 +1869,207 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     }
   }
 
-  const sendMessage = async (text: string, spoken = false, buttonChoice?: TaskChoice,
-    importedDocument: ExtractedTimetableDocument | null = timetableDocument, speechConfidence?: number) => {
+  async function sendMessage(text: string, spoken = false, buttonChoice?: TaskChoice,
+    importedDocument: ExtractedTimetableDocument | null = timetableDocument, speechConfidence?: number, notification = false) {
+    if (!text.trim() || busy.current || turnFeedback.current) return;
+    const feedback = embedded && androidWake.supported() && (spoken || notification) ? { notification, announced: false } : null;
+    const before = feedback ? sessionsRef.current.find(session => session.id === sessionId)?.messages ?? [] : [];
+    if (feedback) turnFeedback.current = feedback;
+    try {
+      await executeMessage(text, spoken, buttonChoice, importedDocument, speechConfidence, notification);
+    } finally {
+      if (feedback && turnFeedback.current === feedback) {
+        // Some existing approval/recovery branches write a result without calling speakReply.
+        // Use the same cue, once, only if the originating chat actually changed.
+        if (!feedback.announced && getActiveOfflineUserId() === userId && activeSessionRef.current === sessionId) {
+          const after = sessionsRef.current.find(session => session.id === sessionId)?.messages ?? [];
+          if (after.some((message, index) => message.role === "assistant" && message !== before[index])) speakReply("", spoken, false);
+        }
+        turnFeedback.current = null;
+      }
+    }
+  }
+
+  const executeMessage = async (text: string, spoken: boolean, buttonChoice?: TaskChoice,
+    importedDocument: ExtractedTimetableDocument | null = timetableDocument, speechConfidence?: number, notification = false) => {
     const trimmed = text.trim();
     if (!trimmed || busy.current) return;
+    const completionEpoch = getOfflineAccountEpoch(), completionNonce = getWakeSessionNonce();
+    if (reservedOfflineTaskCommand(trimmed)) {
+      const reply="Offline task preparation is available only in Nova's unlocked native background voice session. Use the ordinary task command here. No task was queued.";
+      completionPreview.current=null;
+      setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+      return;
+    }
+    if (reservedWorkflowCancellation(trimmed)) {
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=explicitWorkflowCancellation(trimmed) && !spoken && !notification && !importedDocument && !buttonChoice && current() ?
+          await cancelReviewedContinuation(userId,completionNonce,current) : WORKFLOW_CANCELLATION_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && activeSessionRef.current===sessionId) {
+          setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    if (reservedReminderHandoff(trimmed)) {
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const allowed=!spoken && !notification && !importedDocument && !buttonChoice && current();
+        const reply=allowed && explicitReminderHandoff(trimmed) ? await saveReviewedReminder(userId,completionNonce,current) :
+          allowed && explicitReminderReconciliation(trimmed) ? await reconcileReviewedReminder(userId,completionNonce,current) :
+          allowed && explicitReminderSchedule(trimmed) ? await scheduleReviewedReminder(userId,completionNonce,current,reviewedReminderSchedulePort) :
+          allowed && explicitReminderScheduleRecovery(trimmed) ? await reconcileReviewedReminderSchedule(userId,completionNonce,current) : REMINDER_HANDOFF_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId) {
+          setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    if (reservedTaskGraph(trimmed)) {
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=!spoken && !notification && !importedDocument && !buttonChoice && current() ?
+          await taskGraphCommand(userId,completionNonce,trimmed,current,()=>notifyReviewedGraphQueued(userId),fetch,{
+            startFocus:(minutes,eligible)=>executeForegroundAlarmFocus(userId,{kind:"start",minutes,taskId:null,taskTitle:null},eligible),
+            pauseMusic:eligible=>dispatchAudioCommandVerified({kind:"music",action:"pause"},eligible),
+          },onlineAI) : TASK_GRAPH_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId) {
+          setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    if (reservedInventoryGraph(trimmed)) {
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=!spoken && !notification && !importedDocument && !buttonChoice && current() ?
+          await inventoryGraphCommand(userId,completionNonce,trimmed,current) : INVENTORY_GRAPH_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId) {
+          setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    if (reservedReviewedRoutine(trimmed)) {
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=!spoken && !notification && !importedDocument && !buttonChoice && current() ?
+          await reviewedRoutineCommand(userId,completionNonce,trimmed,current) : REVIEWED_ROUTINE_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId) {
+          setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    if (reservedInventoryHandoff(trimmed)) {
+      const domain=explicitInventoryHandoff(trimmed);
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=domain && !spoken && !notification && !importedDocument && !buttonChoice && current() ?
+          await readReviewedInventory(userId,completionNonce,domain,current) : INVENTORY_HANDOFF_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId) {
+          setMessages((previous:Message[])=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    if (reservedAudioHandoff(trimmed)) {
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=explicitAudioHandoff(trimmed) && !spoken && !notification && !importedDocument && !buttonChoice && current() ?
+          await continueReviewedAudio(userId,completionNonce,current,eligible=>dispatchAudioCommandVerified({kind:"music",action:"pause"},eligible)) : AUDIO_HANDOFF_GUIDANCE;
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && activeSessionRef.current===sessionId) {
+          setMessages(previous=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    // Explicit typed foreground continuation only. Never send this command to a provider.
+    if (reservedFocusHandoff(trimmed)) {
+      const minutes=reviewedFocusRequest(trimmed);
+      const current=()=>embedded && androidWake.supported() && !document.hidden && getActiveOfflineUserId()===userId &&
+        getOfflineAccountEpoch()===completionEpoch && getWakeSessionNonce()===completionNonce && activeSessionRef.current===sessionId;
+      completionPreview.current=null;
+      busy.current=true; setVoiceState("thinking");
+      try {
+        const reply=minutes && !spoken && !notification && !importedDocument && !buttonChoice && current() ? await continueReviewedFocus(userId,completionNonce,minutes,current,executeForegroundAlarmFocus) :
+          "To start a reviewed timer, check workflow status and type start reviewed focus for the reviewed number of minutes in the foreground Android app.";
+        if(getActiveOfflineUserId()===userId && getOfflineAccountEpoch()===completionEpoch && activeSessionRef.current===sessionId) {
+          setMessages(previous=>[...previous,{role:"user",text:trimmed},{role:"assistant",text:reply}]); setInput(""); speakReply(reply,spoken,false);
+        }
+      } finally { busy.current=false; setVoiceState("idle"); voiceSession.current.transition("idle"); }
+      return;
+    }
+    const priorCompletion = completionPreview.current;
+    completionPreview.current = null; // one next-turn attempt only; never revived by chat text
+    const confirmingCompletion = isCompletionConfirmation(trimmed);
+    const completionControlRequest = completionControl(trimmed);
+    const aiQuestion = explicitAIQuestion(trimmed);
+    const reviewRequest = importedDocument || buttonChoice ? null : reviewActionRequest(trimmed);
+    const batchInput = reviewRequest ?? aiQuestion ?? trimmed;
+    const workflow = !importedDocument && !buttonChoice && !isWorkflowEnvelope(batchInput) ? parseLocalWorkflow(batchInput) : null;
+    const batchRequest = !importedDocument && !buttonChoice && (!!workflow || localWorkflowCandidate(batchInput) || reviewedBatchCandidate(batchInput) || compoundActionCandidate(batchInput));
+    const batch = batchRequest ? parseReviewedBatch(batchInput) : null;
+    const actionQuestion = !workflow && !isWorkflowEnvelope(batchInput) && !batch && !importedDocument && !buttonChoice ? actionPlannerQuestion(trimmed) : null;
+    const needsActionPlan = actionQuestion !== null;
+    const namedRequest = batch ? parseNamedAction(batchCommand(batch)) : importedDocument || buttonChoice || needsActionPlan || batchRequest ? null : reviewRequest !== null ? parseNamedAction(reviewRequest) : (parseNamedCompletion(aiQuestion ?? trimmed) ?? (aiQuestion ? parseNamedEdit(aiQuestion) : null));
+    const needsCompletionPlan = !importedDocument && !buttonChoice && reviewRequest === null && !namedRequest && !batchRequest && !needsActionPlan && isBackgroundCompletionRequest(aiQuestion ?? trimmed);
+    if (spoken && /^(?:stop listening|end conversation)[.!?]*$/i.test(trimmed.replace(/\s+/g, " "))) {
+      stopVoiceTurn(); return;
+    }
+    // Do this before creating a request ID, transcript entry, provider context or mutation.
+    if (spoken && embedded && androidWake.supported() && isRecitationCommand(trimmed)) {
+      const correlationId = pendingWakeCorrelationId.current ?? crypto.randomUUID();
+      pendingWakeCorrelationId.current = null;
+      if (getActiveOfflineUserId() !== userId || activeSessionRef.current !== sessionId) {
+        logDiagnostic({ kind: "recitation", outcome: "failed", code: "session-transition", correlationId });
+        setChatNotice("The conversation changed. Try Recite again in the current chat.");
+        voiceSession.current.transition("idle");
+        setVoiceState("idle"); return;
+      }
+      // Exact, finalized local playback control. It cannot submit a provider turn or
+      // authorize a mutation. Native speech still enforces the unlocked-device policy.
+      if (!voiceSession.current.hasAcceptedTranscript()) {
+        logDiagnostic({ kind: "recitation", outcome: "failed", code: "session-transition", correlationId, speechConfidence });
+        setChatNotice("The listening turn expired. Say Recite again.");
+        voiceSession.current.transition("idle");
+        setVoiceState("idle"); return;
+      }
+      const latest = sessionsRef.current.find(session => session.id === sessionId)?.messages ?? [];
+      const reply = latestRecitableReply(latest);
+      const readable = reply && cleanSpokenText(reply, Infinity);
+      if (!readable) {
+        logDiagnostic({ kind: "recitation", outcome: "failed", code: "no-reply", correlationId });
+        setChatNotice("There is no readable assistant reply in this conversation yet.");
+        voiceSession.current.transition("idle");
+        setVoiceState("idle"); return;
+      }
+      logDiagnostic({ kind: "recitation", outcome: "started", correlationId, speechConfidence });
+      speakReply(readable, true, true, true, correlationId);
+      return;
+    }
     const sensitiveActionReply = unsupportedSensitiveActionReply(trimmed);
     if (sensitiveActionReply) {
       setMessages(previous => [...previous, { role: "assistant", text: sensitiveActionReply }]);
@@ -1577,12 +2081,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     const { contextMessages, history, latestAssistant, latestPendingApprovals, approvalFollowUp, staleApprovals } =
       prepareAssistantTurn(messages, trimmed);
     const requestId = crypto.randomUUID();
+    const accountAtDispatch = getActiveOfflineUserId();
+    const stillCurrentAccount = () => getActiveOfflineUserId() === accountAtDispatch && (!accountAtDispatch || accountAtDispatch === userId);
     const wakeCorrelationId = pendingWakeCorrelationId.current ?? undefined;
     pendingWakeCorrelationId.current = null;
     logDiagnostic({ kind: "chat", outcome: "started", requestId, correlationId: wakeCorrelationId });
     let requestSent = false;
     const promptMessage: Message = { role: "user", text: importedDocument ? `${trimmed}\n[Timetable document: ${importedDocument.name}]` : trimmed, requestId };
-    if (latestAssistant && latestPendingApprovals.length === 1 && approvalFollowUp) {
+    if (!confirmingCompletion && !completionControlRequest && !namedRequest && reviewRequest === null && !needsCompletionPlan && !needsActionPlan && latestAssistant && latestPendingApprovals.length === 1 && approvalFollowUp) {
       if (spoken && !voiceSession.current.isConfidentForApproval(speechConfidence)) {
         const reply = "I didn’t hear a clear enough confirmation. The proposed action is still waiting; please say approve again clearly or use the button.";
         setMessages(previous => [...previous, promptMessage, { role: "assistant", text: reply }]);
@@ -1620,7 +2126,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     // before the next request so an older plan cannot still be approved afterward.
     setMessages(prev => [...supersedeAssistantPreviews(prev), promptMessage]);
     // Only submitted user text; exclude documents, approval choices and low-confidence speech.
-    if (!importedDocument && !buttonChoice && (!spoken || speechConfidence === undefined || speechConfidence >= 0.7)) {
+    if (!confirmingCompletion && !completionControlRequest && !namedRequest && !needsCompletionPlan && !needsActionPlan && !batchRequest && reviewRequest === null && !importedDocument && !buttonChoice && (!spoken || speechConfidence === undefined || speechConfidence >= 0.7)) {
       void learnAutomaticPreference(trimmed, userId, getActiveOfflineUserId);
     }
     setInput("");
@@ -1635,6 +2141,123 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       }));
       if (invalidations.some(ok => !ok)) setMessages(previous => [...previous, { role: "assistant",
         text: "I marked the previous previews as superseded here, but could not confirm that GitGud expired every old approval. Do not approve an older proposal; request a fresh preview." }]);
+    }
+
+    // Reserve this exact local control and all single named completion requests before
+    // generic chat routing. Ordinary, clearly named actions do not need a provider.
+    if (confirmingCompletion || completionControlRequest || namedRequest || needsCompletionPlan || needsActionPlan || batchRequest || reviewRequest !== null) {
+      const epoch = completionEpoch, nonce = completionNonce;
+      const current = () => getActiveOfflineUserId() === userId && getOfflineAccountEpoch() === epoch &&
+        activeSessionRef.current === sessionId && getWakeSessionNonce() === nonce;
+      let feedback = "The active conversation or account changed. No new completion was submitted.";
+      let arm: (() => void) | undefined;
+      const presentDraft = (draft: CompletionDraft) => {
+        feedback = describeCompletionDraft(draft);
+        arm = () => {
+          if (current() && !document.hidden && Date.now() < draft.expires) completionPreview.current = {
+            account: userId, epoch, session: sessionId, nonce, draft, expires: Math.min(draft.expires, Date.now() + 45_000),
+          };
+        };
+      };
+      try {
+        let plan: NamedAction | null = namedRequest;
+        let plannedWorkflow = workflow;
+        const proposed = !!aiQuestion || needsCompletionPlan || needsActionPlan || batchRequest || reviewRequest !== null;
+        if (confirmingCompletion) {
+          if (!priorCompletion || priorCompletion.account !== userId || priorCompletion.epoch !== epoch || priorCompletion.session !== sessionId ||
+              priorCompletion.nonce !== nonce || priorCompletion.expires <= Date.now() || !current()) {
+            feedback = "There is no active action proposal in this conversation. Say resume action to review a saved proposal, or ask again. Nothing has changed.";
+          } else if (priorCompletion.draft.plan.kind === "workflow") {
+            const result=await queueReviewedWorkflow(userId,nonce,priorCompletion.draft.proof,requestId,current);
+            feedback=result==="saved" ? workflowQueuedReply(priorCompletion.draft.proof.command) : result==="stale" ? "The workflow expired or a task changed. Review the affected tasks again. Nothing new was queued." :
+              "I could not verify the workflow confirmation. Check the affected tasks and sync status before retrying.";
+          } else {
+            const draft = await completionDrafts.claim(userId, nonce, priorCompletion.draft.proof, current);
+            if (!draft || draft.plan.kind === "workflow" || !current()) feedback = "The action proposal expired or was already consumed. Check the task before requesting another proposal.";
+            else {
+              const command = actionLocalCommand(draft.plan);
+              if (command) feedback = (await runLocalTaskCommand(userId, command, undefined, draft.proof.target,
+                undefined, { plan: draft.plan, target: draft.proof.target, current })).text;
+              else feedback = "That proposal is no longer supported. Nothing changed.";
+            }
+          }
+        } else if (completionControlRequest && current()) {
+          if (completionControlRequest === "discard") {
+            const discarded = await completionDrafts.discard(userId, nonce, current);
+            feedback = discarded ? "Discarded the pending action. Nothing changed." : "There is no valid saved action proposal.";
+          } else {
+            const snapshot = await getOfflineSnapshot(userId);
+            if (current() && snapshot.userProfile?.id === userId) {
+              const draft = await completionDrafts.resume(userId, nonce, snapshot.tasks, current);
+              if (draft && current()) presentDraft(draft);
+              else feedback = "There is no valid saved action proposal. Ask for a fresh one. Nothing changed.";
+            }
+          }
+        } else if (current()) {
+          if (proposed) await completionDrafts.discard(userId, nonce, current);
+          if (!workflow && batchRequest && !plan && !needsActionPlan) feedback = "I can review distinct edits to one exactly named task, or two independent exact edits to different ordinary tasks. Split other requests into separate reviewed actions. Nothing changed.";
+          else if (!workflow && reviewRequest !== null && !plan && !needsActionPlan) feedback = "Review requires a supported, exactly named action. Nothing changed.";
+          if (needsCompletionPlan || needsActionPlan) {
+            if (!onlineAI) feedback = "Online AI is disabled. Use a supported exact action command to proceed locally. Nothing changed.";
+            else {
+              // Same tool-free planner as the independent service. Never submit this
+              // request to the effect-bearing chat endpoint or retry it on a timeout.
+              const question = actionQuestion ?? aiQuestion ?? trimmed;
+              const controller = new AbortController();
+              onlineRequest.current = controller;
+              activeRequestId.current = requestId;
+              try {
+                const response = await fetch("/api/assistant/background-text", { method: "POST", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
+                  headers: { "Content-Type": "application/json", "X-GitGud-Account": userId },
+                  body: JSON.stringify({ message: question, requestId, startBefore: Date.now() + 20_000, backgroundPurpose: needsActionPlan ? ACTION_PLAN_PROTOCOL : "completion-plan-v1" }) });
+                const value = jsonObject(await response.json().catch(() => null));
+                const parsed = response.ok && value?.success === true && value.mode === (needsActionPlan ? ACTION_PLAN_PROTOCOL : "completion-plan-v1") && value.requestId === requestId &&
+                  value.workflowStatus === "COMPLETED" && !value.issue && Array.isArray(value.toolResults) && !value.toolResults.length && typeof value.reply === "string"
+                  ? (needsActionPlan ? backgroundActionToProposal(value.reply, question) : parseBackgroundCompletionPlan(value.reply, question)) : null;
+                if (parsed && parsed.kind !== "none" && current() && !controller.signal.aborted) {
+                  if (parsed.kind === "workflow") plannedWorkflow = parsed;
+                  else plan = parsed;
+                }
+                else feedback = value?.issue === "provider-timeout" ? "The AI provider timed out. Nothing changed." :
+                  "I could not identify a complete supported action proposal. Say the exact title and requested change. Nothing changed.";
+              } catch { feedback = "The action planner did not respond. No GitGud action was performed."; }
+              finally { onlineRequest.current = null; activeRequestId.current = null; }
+            }
+          }
+          if (plannedWorkflow && current()) {
+            const snapshot = await getOfflineSnapshot(userId);
+            const targets = current() && snapshot.userProfile?.id === userId ? resolveLocalWorkflow(plannedWorkflow, snapshot.tasks) : null;
+            if (!targets) feedback = "Reviewed ordinary tasks must have unique exact titles and unchanged versions. Nothing changed.";
+            else {
+              const draft = await completionDrafts.saveWorkflow(userId, nonce, requestId, plannedWorkflow, targets, current);
+              if (draft && current()) presentDraft(draft);
+              else feedback = "I could not save the workflow proposal. Nothing changed.";
+            }
+          } else if (plan && current()) {
+            const snapshot = await getOfflineSnapshot(userId);
+            if (current() && snapshot.userProfile?.id === userId) {
+              const resolved = resolveNamedAction(plan, snapshot.tasks);
+              if ("text" in resolved) feedback = resolved.text;
+              else if (proposed) {
+                const draft = await completionDrafts.save(userId, nonce, requestId, plan, resolved.target, current);
+                if (draft && current()) presentDraft(draft);
+                else feedback = "I could not save the action proposal. Nothing changed.";
+              } else {
+                const command = actionLocalCommand(plan);
+                if (command) feedback = (await runLocalTaskCommand(userId, command, undefined, resolved.target,
+                  undefined, { plan, target: resolved.target })).text;
+              }
+            }
+          }
+        }
+      } catch { feedback = "I could not verify the action. Check the task and sync status before retrying."; }
+      finally { busy.current = false; onlineRequest.current = null; activeRequestId.current = null; }
+      if (!current()) { voiceSession.current.transition("idle"); setVoiceState("idle"); return; }
+      conversation.current = { accountId: userId, lastLocalResponse: feedback };
+      setMessages(previous => [...previous, { role: "assistant", text: feedback }]);
+      if (arm && !spoken) arm();
+      speakReply(feedback, spoken, true, false, undefined, undefined, spoken ? arm : undefined);
+      return;
     }
 
     if (isRepeatResponseRequest(trimmed)) {
@@ -2066,16 +2689,16 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       if (outcome.kind === "blocked") {
         setMessages(prev => [...prev, { role: "assistant", text: outcome.message }]);
         setInput(trimmed);
-        setVoiceState("idle");
+        speakReply(outcome.message, spoken, false);
         return;
       }
       const { response: res, data } = outcome;
-      logDiagnostic({ kind: "chat", outcome: res.ok ? "succeeded" : "failed", requestId,
-        correlationId: wakeCorrelationId, ...(!res.ok ? { code: res.status >= 500 ? "provider" as const : "other" as const } : {}) });
       const { reply, results, approvals, bulkMoveSummary, routineDraft, routineRun, famInvite, famGoal, famGoalVote,
         famGoalContribution, famChallenge, famChallengeResponse, famChallengeContribution, mutations, receipts,
         workflowId, pendingDeviceAction, ...replyStatus } = decodeOnlineAssistantReply(res.ok, res.status, data);
       let { issue, workflowStatus } = replyStatus;
+      logDiagnostic({ kind: "chat", outcome: res.ok && !issue ? "succeeded" : "failed", requestId,
+        correlationId: wakeCorrelationId, ...(!res.ok || issue ? { code: issue === "provider-timeout" ? "timeout" as const : res.status >= 500 || res.ok ? "provider" as const : "other" as const } : {}) });
       const taskSearchReferences = referencesFromTaskSearchResults(userId, results);
       if (workflowStatus) logDiagnostic({ kind: "workflow", outcome:
         ["COMMITTED", "COMPLETED", "SUCCEEDED"].includes(workflowStatus) ? "succeeded" :
@@ -2113,10 +2736,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         approvalPending: approvals.length > 0,
         workflowStatus,
         deviceConfirmed: Boolean(pendingDeviceAction && ["COMMITTED", "COMPLETED"].includes(workflowStatus ?? "")),
-      }), spoken, !issue && approvals.length === 0);
+      }), spoken, !issue && approvals.length === 0, false, undefined, !issue && !results.length && !approvals.length && !pendingDeviceAction && workflowStatus === "COMPLETED" ? reply : undefined);
     } catch {
       logDiagnostic({ kind: "chat", outcome: requestSent ? "unknown" : "failed", requestId, correlationId: wakeCorrelationId,
-        code: navigator.onLine ? "provider" : "network" });
+        code: "network" });
+      if (!stillCurrentAccount()) return;
       if (onlineRequest.current?.signal.aborted) {
         if (!requestSent) {
           setMessages(previous => [...previous.filter(message => message !== promptMessage), {
@@ -2126,34 +2750,16 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           setVoiceState("idle");
           return;
         }
-        const [actions, workflow] = await Promise.all([
-          fetchActionReceipt(userId, requestId), fetchAssistantWorkflow(userId, requestId),
-        ]);
-        const workflowStatus = typeof workflow?.status === "string" ? workflow.status : null;
-        const outcome = assistantCancellationOutcome(workflowStatus, Boolean(actions?.length));
-        const confirmed = outcome === "saved-actions"
-          ? `I stopped waiting for the response, but verified ${(actions ?? []).map(action => action.title ? `“${action.title}”` : action.tool.replaceAll("_", " ")).join(" and ")} was saved.`
-          : outcome === "cancelled"
-            ? "The saved workflow confirms it was cancelled before a change was committed."
-            : outcome === "completed"
-              ? "The saved workflow reports that the request completed. Check the task list before retrying."
-              : outcome === "partial"
-                ? "The saved workflow reports that some changes committed. Review its steps and your task list before retrying."
-                : outcome === "failed"
-                  ? "The saved workflow reports a failure. Check the task list and workflow steps before retrying."
-                  : outcome === "awaiting-approval"
-                    ? "The saved workflow contains changes awaiting approval. Review the earlier preview before retrying."
-                    : `I stopped waiting on this device, but the server did not confirm cancellation${workflowStatus ? ` (workflow: ${workflowStatus.toLowerCase().replaceAll("_", " ")})` : ""}. A change may still finish; check workflow status before retrying.`;
-        const knownOutcome = outcome !== "unknown";
-        setMessages(previous => [...previous.filter(message => message !== promptMessage), {
-          role: "assistant",
-          text: confirmed,
-          issue: knownOutcome ? "request-cancelled" : "outcome-unknown",
-          requestId,
-          workflowId: typeof workflow?.workflowId === "string" ? workflow.workflowId : undefined,
-          workflowStatus: workflowStatus ?? "OUTCOME_UNKNOWN",
-          outcomeUnknown: !knownOutcome,
-        }]);
+        const workflow = await recoverAssistantDelivery(userId, requestId, { stillCurrent: stillCurrentAccount });
+        if (!stillCurrentAccount()) return;
+        const actions = await fetchActionReceipt(userId, requestId, fetch, AbortSignal.timeout(5_000));
+        if (!stillCurrentAccount()) return;
+        const outcome = describeAssistantDelivery(workflow);
+        const confirmed = actions?.length ? `I stopped waiting, but verified ${actions.map(action => action.title ? `“${action.title}”` : action.tool.replaceAll("_", " ")).join(" and ")} was saved. ${outcome.text}` : outcome.text;
+        setMessages(previous => [...previous.filter(message => message !== promptMessage), { role: "assistant", text: confirmed,
+          issue: workflow?.status === "CANCELLED" ? "request-cancelled" : "outcome-unknown", requestId,
+          workflowId: workflow?.workflowId, workflowStatus: workflow?.status ?? "OUTCOME_UNKNOWN", outcomeUnknown: outcome.uncertain }]);
+        if (actions?.length) await reconcile();
         setInput(trimmed);
         setVoiceState("idle");
         return;
@@ -2164,20 +2770,18 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         setVoiceState("idle");
         return;
       }
-      const actions = await fetchActionReceipt(userId, requestId);
-      if (actions?.length) {
-        const confirmed = `The connection dropped, but I verified ${actions.map(action => action.title ? `“${action.title}”` : action.tool.replaceAll("_", " ")).join(" and ")} was saved.`;
-        setMessages(prev => [...prev, { role: "assistant", text: confirmed }]);
-        await reconcile();
-        return;
-      }
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: !onlineAI || parseLocalCommand(trimmed) ? "Could not finish this command. Check your tasks and sync status." :
-          navigator.onLine ? "Could not reach online AI." : "Online AI needs an internet connection.",
-          issue: "request-failed", requestId, outcomeUnknown: true },
-      ]);
-      setVoiceState("error");
+      const workflow = await recoverAssistantDelivery(userId, requestId, { stillCurrent: stillCurrentAccount });
+      if (!stillCurrentAccount()) return;
+      const actions = workflow?.status === "COMPLETED" ? null : await fetchActionReceipt(userId, requestId, fetch, AbortSignal.timeout(5_000));
+      if (!stillCurrentAccount()) return;
+      const outcome = describeAssistantDelivery(workflow);
+      const confirmed = actions?.length ? `The connection dropped, but I verified ${actions.map(action => action.title ? `“${action.title}”` : action.tool.replaceAll("_", " ")).join(" and ")} was saved. ${outcome.text}` : outcome.text;
+      setMessages(previous => [...previous, { role: "assistant", text: confirmed, requestId,
+        issue: workflow?.issue ?? (outcome.uncertain ? "outcome-unknown" : "reply-delivery-failed"),
+        workflowId: workflow?.workflowId, workflowStatus: workflow?.status ?? "OUTCOME_UNKNOWN", outcomeUnknown: outcome.uncertain }]);
+      if (actions?.length || workflow?.status === "COMMITTED" || workflow?.status === "PARTIALLY_COMMITTED") await reconcile();
+      if (embedded && androidWake.supported()) speakReply(confirmed, spoken, false);
+      else setVoiceState("error");
     } finally {
       onlineRequest.current = null;
       activeRequestId.current = null;
@@ -2192,22 +2796,34 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     const requestId = activeRequestId.current;
     if (!controller || !requestId || controller.signal.aborted) return;
     const cancellation = new AbortController();
-    const timeout = window.setTimeout(() => cancellation.abort(), 1500);
+    const timeout = window.setTimeout(() => cancellation.abort(), 15_000);
+    controller.abort();
     try {
       await fetch("/api/assistant/workflow/cancel", { method: "POST", signal: cancellation.signal,
-        headers: { "Content-Type": "application/json", "X-GitGud-Account": userId }, body: JSON.stringify({ requestId }) });
+        headers: { "Content-Type": "application/json", "X-GitGud-Account": userId }, body: JSON.stringify({ requestId, preventLateStart: true }) });
     } catch { /* Client abort still works; the response will disclose if the server outcome remains unknown. */ }
     finally {
       window.clearTimeout(timeout);
-      controller.abort();
     }
   }
 
   const submitWakeCommand = useEffectEvent((command: string, confidence?: number) => {
-    if (busy.current || stopListenRef.current) return;
-    if (voiceSession.current.state === "listening") voiceSession.current.interrupt();
+    if (busy.current || stopListenRef.current) {
+      pendingWakeCorrelationId.current = null;
+      setChatNotice("Wake command was not submitted. Try again when the assistant is idle.");
+      return;
+    }
+    if (["listening", "speaking", "processing"].includes(voiceSession.current.state)) {
+      if (!voiceSession.current.interrupt()) voiceSession.current.cancel();
+    }
+    speechRun.current++;
+    stopSpeaking();
     const sessionId = voiceSession.current.startListening();
-    if (sessionId === null) return;
+    if (sessionId === null) {
+      pendingWakeCorrelationId.current = null;
+      setChatNotice("Wake command was not submitted. Try again.");
+      return;
+    }
     if (!voiceSession.current.acceptTranscript(sessionId, command)) {
       voiceSession.current.transition("idle", sessionId);
       setInput(command.trim());
@@ -2216,23 +2832,26 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       setVoiceState("idle");
       return;
     }
+    if (isVoiceStopCommand(command)) { announceVoiceStop(); return; }
     if (!followUpExpiry.current) beginFollowUpSession();
     void sendMessage(command, true, undefined, timetableDocument, confidence);
   });
 
+  const dispatchWakeCommand = useEffectEvent((command: string, confidence?: number) => {
+    setWakeCommand("");
+    setWakeConfidence(undefined);
+    if (!wakeAdmission.current) return;
+    wakeAdmission.current = null;
+    if (getActiveOfflineUserId() !== userId) return;
+    submitWakeCommand(command, confidence);
+  });
   useEffect(() => {
-    if (!wakeCommand || !visible) return;
-    const command = wakeCommand;
-    const confidence = wakeConfidence;
-    const timer = window.setTimeout(() => {
-      setWakeCommand("");
-      setWakeConfidence(undefined);
-      submitWakeCommand(command, confidence);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [wakeCommand, visible, followUp, wakeConfidence]);
+    if (!wakeCommand || (!visible && !notificationReady)) return;
+    dispatchWakeCommand(wakeCommand, wakeConfidence);
+  }, [wakeCommand, visible, wakeConfidence, notificationReady]);
 
-  function beginListening() {
+  function beginListening(prompt: "listen" | "followup" | "sorry" = "listen") {
+    if (prompt !== "followup") completionPreview.current = null;
     if (!isSpeechRecognitionSupported()) {
       setMessages((prev) => [
         ...prev,
@@ -2255,7 +2874,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       (transcript, confidence) => {
         if (voiceSession.current.activeId !== sessionId) return;
         stopListenRef.current = null;
-        logDiagnostic({ kind: "recognition", outcome: "succeeded", correlationId: pendingWakeCorrelationId.current ?? undefined });
+        logDiagnostic({ kind: "recognition", outcome: "succeeded", correlationId: pendingWakeCorrelationId.current ?? undefined, speechConfidence: confidence });
         liveTranscriptRef.current = "";
         setLiveTranscript("");
         if (!voiceSession.current.acceptTranscript(sessionId, transcript)) {
@@ -2266,6 +2885,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           setMessages(previous => [...previous, { role: "assistant", text: "I heard those words, but the listening turn had expired before I could send them. I put them in the message box so you can review and tap send, or try again." }]);
           return;
         }
+        if (isVoiceStopCommand(transcript)) { announceVoiceStop(); return; }
         if (followUpExpiry.current !== null) refreshFollowUpSession();
         void sendMessage(transcript, true, undefined, timetableDocument, confidence);
       },
@@ -2274,8 +2894,10 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         stopListenRef.current = null;
         const code: SkarDiagnosticCode = /permission/i.test(err) ? "permission" : /timeout/i.test(err) ? "timeout" :
           err === "no-speech" ? "no-speech" : /network/i.test(err) ? "network" : "other";
+        completionPreview.current = null;
         setLastRecognitionFailure(code);
         logDiagnostic({ kind: "recognition", outcome: "failed", code, correlationId: pendingWakeCorrelationId.current ?? undefined });
+        pendingWakeCorrelationId.current = null;
         const partial = reviewablePartialTranscript(liveTranscriptRef.current);
         liveTranscriptRef.current = "";
         setLiveTranscript("");
@@ -2305,11 +2927,28 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         liveTranscriptRef.current = partial ?? "";
         setLiveTranscript(partial ?? "");
       },
-      { recognitionTimeoutMs, silenceTimeoutMs }
+      { recognitionTimeoutMs, silenceTimeoutMs, prompt }
     );
   }
 
+  function announceVoiceStop() {
+    stopVoiceTurn();
+    if (!androidWake.supported()) return;
+    const run = speechRun.current;
+    setVoiceState("speaking");
+    void playVoicePrompt("stop").catch(() => {}).finally(() => {
+      if (speechRun.current === run) setVoiceState("idle");
+    });
+  }
+
   function stopVoiceTurn() {
+    completionPreview.current = null;
+    wakeAdmission.current = null;
+    pendingWakeCorrelationId.current = null;
+    setWakeRequested(false);
+    setWakeCommand("");
+    notificationVoice.current = false;
+    turnFeedback.current = null;
     speechRun.current++;
     endFollowUpSession();
     stopListenRef.current?.();
@@ -2339,6 +2978,79 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     beginFollowUpSession();
     beginListening();
   }
+
+  const notificationRevision = useMemo(() => notificationSnapshot(messages, voiceState, sessionId), [messages, voiceState, sessionId]);
+  const canAdmitNotificationAction = useEffectEvent((event: NotificationAction) => {
+    if (event.scope !== notificationScope.current || getActiveOfflineUserId() !== userId ||
+      !event.actionId || typeof event.expiresAt !== "number" || Date.now() >= event.expiresAt || Date.now() < event.expiresAt - 10_000 ||
+      event.revision !== notificationSnapshot(messages, voiceState, sessionId).revision) return false;
+    if (event.kind === "cancel") return !!onlineRequest.current && !!activeRequestId.current && !onlineRequest.current.signal.aborted;
+    if (busy.current || wakeAdmission.current) return false;
+    if (event.kind === "approve") return notificationSnapshot(messages, voiceState, sessionId).canApprove;
+    return event.kind === "reply" && !!event.text?.trim();
+  });
+  const executeNotificationAction = useEffectEvent((event: NotificationAction) => {
+    if (!canAdmitNotificationAction(event)) return false;
+    if (event.kind === "cancel") { void cancelOnlineRequest(); return true; }
+    if (event.kind === "reply" && event.text?.trim()) {
+      const approval = prepareAssistantTurn(messages, event.text);
+      if (approval.approvalFollowUp === "approve" && approval.latestPendingApprovals.length && !notificationSnapshot(messages, voiceState, sessionId).canApprove) {
+        setMessages(previous => [...previous, { role: "assistant", text: "Open GitGud to review the complete pending changes before approving." }]);
+        return false;
+      }
+    }
+    stopVoiceTurn();
+    if (event.kind === "approve") void sendMessage("approve", false, undefined, timetableDocument, undefined, true);
+    else if (event.kind === "reply" && event.text?.trim()) void sendMessage(event.text, false, undefined, timetableDocument, undefined, true);
+    else return false;
+    return true;
+  });
+  const onNotificationAction = useEffectEvent(async (event: NotificationAction) => {
+    if (event.scope !== notificationScope.current) return;
+    if (event.kind === "visibility") { setNotificationVisible(event.visible === true); return; }
+    if (event.kind === "wake-ready") { rearmWake(); return; }
+    if (event.kind === "wake") {
+      if (!event.correlationId) return;
+      notificationVoice.current = true;
+      await landedFromWake(event.command, event.confidence, event.correlationId);
+      return;
+    }
+    if (!event.actionId) return;
+    const owner = { accountId: userId, sessionNonce: wakeSessionNonce };
+    try {
+      const result = await notificationBridge.claimAction(owner, event.actionId, event.kind, canAdmitNotificationAction(event));
+      if (result.accepted && !executeNotificationAction(event)) {
+        await notificationBridge.rejectClaim(owner, event.actionId);
+      }
+    } catch { /* Native claim expires safely; never automatically replay a notification action. */ }
+  });
+  useEffect(() => {
+    if (!embedded || !supportsAssistantNotification()) return;
+    setNotificationReady(false);
+    setNotificationVisible(false);
+    let live = true;
+    let remove: (() => Promise<void>) | undefined;
+    const owner = { accountId: userId, sessionNonce: wakeSessionNonce };
+    void notificationBridge.listen(event => { if (live) onNotificationAction(event); }).then(async listener => {
+      remove = () => listener.remove();
+      if (!live) { await listener.remove(); return; }
+      let consent = false;
+      try { consent = createSkarDiagnostics(window.localStorage, userId).enabled(); } catch { /* Fail closed. */ }
+      let initialFollowUp = true;
+      try { initialFollowUp = JSON.parse(localStorage.getItem(`gitgud-assistant-follow-up-${userId}`) || "null")?.enabled !== false; } catch { /* Default enabled. */ }
+      const configured = await notificationBridge.configure(owner, consent, initialFollowUp);
+      if (live) {
+        notificationScope.current = configured.scope; setNotificationReady(true); setNotificationVisible(configured.visible); setNotificationPreference(configured.conversationEnabled);
+        setAlwaysRecite(configured.alwaysRecite === true);
+        if (typeof configured.followUpEnabled === "boolean") setFollowUp(configured.followUpEnabled);
+      }
+    }).catch(() => {});
+    return () => { live = false; notificationScope.current = ""; wakeAdmission.current = null; void remove?.(); void notificationBridge.close(owner).catch(() => {}); };
+  }, [embedded, userId, wakeSessionNonce]);
+  useEffect(() => {
+    if (!notificationReady) return;
+    void notificationBridge.update({ accountId: userId, sessionNonce: wakeSessionNonce }, notificationRevision).catch(() => {});
+  }, [notificationReady, userId, wakeSessionNonce, notificationRevision]);
 
   const compactMutations = [approving, savingRoutine, runningRoutine, runningHabitWorkflow, sendingFamInvite, sendingFamGoal,
     sendingFamGoalVote, sendingFamContribution, sendingFamChallenge, respondingFamChallenge, extractingDocument, exporting];
@@ -2379,17 +3091,49 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
     );
   }
 
+  const changeNotificationVisibility = async (visible: boolean) => {
+    const owner = { accountId: userId, sessionNonce: wakeSessionNonce };
+    setNotificationChanging(true);
+    try {
+      const result = await notificationBridge.setConversationPreference(owner, visible);
+      if (getActiveOfflineUserId() === userId && getWakeSessionNonce() === wakeSessionNonce) { setNotificationPreference(result.enabled); setNotificationVisible(result.visible); }
+    } catch {
+      setChatNotice("Could not change the notification. Finish any active turn and check Android notification permissions.");
+    } finally { setNotificationChanging(false); }
+  };
+  const changeAlwaysRecite = async (enabled: boolean) => {
+    setVoicePreferenceChanging(true);
+    try {
+      const result = await notificationBridge.setVoicePreference({ accountId: userId, sessionNonce: wakeSessionNonce }, "alwaysRecite", enabled);
+      if (getActiveOfflineUserId() === userId && getWakeSessionNonce() === wakeSessionNonce) setAlwaysRecite(result.enabled);
+    } catch { setChatNotice("Could not save Always recite."); }
+    finally { setVoicePreferenceChanging(false); }
+  };
+  const notificationControl = notificationReady && <div className="px-3 py-2 text-xs">
+    <label className="flex items-center gap-2"><input type="checkbox" checked={alwaysRecite}
+      disabled={voicePreferenceChanging || voiceState === "thinking" || voiceState === "listening" || voiceState === "speaking"}
+      onChange={event => void changeAlwaysRecite(event.target.checked)} /> Always recite</label>
+    <p className="text-ink3 mt-1 mb-2">Speak voice replies automatically, then listen for follow-ups if enabled. Private replies require an unlocked device.</p>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={notificationPreference}
+      disabled={notificationChanging || voiceState === "thinking" || voiceState === "listening" || voiceState === "speaking"}
+      onChange={event => void changeNotificationVisibility(event.target.checked)} /> Show Skar conversation in notifications</label>
+    <p className="text-ink3 mt-1">Saved preference. After two idle minutes the notification returns to the wake prompt without changing this setting. Hands-free listening is controlled separately.</p>
+  </div>;
   const diagnosticsPanel = <details className="px-3 py-2 text-xs" onToggle={event => {
     const expanded = (event.currentTarget as HTMLDetailsElement).open;
-    if (expanded) void refreshDiagnosticStatus();
+    if (expanded) {
+      void refreshDiagnosticStatus();
+      if (diagnosticsEnabled && notificationReady) void readNativeDiagnostics().catch(() => setDiagnosticExportNotice("Native diagnostics unavailable; JavaScript log is still available."));
+      if (diagnostics) setDiagnosticEvents(diagnostics.read());
+    }
   }}>
     <summary>Privacy-safe Nova diagnostics</summary>
     <label className="my-2 flex items-center gap-2">
-      <input type="checkbox" checked={diagnosticsAccountId === userId && diagnosticsEnabled} disabled={diagnosticsAccountId !== userId}
-        onChange={event => setDiagnosticConsent(event.target.checked)} />
+      <input type="checkbox" checked={diagnosticsAccountId === userId && diagnosticsEnabled} disabled={diagnosticConsentChanging || diagnosticsAccountId !== userId || (embedded && supportsAssistantNotification() && !notificationReady)}
+        onChange={event => void setDiagnosticConsent(event.target.checked)} />
       Opt in to local diagnostic events
     </label>
-    <p className="text-ink3">Off by default. When enabled, keeps up to 200 events for 7 days on this device. It stores status codes and random correlation IDs only—no transcripts, task text, prompts, account IDs or credentials. You can export or clear it here.</p>
+    <p className="text-ink3">Off by default. When enabled, keeps up to 200 application events and 200 native lifecycle events for 7 days on this device. The exported log contains status codes, timestamps and random correlation IDs only—no transcripts, task text, prompts, account IDs or credentials. Native events survive Activity destruction but are cleared when the session changes.</p>
     <dl className="my-2 grid grid-cols-2 gap-x-2 gap-y-1">
       <dt>Speech recognition</dt><dd>{isSpeechRecognitionSupported() ? "available" : "unavailable"}</dd>
       <dt>Microphone session</dt><dd>{voiceState === "listening" ? "active" : "not currently active"}</dd>
@@ -2398,25 +3142,57 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       <dt>Last recognition failure</dt><dd>{lastRecognitionFailure ?? "none recorded"}</dd>
       <dt>Online AI</dt><dd>{onlineAI ? "enabled; availability checked per request" : "disabled"}</dd>
       <dt>Sync/outbox</dt><dd>{diagnosticSyncState ?? "open this panel to check"}</dd>
-      <dt>Assistant role / notification permission / installed model</dt><dd>Not exposed to this screen</dd>
+      <dt>Conversation preference</dt><dd>{notificationReady ? (notificationPreference ? "enabled" : "disabled") : "runtime unavailable"}</dd>
+      <dt>Notification conversation</dt><dd>{notificationReady ? (notificationVisible ? "visible" : "idle or hidden") : "runtime unavailable"}</dd>
+      {nativeDiagnosticStatus && <>
+        <dt>Native runtime</dt><dd>{nativeDiagnosticStatus.runtimeAttached ? "attached" : "unavailable"}</dd>
+        <dt>Wake service</dt><dd>{nativeDiagnosticStatus.wakeServiceActive ? "foreground" : "not running"}</dd>
+        {nativeDiagnosticStatus.speechServiceAttached !== undefined && <><dt>Speech service</dt><dd>{nativeDiagnosticStatus.speechServiceAttached ? "registered" : "not registered"}</dd></>}
+        {nativeDiagnosticStatus.backgroundReadActive !== undefined && <><dt>Background read turn</dt><dd>{nativeDiagnosticStatus.backgroundReadActive ? "Active" : "Idle"}</dd></>}
+        {nativeDiagnosticStatus.speechOwner !== undefined && <><dt>Speech owner</dt><dd>{nativeDiagnosticStatus.speechOwner}{nativeDiagnosticStatus.speechBusy ? " (busy)" : ""}</dd></>}
+        <dt>Assistant role</dt><dd>{nativeDiagnosticStatus.assistantRoleSelected ? "selected" : "not selected"}</dd>
+        <dt>Android notifications</dt><dd>{nativeDiagnosticStatus.notificationsAllowed ? "allowed" : "blocked"}</dd>
+        <dt>Device lock</dt><dd>{nativeDiagnosticStatus.deviceLocked ? "locked" : "unlocked"}</dd>
+      </>}
       <dt>Realtime channel</dt><dd>Channel state is not exposed here; the sync row above shows the latest authoritative pull result.</dd>
     </dl>
     {diagnosticsAccountId === userId && diagnosticsEnabled && <div className="flex flex-wrap gap-2">
-      <button type="button" className="chip r-md min-h-9 px-2" onClick={() => void exportDiagnostics()}>Export safe log</button>
-      <button type="button" className="chip r-md min-h-9 px-2" onClick={() => void exportDiagnostics(true)}>Copy safe log</button>
       <button type="button" className="chip r-md min-h-9 px-2" onClick={() => {
-        diagnostics?.clear(); setDiagnosticEvents([]); setDiagnosticExportNotice("");
+        if (diagnostics) setDiagnosticEvents(diagnostics.read());
+        void readNativeDiagnostics().catch(() => setDiagnosticExportNotice("Native diagnostics unavailable."));
+      }}>Refresh log</button>
+      <button type="button" className="chip r-md min-h-9 px-2" disabled={diagnosticCopyPending} onClick={() => void exportDiagnostics()}>Export safe log</button>
+      <button type="button" className="chip r-md min-h-9 px-2" disabled={diagnosticCopyPending} onClick={() => void exportDiagnostics(true)}>Copy full log</button>
+      <button type="button" className="chip r-md min-h-9 px-2" disabled={diagnosticCopyPending} onClick={() => void exportDiagnostics(true, true)}>Copy new logs</button>
+      <button type="button" className="chip r-md min-h-9 px-2" disabled={diagnosticCopyPending} onClick={() => {
+        if (diagnosticCopyBusy.current) return;
+        diagnosticCopyBusy.current = true; setDiagnosticCopyPending(true);
+        void readNativeDiagnostics("clear").then(() => {
+          if (embedded && supportsAssistantNotification() && (getActiveOfflineUserId() !== userId || getWakeSessionNonce() !== wakeSessionNonce)) return;
+          diagnostics?.clear(); resetCopyCheckpoints(window.localStorage, userId); setDiagnosticEvents([]); setDiagnosticExportNotice("Safe logs cleared.");
+        }).catch(() => setDiagnosticExportNotice("Could not clear diagnostics. Try again.")).finally(() => { diagnosticCopyBusy.current = false; setDiagnosticCopyPending(false); });
       }}>Clear log</button>
     </div>}
     {diagnosticsAccountId === userId && <QualityReportPanel key={`${userId}:${diagnosticsEnabled}`} userId={userId} localEnabled={diagnosticsEnabled} />}
-    {diagnosticsAccountId === userId && diagnosticsEnabled && diagnosticExportNotice && <p role="status" className="my-2 text-ink2">{diagnosticExportNotice}</p>}
+    {diagnosticsAccountId === userId && diagnosticExportNotice && <p role="status" className="my-2 text-ink2">{diagnosticExportNotice}</p>}
     {diagnosticsAccountId === userId && diagnosticsEnabled && <ol className="mt-2 max-h-36 overflow-auto rounded border border-line p-2 text-[10px]" aria-label="Recent diagnostic events">
       {diagnosticEvents.slice(-20).reverse().map((event, index) => <li key={`${event.at}-${index}`}>
         {new Date(event.at).toLocaleTimeString()} · {event.kind} · {event.outcome}{event.code ? ` · ${event.code}` : ""}
+        {event.route ? ` · ${event.method ?? ""} ${event.route}` : ""}{event.httpStatus ? ` · HTTP ${event.httpStatus}` : ""}
+        {event.durationMs !== undefined ? ` · ${event.durationMs} ms` : ""}
+        {event.bridgeInMs !== undefined ? ` · bridge in ${event.bridgeInMs} ms` : ""}{event.bridgeOutMs !== undefined ? ` · bridge out ${event.bridgeOutMs} ms` : ""}
+        {event.httpMs !== undefined ? ` · HTTP ${event.httpMs} ms` : ""}
         {event.requestId ? ` · req …${event.requestId.slice(-6)}` : ""}{event.correlationId ? ` · wake …${event.correlationId.slice(-6)}` : ""}
       </li>)}
       {!diagnosticEvents.length && <li>No diagnostic events recorded.</li>}
     </ol>}
+    {diagnosticsAccountId === userId && diagnosticsEnabled && embedded && <div className="mt-2">
+      <p className="font-medium">Native lifecycle and speech</p>
+      <ol className="mt-1 max-h-48 overflow-auto rounded border border-line p-2 text-[10px]" aria-label="Native diagnostic events">
+        {nativeDiagnosticEvents.slice(-30).reverse().map((event, index) => <li key={`${event.at}-${index}`}>{new Date(event.at).toLocaleTimeString()} · {event.event}{event.processId ? ` · process …${event.processId.slice(-6)}` : ""}</li>)}
+        {!nativeDiagnosticEvents.length && <li>No native diagnostic events recorded. Tap Refresh log after testing.</li>}
+      </ol>
+    </div>}
   </details>;
 
   return (
@@ -2449,14 +3225,16 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         <button type="button" className="chip min-h-11 px-3 text-xs" disabled={compactBlocked} onClick={() => void dismissCompact()}>Dismiss</button>
       </div>}
       <div className="flex items-center gap-2 px-3 py-2 text-xs">
-        <select aria-label="Chat session" value={sessionId} className="mobile-control min-w-0 flex-1" disabled={voiceState === "thinking" || !!approving} onChange={event => switchSession(event.target.value)}>
-          {sessions.map((session, index) => <option key={session.id} value={session.id}>{session.starred ? "★ " : ""}{session.messages.find(message => message.role === "user")?.text.slice(0, 35) || `Session ${sessions.length - index}`}</option>)}
+        <select aria-label="Chat history" value={viewingBackground ? latestBackgroundChat?.id ?? sessionId : sessionId} className="mobile-control min-w-0 flex-1" disabled={voiceState === "thinking" || !!approving} onChange={event => switchSession(event.target.value)}>
+          {latestBackgroundChat && <option value={latestBackgroundChat.id}>Background conversations ({backgroundGroups.length} sessions · {backgroundIds.size} turns)</option>}
+          {sessions.filter(session => !backgroundIds.has(session.id)).map((session, index) => <option key={session.id} value={session.id}>{session.starred ? "★ " : ""}{session.messages.find(message => message.role === "user")?.text.slice(0, 35) || `Session ${index + 1}`}</option>)}
         </select>
         <button type="button" className="chip px-2 py-1 aria-pressed:text-gold" aria-label="Toggle starred session" aria-pressed={sessions.find(session => session.id === sessionId)?.starred ?? false} disabled={voiceState === "thinking" || !!approving} onClick={() => setSessions(previous => previous.map(session => session.id === sessionId ? { ...session, starred: !session.starred, updatedAt: new Date().toISOString() } : session))}><Star size={16} fill={sessions.find(session => session.id === sessionId)?.starred ? "currentColor" : "none"} /></button>
         <button type="button" className="chip px-2 py-1" disabled={voiceState === "thinking" || !!approving} onClick={newSession}>New</button>
         <button type="button" className="chip px-2 py-1" aria-label="Export chat as Markdown"
           title="Export chat as Markdown" disabled={exporting || !messages.length} onClick={() => void exportChat()}><Share2 size={16} /></button>
       </div>
+      {latestBackgroundChat && !viewingBackground && <button type="button" className="chip mx-3 mb-1 px-2 py-1 text-xs self-start" disabled={voiceState === "thinking" || voiceState === "listening" || !!approving} onClick={() => switchSession(latestBackgroundChat.id)}>Background conversations</button>}
       {selectedTask && <p className="px-3 pt-2 text-sm text-ink2 truncate">Task: {selectedTask.title}</p>}
 
       <div ref={messageList} aria-live="polite" data-empty={messages.length === 0 && embedded || undefined} className={embedded ? "field-assistant-messages flex flex-1 min-h-0 flex-col gap-2 overflow-y-auto p-3 text-sm" : "flex max-h-64 min-h-32 flex-col gap-2 overflow-y-auto p-3 text-xs"}>
@@ -2484,9 +3262,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             </p>
           </div>
         )}
-        {messages.map((m, i) => (
-          <div
-            key={i}
+        {displayedMessages.map(({ message: m, index: i, chatId, archived, divider }) => (
+          <React.Fragment key={`${chatId}:${i}`}>
+          {divider && <div className="my-2 flex items-center gap-2 text-xs text-ink2"><span className="h-px flex-1 bg-line"/><span>{divider}</span><span className="h-px flex-1 bg-line"/></div>}
+          {archived ? <div className={`whitespace-pre-wrap rounded-xl px-3 py-2 ${m.role === "user" ? "mobile-chat-user ml-6" : "mobile-chat-reply mr-6"}`}>
+            <button type="button" aria-label={`Copy ${m.role} message`} className="float-right ml-2 p-1" onClick={() => void copyText(m.text)}><Copy size={15} /></button>
+            <p>{m.text}</p>
+            {i === 0 && <button type="button" className="mt-1 text-xs underline" disabled={voiceState === "thinking" || voiceState === "listening" || !!approving} onClick={() => switchSession(chatId)}>Open this turn</button>}
+          </div> : <div
             className={`whitespace-pre-wrap rounded-xl px-3 py-2 ${
               m.role === "user" ? "mobile-chat-user ml-6" : "mobile-chat-reply mr-6"
             }`}
@@ -2494,7 +3277,13 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
             <button type="button" aria-label={`Copy ${m.role} message`} title="Copy message" className="float-right ml-2 p-1" onClick={() => void copyText(m.text)}><Copy size={15} /></button>
             <button type="button" aria-label={`Delete ${m.role} message`} className="float-right ml-1 p-1" disabled={!!approving}
               onClick={() => setMessages(previous => previous.filter(message => message !== m))}><Trash2 size={15} /></button>
-            <p>{m.text}</p>
+            <p>{m.role === "assistant" ? assistantInlineParts(m.text).map((part, index) =>
+              part.kind === "bold" ? <strong key={index}>{part.text}</strong> :
+              part.kind === "code" ? <code key={index} className="break-words">{part.text}</code> :
+              <React.Fragment key={index}>{part.text}</React.Fragment>) : m.text}</p>
+            {m.role === "assistant" && ["COMMITTED", "COMPLETED"].includes(m.workflowStatus ?? "") && !m.outcomeUnknown && !m.issue &&
+              <p className="mt-2 text-[11px] text-ink2">{m.workflowStatus === "COMMITTED" ? "Actions confirmed and recorded" : "Workflow completed"}</p>}
+            {confirmedPrefix === i + 1 && <p className="mt-2 text-[11px] text-ink2" aria-label="Chat synced through this message">Synced through here</p>}
             {m.habitWorkflow && <section className="mt-2 rounded-lg border border-line bg-surface/70 p-3" aria-label="Habit reminder workflow preview">
               <strong className="block">Habit + reminder plan</strong>
               <ol className="mt-2 grid list-decimal gap-1 pl-5 text-xs">
@@ -2646,7 +3435,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
               disabled={voiceState === "thinking"} onClick={() => { if (m.offer) void sendMessage(m.offer.label); }}>
               {m.offer.label}
             </button>}
-            {m.role === "assistant" && m.requestId && m.issue && <button type="button" className="chip r-md mt-2 min-h-9 px-2.5 text-xs"
+            {m.role === "assistant" && m.requestId && m.issue && !(m.issue === "empty-reply" && m.workflowStatus === "FAILED" && !m.outcomeUnknown) && <button type="button" className="chip r-md mt-2 min-h-9 px-2.5 text-xs"
               onClick={() => void checkWorkflowStatus(m)}>Check action status</button>}
             {m.choices?.map(choice => <button key={choice.taskId} type="button"
               className="chip r-md my-1 block min-h-11 w-full px-3 text-left"
@@ -2677,11 +3466,11 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
                   onClick={() => void approve(action.approvalId)}>{action.stale ? "Superseded by your newer request" : approving === action.approvalId ? "Applying changes…" : "Approve changes"}</button>
               </div>
             ))}
-          </div>
+          </div>}
+          </React.Fragment>
         ))}
       </div>
 
-      {embedded && !settingsContainer && <div hidden><OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} /></div>}
       {(!embedded || settingsContainer) && (embedded && settingsContainer ? createPortal(
       <div className="mobile-chat-settings">
       {embedded && <details className="relative px-3 py-2 text-xs">
@@ -2692,7 +3481,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
           </label>
           <p className="px-3 pb-2 text-[11px] text-ink3">Chat text is stored on GitGud servers without end-to-end encryption. Turning sync off deletes server copies; this device keeps its local chats.</p>
           <label className="flex items-center gap-2 px-3 py-2 text-xs">
-            <input type="checkbox" checked={followUp} onChange={event => setFollowUpEnabled(event.target.checked)} /> Listen for follow-ups after spoken replies
+            <input type="checkbox" checked={followUp} disabled={voicePreferenceChanging || (embedded && supportsAssistantNotification() && !notificationReady)} onChange={event => void setFollowUpEnabled(event.target.checked)} /> Listen for follow-ups after voice replies
           </label>
           <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs">Follow-up listening timeout
             <select className="chip r-md min-h-9 px-2" value={followUpTimeout} onChange={event => setFollowUpTimeout(normalizeFollowUpTimeout(Number(event.target.value)))}>
@@ -2721,7 +3510,7 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
       </label>}
       {!embedded && <p className="px-3 pb-2 text-[11px] text-ink3">Chat text is stored on GitGud servers without end-to-end encryption. Turning sync off deletes server copies; this device keeps its local chats.</p>}
       {!embedded && <label className="flex items-center gap-2 px-3 py-2 text-xs">
-        <input type="checkbox" checked={followUp} onChange={event => setFollowUpEnabled(event.target.checked)} /> Listen for follow-ups after spoken replies
+        <input type="checkbox" checked={followUp} disabled={voicePreferenceChanging || (embedded && supportsAssistantNotification() && !notificationReady)} onChange={event => void setFollowUpEnabled(event.target.checked)} /> Listen for follow-ups after voice replies
       </label>}
       {!embedded && <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs">Follow-up listening timeout
         <select className="chip r-md min-h-9 px-2" value={followUpTimeout} onChange={event => setFollowUpTimeout(normalizeFollowUpTimeout(Number(event.target.value)))}>
@@ -2745,19 +3534,34 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         {wakePhrase && <div className="grid gap-2 my-2">
           <label className="flex items-center justify-between gap-2">Wake phrase
             <select className="chip r-md min-h-9 px-2" value={wakePhrase} disabled={wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")} onChange={event => void changeWakeProfile(event.target.value as WakePhrase, wakeSensitivity)}>
-              <option value="kivo">Hey Kivo</option><option value="zuno">Hey Zuno</option><option value="nova">Hey Nova</option>
+              <option value="kivo">Hey Kivo</option>
+              <option value="zuno">Hey Zuno</option>
+              <option value="nova">Hey Nova</option>
+              <option value="taviko">Hey Taviko</option>
+              <option value="mavelo">Hey Mavelo</option>
+              <option value="taviro">Hey Taviro</option>
+              <option value="paviko">Hey Paviko</option>
+              <option value="zavelo">Hey Zavelo</option>
+              <option value="kavuno">Hey Kavuno</option>
+              <option value="raviko">Hey Raviko</option>
+              <option value="temaro">Hey Temaro</option>
+              <option value="naviko">Hey Naviko</option>
+              <option value="maviko">Hey Maviko</option>
+              <option value="tavuno">Hey Tavuno</option>
+              <option value="kevano">Hey Kevano</option>
             </select>
           </label>
           <label className="flex items-center justify-between gap-2">Sherpa sensitivity
-            <select className="chip r-md min-h-9 px-2" value={wakeSensitivity} disabled={!sherpaAvailable || wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")} onChange={event => void changeWakeProfile(wakePhrase, event.target.value as WakeSensitivity)}>
+            <select className="chip r-md min-h-9 px-2" value={wakePhrase === "nova" ? "high" : wakeSensitivity} disabled={wakePhrase === "nova" || !sherpaAvailable || wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")} onChange={event => void changeWakeProfile(wakePhrase, event.target.value as WakeSensitivity)}>
               <option value="balanced">Balanced</option><option value="conservative">Fewer false triggers</option><option value="high">More sensitive</option>
             </select>
           </label>
-          <p className="text-ink2">Turn off hands-free listening before changing these device settings. Higher sensitivity may cause accidental wakes. Vosk uses only the phrase setting.</p>
+          <p className="text-ink2">{wakePhrase === "nova" ? "Hey Nova, Sorry and Stop use the same highest packaged Sherpa sensitivity. Other phrases keep their normal profiles." : "Turn off hands-free listening before changing these device settings. Higher sensitivity may cause accidental wakes. Vosk uses only the phrase setting."}</p>
         </div>}
-        {wakePhrase && sherpaAvailable && <WakeCalibrationPanel key={`${userId}:${wakePhrase}`} phrase={wakePhrase} status={wakeState}
+        {androidWake.supported() && <VoicePermissionPanel disabled={wakeState.startsWith("calibrat") || voiceState !== "idle" || wakeProfileSaving} />}
+        {wakePhrase && sherpaAvailable && <WakeCalibrationPanel key={userId} phrase={wakePhrase} status={wakeState}
           disabled={wakeEnabled || wakeProfileSaving || voiceState !== "idle" || wakeState.startsWith("calibrat")}
-          onApply={sensitivity => changeWakeProfile(wakePhrase, sensitivity)} />}
+          onApply={changeWakeProfile} />}
         <button type="button" className="chip r-md min-h-11 px-3" disabled={wakeProfileSaving || wakeState.startsWith("calibrat")} onClick={() => void toggleWake()}>
           {wakeEnabled ? "Turn off hands-free assistant" : "Enable hands-free assistant"}
         </button>
@@ -2770,13 +3574,14 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         <input type="checkbox" checked={onlineAI} onChange={event => void setOnlineAIEnabled(event.target.checked)} /> Use online AI for other requests
       </label>
       {onlineAIError && <p role="alert" className="px-3 text-xs text-rosy">{onlineAIError}</p>}
-      <OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} />
+      {notificationControl}
+      <OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} active={visible} />
       {!embedded && onlineAI && <details className="px-3 py-2 text-xs"><summary>Available hours today</summary>
         <label>From <input type="time" value={availableFrom} onChange={e => setAvailableFrom(e.target.value)} /></label>
         <label> until <input type="time" value={availableUntil} onChange={e => setAvailableUntil(e.target.value)} /></label>
       </details>}
       </div>, settingsContainer) : <div className="contents">
-        <label className="flex items-center gap-2 px-3 py-2 text-xs"><input type="checkbox" checked={followUp} onChange={event => setFollowUpEnabled(event.target.checked)} /> Listen for follow-ups after spoken replies</label>
+        <label className="flex items-center gap-2 px-3 py-2 text-xs"><input type="checkbox" checked={followUp} disabled={voicePreferenceChanging || (embedded && supportsAssistantNotification() && !notificationReady)} onChange={event => void setFollowUpEnabled(event.target.checked)} /> Listen for follow-ups after voice replies</label>
         <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs">Follow-up listening timeout
           <select className="chip r-md min-h-9 px-2" value={followUpTimeout} onChange={event => setFollowUpTimeout(normalizeFollowUpTimeout(Number(event.target.value)))}>
             {FOLLOW_UP_TIMEOUTS.map(timeout => <option key={timeout} value={timeout}>{timeout / 60_000} min</option>)}
@@ -2796,7 +3601,8 @@ export default function VoiceAssistantDock({ activeScreen, userId, embedded = fa
         <p className="px-3 pb-2 text-[11px] text-ink3">When enabled, chat text is stored with your GitGud account. Turning sync off deletes those server copies.</p>
         <label className="flex items-center gap-2 px-3 py-2 text-xs"><input type="checkbox" checked={onlineAI} onChange={event => void setOnlineAIEnabled(event.target.checked)} /> Use online AI for other requests</label>
         {onlineAIError && <p role="alert" className="px-3 text-xs text-rosy">{onlineAIError}</p>}
-        <OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} />
+        {notificationControl}
+      <OpenRouterSettings key={userId} userId={userId} onChange={setOnlineAI} />
         {!embedded && diagnosticsPanel}
       </div>)}
       <div className="field-chat-draft-tools">

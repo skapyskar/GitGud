@@ -139,6 +139,8 @@ try {
   assert.ok(taskAndProgressDelta.sharedKinds.includes("Task"));
   assert.ok(taskAndProgressDelta.sharedKinds.includes("DayLog"));
   assert.equal(taskAndProgressDelta.sharedSnapshotIncluded, true);
+  assert.equal(taskAndProgressDelta.famMemberships, null, "task progress should not reload Fam records");
+  assert.ok(Array.isArray(taskAndProgressDelta.dayLogs));
   assert.equal((await web.request.patch("/api/tasks/update", { data: { taskId: id, title: "Release gate" } })).status(), 200);
   const taskOnlyPull = await web.request.get(`/api/sync/pull?after=0&sharedAfter=${taskAndProgressDelta.sharedCursor}`, { headers });
   const taskOnlyDelta = await taskOnlyPull.json();
@@ -161,6 +163,8 @@ try {
   const snapshot = () => page.evaluate(uid => window.sync.getOfflineSnapshot(uid), userId);
   await sync();
   assert.equal((await snapshot()).tasks[0].id, id);
+  assert.deepEqual(await page.evaluate(async uid => (await db.getMeta(uid, "famPreviewV1")).names, userId), []);
+  assert.equal(await page.evaluate(uid => db.getMeta(uid + "-other", "famPreviewV1"), userId), null);
   await phone.setOffline(true);
   await page.evaluate(id => api.completeTask({ taskId: id }), id);
   await openClient();
@@ -202,6 +206,7 @@ try {
   assert.equal(authoritative.dayLogs[0].totalXP, 30);
   assert.deepEqual((await snapshot()).tasks[0], authoritative.tasks[0]);
   await dashboard.getByRole("button", { name: "Synced", exact: true }).click();
+  await dashboard.getByRole("button", { name: "Sync now", exact: true }).click();
   await webRow.getByText("1/2", { exact: true }).waitFor();
   const xpToday = dashboard.getByText("XP TODAY", { exact: true }).locator("..");
   await dashboard.locator(".field-dash-metrics").getByText("+30", { exact: true }).waitFor();
@@ -214,12 +219,14 @@ try {
   assert.equal(await dashboard.evaluate(() => window.scrollY), 0);
   const appearance = dashboard.getByRole("button", { name: "Account and appearance" });
   await appearance.click();
+  await dashboard.getByRole("button", { name: "Themes and appearance", exact: true }).click();
   assert.equal(await dashboard.locator(".theme-choice").count(), 21);
   await dashboard.getByRole("button", { name: "Midnight Blue, dark theme" }).click();
   assert.equal(await dashboard.locator("html").getAttribute("data-skin"), "midnight-blue-01");
   assert.equal(await dashboard.locator("html").getAttribute("data-mode"), "dark");
   await dashboard.reload();
   await appearance.click();
+  await dashboard.getByRole("button", { name: "Themes and appearance", exact: true }).click();
   assert.equal(await dashboard.locator('.theme-choice[aria-pressed="true"]').getAttribute("aria-label"), "Midnight Blue, dark theme");
   await dashboard.getByRole("button", { name: "Earthy Minimal, light theme" }).click();
   assert.equal(await dashboard.locator("html").getAttribute("data-skin"), "earthy-minimal-01");
@@ -279,6 +286,28 @@ try {
   await sync();
   assert.deepEqual(new Set((await snapshot()).tasks.map(t => t.id)), new Set([first, second, third]));
   await phone.unroute("**/api/sync/pull?*");
+  // An online edit arriving after push but during pull must not wait for the next poll.
+  let duringPull = 0;
+  let acknowledgeNextPull;
+  const nextPull = new Promise(resolve => { acknowledgeNextPull = resolve; });
+  await phone.route("**/api/sync/pull?*", async route => {
+    if (++duringPull === 1) {
+      const edit = await page.evaluate(async taskId => ({ active: api.getActiveOfflineUserId(), result: await api.updateTask({ taskId, title: "During pull" }) }), second);
+      assert.equal(edit.active, userId, "fixture must keep its account active before the concurrent edit");
+      assert.equal(edit.result?.syncState, "queued", "the concurrent edit must enter the durable outbox");
+    }
+    if (duringPull === 2) acknowledgeNextPull();
+    await route.continue();
+  });
+  await sync();
+  const nextPullTimeout = setTimeout(() => acknowledgeNextPull(false), 10_000);
+  assert.notEqual(await nextPull, false, "the mutation scheduler must initiate another pull");
+  clearTimeout(nextPullTimeout);
+  await page.waitForFunction(async uid => (await db.getOutbox(uid)).length === 0, userId);
+  await phone.unroute("**/api/sync/pull?*");
+  assert.equal(duringPull, 2);
+  assert.equal((await pool.query('SELECT title FROM "Task" WHERE id=$1 AND "userId"=$2', [second, userId])).rows[0].title, "During pull");
+  assert.equal((await snapshot()).tasks.find(t => t.id === second)._pendingLocal, undefined);
   await page.evaluate(async uid => {
     let failed = false;
     try {
@@ -367,6 +396,7 @@ try {
     await pool.query('INSERT INTO "AssistantConnection" ("userId", "model", "encryptedKey") VALUES ($1, $2, $3)',
       [userId, "openrouter/free", "disposable-encrypted-fixture"]);
     await assistant.getByRole("button", { name: "Account and appearance" }).click();
+    await assistant.getByRole("button", { name: "Assistant settings", exact: true }).click();
     await assistant.getByRole("button", { name: "OpenRouter settings", exact: true }).click();
     await assistant.getByText("OpenRouter settings · Connected", { exact: true }).waitFor();
     await assistant.getByLabel("OpenRouter model ID").fill("nvidia/nemotron-3.5-lightning:free");
@@ -384,6 +414,7 @@ try {
     await assistant.getByText("OpenRouter key removed.", { exact: true }).waitFor();
     assert.deepEqual(await (await web.request.get(connectionPath, { headers })).json(), { connected: false, model: null, enabled: false });
     await assistant.getByRole("button", { name: "Done", exact: true }).click();
+    await assistant.getByRole("button", { name: "Back", exact: true }).click();
     await assistant.getByRole("button", { name: "Back", exact: true }).click();
     await web.setOffline(true);
     await assistant.addScriptTag({ content: script.outputFiles[0].text });
@@ -508,7 +539,9 @@ try {
     await assistant.reload();
     await assistant.getByRole("navigation", { name: "GitGud tabs" }).getByRole("button", { name: "Assistant" }).click();
     await assistant.getByRole("button", { name: "Account and appearance" }).click();
+    await assistant.getByRole("button", { name: "Assistant settings", exact: true }).click();
     assert.equal(await assistant.getByLabel("Use online AI for other requests").isChecked(), true);
+    await assistant.getByRole("button", { name: "Back", exact: true }).click();
     await assistant.getByRole("button", { name: "Back", exact: true }).click();
     assert.equal(await field.getAttribute("maxlength"), "5000");
     const outgoing = assistant.waitForRequest("**/api/assistant/chat");

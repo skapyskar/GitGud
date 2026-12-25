@@ -1,4 +1,4 @@
-import type { SyncedAssistantSession } from "./sessionSync";
+import type { SyncedAssistantMessage, SyncedAssistantSession } from "./sessionSync";
 
 // Canonicalize JSON, including nested approval inputs: PostgreSQL JSONB can reorder keys.
 function canonical(value: unknown): string {
@@ -38,7 +38,9 @@ export type SessionDecision = "local" | "remote" | "remove" | "conflict";
 export function reconcileRevision(local: string | undefined, remote: string | undefined, base: string | undefined): SessionDecision {
   if (local === remote) return local ? "local" : "remove";
   if (local === undefined) return "remote"; // session absent locally, not a whole-session deletion API
-  if (remote === undefined) return base === undefined ? "local" : local === base ? "remove" : "conflict";
+  // The sync API has no per-chat deletion operation. Missing remote data (including
+  // older servers pruning working sessions) must never erase the device copy.
+  if (remote === undefined) return "local";
   if (remote === base) return "local";
   if (local === base) return "remote";
   return "conflict";
@@ -49,4 +51,20 @@ export async function browserSessionRevisions(sessions: SyncedAssistantSession[]
     return [session.id, Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("")];
   }));
   return Object.fromEntries(entries);
+}
+
+/** Compare content, not timestamp-only changes or rendering order. */
+export function chatSyncContentKey(sessions: SyncedAssistantSession[]): string {
+  return JSON.stringify([...sessions].sort((a, b) => a.id.localeCompare(b.id)).map(revisionInput));
+}
+export function equalSessionRevisions(a: SessionRevisions, b: SessionRevisions): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(id => getRevision(a, id) === getRevision(b, id));
+}
+
+/** Only the unchanged contiguous prefix of the last acknowledged remote snapshot is known synced. */
+export function confirmedChatPrefix(local: readonly SyncedAssistantMessage[], remote: readonly SyncedAssistantMessage[]): number {
+  let count = 0;
+  while (count < local.length && count < remote.length && canonical(local[count]) === canonical(remote[count])) count++;
+  return count;
 }

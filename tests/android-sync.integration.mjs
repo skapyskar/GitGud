@@ -68,9 +68,11 @@ try {
   await row().getByText("0/2", { exact: true }).waitFor();
   await row().getByText("SJT423", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Account and appearance" }).click();
+  await page.getByRole("button", { name: "Themes and appearance", exact: true }).click();
   assert.equal(await page.locator(".theme-choice").count(), 21);
   await page.getByRole("button", { name: "Turquoise, dark theme" }).click();
   assert.equal(await page.locator("html").getAttribute("data-skin"), "turquoise-01");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   const tabs = page.getByRole("navigation", { name: "GitGud tabs" });
   await tabs.getByRole("button", { name: "Analysis", exact: true }).click();

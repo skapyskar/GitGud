@@ -1203,7 +1203,7 @@ export type AssistantRoutineVersionFindManyArgs<ExtArgs extends runtime.Types.Ex
   skip?: number
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-   *
+   * 
    * Filter by unique combinations of AssistantRoutineVersions.
    */
   distinct?: Prisma.AssistantRoutineVersionScalarFieldEnum | Prisma.AssistantRoutineVersionScalarFieldEnum[]

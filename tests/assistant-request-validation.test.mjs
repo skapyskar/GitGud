@@ -48,3 +48,10 @@ test("request validation accepts bounded extracted timetable text without raisin
   assert.equal(validateAssistantRequest(JSON.stringify({ requestId, message: "Import this", attachment: { name: "table.png", text: "x".repeat(40_001) } })).valid, false);
   assert.equal(validateAssistantRequest(JSON.stringify({ requestId, message: "Import this", attachment: { name: "table.png", text: " " } })).valid, false);
 });
+
+test('admission deadline is optional and accepts only a positive safe integer', () => {
+  const base={requestId,message:'hello'};
+  assert.equal(validateAssistantRequest(JSON.stringify(base)).valid,true);
+  assert.equal(validateAssistantRequest(JSON.stringify({...base,startBefore:Date.now()+20_000})).valid,true);
+  for(const startBefore of [0,-1,1.5,'123',null]) assert.equal(validateAssistantRequest(JSON.stringify({...base,startBefore})).valid,false);
+});
